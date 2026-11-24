@@ -37,7 +37,15 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     if (!el.current || map.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true, preferCanvas: false }).setView(props.center, props.zoom);
     tiles.current = L.tileLayer(props.tileUrl, { attribution: props.attribution, maxZoom: 19 }).addTo(m);
-    cluster.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, spiderfyOnMaxZoom: true });
+    cluster.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, spiderfyOnMaxZoom: false, zoomToBoundsOnClick: false });
+    // Clusters: in pick mode a click places the point; otherwise zoom in, or fan out at max zoom.
+    cluster.current.on("clusterclick", (e: L.LeafletMouseEvent & { layer: L.MarkerCluster }) => {
+      if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
+      if (cb.current.mode !== "browse") return;
+      const target = m.getBoundsZoom(e.layer.getBounds());
+      if (m.getZoom() >= m.getMaxZoom() || target <= m.getZoom()) e.layer.spiderfy();
+      else e.layer.zoomToBounds({ padding: [20, 20] });
+    });
     terrLayer.current = L.layerGroup();
     empLayer.current = L.layerGroup();
     actLayer.current = L.layerGroup();
@@ -93,7 +101,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     const markers = props.leads.map((l) => {
       const mk = L.marker([l.lat, l.lng], { icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId), title: l.name, keyboard: true });
       mk.bindTooltip(l.name, { direction: "top", offset: [0, -24] });
-      mk.on("click", () => cb.current.onLeadClick?.(l.id));
+      mk.on("click", (e: L.LeafletMouseEvent) => {
+        if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
+        if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.id);
+      });
       leadMarkers.current.set(l.id, mk);
       return mk;
     });
@@ -131,7 +142,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         } as L.GeoJSONOptions);
         layer.bindTooltip(t.name, { sticky: true });
         layer.on("click", (e) => {
-          if (cb.current.mode === "pick") return;
+          // Only browse mode treats a territory click as "select"; in pick/draw/edit the click must reach the map.
+          if (cb.current.mode !== "browse") return;
           L.DomEvent.stopPropagation(e);
           cb.current.onTerritoryClick?.(t.id);
         });
@@ -153,7 +165,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         zIndexOffset: 1000,
       });
       mk.bindTooltip(`${e.name}${e.stale ? " (stale)" : ""}`, { direction: "top", offset: [0, -14] });
-      mk.on("click", () => cb.current.onEmployeeClick?.(e.id));
+      mk.on("click", (ev: L.LeafletMouseEvent) => {
+        if (cb.current.mode === "pick") return cb.current.onPick?.(ev.latlng.lat, ev.latlng.lng);
+        if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(e.id);
+      });
       g.addLayer(mk);
       if (e.accuracy && e.accuracy < 2000) g.addLayer(L.circle([e.lat, e.lng], { radius: e.accuracy, weight: 0, fillOpacity: 0.08 }));
     }
@@ -167,7 +182,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     for (const a of props.activities) {
       const c = L.circleMarker([a.lat, a.lng], { radius: 6, weight: 2, color: "#ffffff", fillColor: "#0ea5e9", fillOpacity: 0.9 });
       c.bindTooltip(a.label);
-      c.on("click", () => cb.current.onLeadClick?.(a.leadId));
+      c.on("click", (e: L.LeafletMouseEvent) => {
+        if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
+        if (cb.current.mode === "browse") cb.current.onLeadClick?.(a.leadId);
+      });
       g.addLayer(c);
     }
   }, [props.activities]);

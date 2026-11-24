@@ -39,7 +39,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     tiles.current = L.tileLayer(props.tileUrl, { attribution: props.attribution, maxZoom: 19 }).addTo(m);
     cluster.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, spiderfyOnMaxZoom: false, zoomToBoundsOnClick: false });
     // Clusters: in pick mode a click places the point; otherwise zoom in, or fan out at max zoom.
-    cluster.current.on("clusterclick", (e: L.LeafletMouseEvent & { layer: L.MarkerCluster }) => {
+    cluster.current.on("clusterclick", (ev: L.LeafletEvent) => {
+      const e = ev as L.LeafletMouseEvent & { layer: L.MarkerCluster };
       if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
       if (cb.current.mode !== "browse") return;
       const target = m.getBoundsZoom(e.layer.getBounds());

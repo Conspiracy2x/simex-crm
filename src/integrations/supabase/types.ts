@@ -14,7 +14,1230 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      audit_logs: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          entity_id: string | null
+          entity_type: string
+          id: string
+          new_values: Json | null
+          old_values: Json | null
+          organization_id: string | null
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          entity_id?: string | null
+          entity_type: string
+          id?: string
+          new_values?: Json | null
+          old_values?: Json | null
+          organization_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string
+          id?: string
+          new_values?: Json | null
+          old_values?: Json | null
+          organization_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_logs_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "audit_logs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      employee_locations: {
+        Row: {
+          accuracy_m: number | null
+          id: string
+          is_sharing: boolean
+          latitude: number
+          longitude: number
+          organization_id: string
+          recorded_at: string
+          user_id: string
+        }
+        Insert: {
+          accuracy_m?: number | null
+          id?: string
+          is_sharing?: boolean
+          latitude: number
+          longitude: number
+          organization_id: string
+          recorded_at?: string
+          user_id: string
+        }
+        Update: {
+          accuracy_m?: number | null
+          id?: string
+          is_sharing?: boolean
+          latitude?: number
+          longitude?: number
+          organization_id?: string
+          recorded_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "employee_locations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employee_locations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_activities: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          lead_id: string
+          metadata: Json
+          occurred_at: string
+          organization_id: string
+          type: Database["public"]["Enums"]["activity_type"]
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          description?: string
+          id?: string
+          lead_id: string
+          metadata?: Json
+          occurred_at?: string
+          organization_id: string
+          type: Database["public"]["Enums"]["activity_type"]
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          lead_id?: string
+          metadata?: Json
+          occurred_at?: string
+          organization_id?: string
+          type?: Database["public"]["Enums"]["activity_type"]
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_activities_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_activities_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_activities_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_assignments: {
+        Row: {
+          assigned_by: string | null
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["assignment_kind"]
+          lead_id: string
+          new_owner_id: string | null
+          new_team_id: string | null
+          notes: string | null
+          organization_id: string
+          previous_owner_id: string | null
+          previous_team_id: string | null
+          reason: Database["public"]["Enums"]["transfer_reason"] | null
+          transfer_request_id: string | null
+        }
+        Insert: {
+          assigned_by?: string | null
+          created_at?: string
+          id?: string
+          kind: Database["public"]["Enums"]["assignment_kind"]
+          lead_id: string
+          new_owner_id?: string | null
+          new_team_id?: string | null
+          notes?: string | null
+          organization_id: string
+          previous_owner_id?: string | null
+          previous_team_id?: string | null
+          reason?: Database["public"]["Enums"]["transfer_reason"] | null
+          transfer_request_id?: string | null
+        }
+        Update: {
+          assigned_by?: string | null
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["assignment_kind"]
+          lead_id?: string
+          new_owner_id?: string | null
+          new_team_id?: string | null
+          notes?: string | null
+          organization_id?: string
+          previous_owner_id?: string | null
+          previous_team_id?: string | null
+          reason?: Database["public"]["Enums"]["transfer_reason"] | null
+          transfer_request_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_assignments_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assignments_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assignments_new_owner_id_fkey"
+            columns: ["new_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assignments_new_team_id_fkey"
+            columns: ["new_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assignments_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assignments_previous_owner_id_fkey"
+            columns: ["previous_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assignments_previous_team_id_fkey"
+            columns: ["previous_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_collaborators: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          id: string
+          lead_id: string
+          organization_id: string
+          role: Database["public"]["Enums"]["collaborator_role"]
+          user_id: string
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          id?: string
+          lead_id: string
+          organization_id: string
+          role?: Database["public"]["Enums"]["collaborator_role"]
+          user_id: string
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          id?: string
+          lead_id?: string
+          organization_id?: string
+          role?: Database["public"]["Enums"]["collaborator_role"]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_collaborators_added_by_fkey"
+            columns: ["added_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_collaborators_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_collaborators_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_collaborators_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_status_history: {
+        Row: {
+          changed_by: string | null
+          created_at: string
+          from_status: Database["public"]["Enums"]["lead_status"] | null
+          id: string
+          lead_id: string
+          lost_reason: Database["public"]["Enums"]["lost_reason"] | null
+          notes: string | null
+          organization_id: string
+          to_status: Database["public"]["Enums"]["lead_status"]
+        }
+        Insert: {
+          changed_by?: string | null
+          created_at?: string
+          from_status?: Database["public"]["Enums"]["lead_status"] | null
+          id?: string
+          lead_id: string
+          lost_reason?: Database["public"]["Enums"]["lost_reason"] | null
+          notes?: string | null
+          organization_id: string
+          to_status: Database["public"]["Enums"]["lead_status"]
+        }
+        Update: {
+          changed_by?: string | null
+          created_at?: string
+          from_status?: Database["public"]["Enums"]["lead_status"] | null
+          id?: string
+          lead_id?: string
+          lost_reason?: Database["public"]["Enums"]["lost_reason"] | null
+          notes?: string | null
+          organization_id?: string
+          to_status?: Database["public"]["Enums"]["lead_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_status_history_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_status_history_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_status_history_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_transfer_requests: {
+        Row: {
+          created_at: string
+          from_owner_id: string | null
+          from_team_id: string | null
+          id: string
+          is_cross_team: boolean
+          lead_id: string
+          notes: string | null
+          organization_id: string
+          reason: Database["public"]["Enums"]["transfer_reason"]
+          requested_by: string | null
+          review_notes: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: Database["public"]["Enums"]["transfer_request_status"]
+          to_owner_id: string
+          to_team_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          from_owner_id?: string | null
+          from_team_id?: string | null
+          id?: string
+          is_cross_team?: boolean
+          lead_id: string
+          notes?: string | null
+          organization_id: string
+          reason: Database["public"]["Enums"]["transfer_reason"]
+          requested_by?: string | null
+          review_notes?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: Database["public"]["Enums"]["transfer_request_status"]
+          to_owner_id: string
+          to_team_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          from_owner_id?: string | null
+          from_team_id?: string | null
+          id?: string
+          is_cross_team?: boolean
+          lead_id?: string
+          notes?: string | null
+          organization_id?: string
+          reason?: Database["public"]["Enums"]["transfer_reason"]
+          requested_by?: string | null
+          review_notes?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: Database["public"]["Enums"]["transfer_request_status"]
+          to_owner_id?: string
+          to_team_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_transfer_requests_from_owner_id_fkey"
+            columns: ["from_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_from_team_id_fkey"
+            columns: ["from_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_to_owner_id_fkey"
+            columns: ["to_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_transfer_requests_to_team_id_fkey"
+            columns: ["to_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      leads: {
+        Row: {
+          address: string | null
+          assigned_at: string | null
+          assigned_by: string | null
+          boq_notes: string | null
+          boq_status: string | null
+          company_name: string | null
+          contact_person: string | null
+          created_at: string
+          created_by: string | null
+          deleted_at: string | null
+          deleted_by: string | null
+          description: string | null
+          email: string | null
+          estimated_value: number | null
+          follow_up_notified_for: string | null
+          id: string
+          latitude: number | null
+          lead_number: number
+          location: unknown
+          longitude: number | null
+          lost_notes: string | null
+          lost_reason: Database["public"]["Enums"]["lost_reason"] | null
+          name: string
+          next_follow_up_at: string | null
+          organization_id: string
+          owner_id: string | null
+          phone: string | null
+          phone_normalized: string | null
+          priority: Database["public"]["Enums"]["lead_priority"]
+          project_type: string | null
+          source: string | null
+          status: Database["public"]["Enums"]["lead_status"]
+          team_id: string | null
+          territory_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          assigned_at?: string | null
+          assigned_by?: string | null
+          boq_notes?: string | null
+          boq_status?: string | null
+          company_name?: string | null
+          contact_person?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
+          description?: string | null
+          email?: string | null
+          estimated_value?: number | null
+          follow_up_notified_for?: string | null
+          id?: string
+          latitude?: number | null
+          lead_number?: never
+          location?: unknown
+          longitude?: number | null
+          lost_notes?: string | null
+          lost_reason?: Database["public"]["Enums"]["lost_reason"] | null
+          name: string
+          next_follow_up_at?: string | null
+          organization_id: string
+          owner_id?: string | null
+          phone?: string | null
+          phone_normalized?: string | null
+          priority?: Database["public"]["Enums"]["lead_priority"]
+          project_type?: string | null
+          source?: string | null
+          status?: Database["public"]["Enums"]["lead_status"]
+          team_id?: string | null
+          territory_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          assigned_at?: string | null
+          assigned_by?: string | null
+          boq_notes?: string | null
+          boq_status?: string | null
+          company_name?: string | null
+          contact_person?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
+          description?: string | null
+          email?: string | null
+          estimated_value?: number | null
+          follow_up_notified_for?: string | null
+          id?: string
+          latitude?: number | null
+          lead_number?: never
+          location?: unknown
+          longitude?: number | null
+          lost_notes?: string | null
+          lost_reason?: Database["public"]["Enums"]["lost_reason"] | null
+          name?: string
+          next_follow_up_at?: string | null
+          organization_id?: string
+          owner_id?: string | null
+          phone?: string | null
+          phone_normalized?: string | null
+          priority?: Database["public"]["Enums"]["lead_priority"]
+          project_type?: string | null
+          source?: string | null
+          status?: Database["public"]["Enums"]["lead_status"]
+          team_id?: string | null
+          territory_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leads_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_deleted_by_fkey"
+            columns: ["deleted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_territory_id_fkey"
+            columns: ["territory_id"]
+            isOneToOne: false
+            referencedRelation: "territories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notifications: {
+        Row: {
+          body: string | null
+          created_at: string
+          entity_id: string | null
+          entity_type: string | null
+          id: string
+          link: string | null
+          organization_id: string
+          read_at: string | null
+          title: string
+          type: string
+          user_id: string
+        }
+        Insert: {
+          body?: string | null
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string | null
+          id?: string
+          link?: string | null
+          organization_id: string
+          read_at?: string | null
+          title: string
+          type: string
+          user_id: string
+        }
+        Update: {
+          body?: string | null
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string | null
+          id?: string
+          link?: string | null
+          organization_id?: string
+          read_at?: string | null
+          title?: string
+          type?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organization_settings: {
+        Row: {
+          admins_can_grant_owner: boolean
+          location_stale_minutes: number
+          location_update_seconds: number
+          map_center_lat: number
+          map_center_lng: number
+          map_default_zoom: number
+          map_tile_attribution: string
+          map_tile_url: string
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          admins_can_grant_owner?: boolean
+          location_stale_minutes?: number
+          location_update_seconds?: number
+          map_center_lat?: number
+          map_center_lng?: number
+          map_default_zoom?: number
+          map_tile_attribution?: string
+          map_tile_url?: string
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          admins_can_grant_owner?: boolean
+          location_stale_minutes?: number
+          location_update_seconds?: number
+          map_center_lat?: number
+          map_center_lng?: number
+          map_default_zoom?: number
+          map_tile_attribution?: string
+          map_tile_url?: string
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organizations: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          avatar_url: string | null
+          created_at: string
+          email: string
+          email_verified_at: string | null
+          full_name: string
+          id: string
+          last_active_at: string | null
+          location_sharing: boolean
+          organization_id: string
+          phone: string | null
+          primary_team_id: string | null
+          rejection_reason: string | null
+          status: Database["public"]["Enums"]["account_status"]
+          updated_at: string
+        }
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          avatar_url?: string | null
+          created_at?: string
+          email: string
+          email_verified_at?: string | null
+          full_name?: string
+          id: string
+          last_active_at?: string | null
+          location_sharing?: boolean
+          organization_id: string
+          phone?: string | null
+          primary_team_id?: string | null
+          rejection_reason?: string | null
+          status?: Database["public"]["Enums"]["account_status"]
+          updated_at?: string
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          avatar_url?: string | null
+          created_at?: string
+          email?: string
+          email_verified_at?: string | null
+          full_name?: string
+          id?: string
+          last_active_at?: string | null
+          location_sharing?: boolean
+          organization_id?: string
+          phone?: string | null
+          primary_team_id?: string | null
+          rejection_reason?: string | null
+          status?: Database["public"]["Enums"]["account_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profiles_approved_by_fkey"
+            columns: ["approved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_primary_team_fk"
+            columns: ["primary_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tasks: {
+        Row: {
+          assigned_to: string | null
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          due_at: string | null
+          id: string
+          kind: Database["public"]["Enums"]["task_kind"]
+          lead_id: string | null
+          organization_id: string
+          overdue_notified_at: string | null
+          priority: Database["public"]["Enums"]["lead_priority"]
+          status: Database["public"]["Enums"]["task_status"]
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          assigned_to?: string | null
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["task_kind"]
+          lead_id?: string | null
+          organization_id: string
+          overdue_notified_at?: string | null
+          priority?: Database["public"]["Enums"]["lead_priority"]
+          status?: Database["public"]["Enums"]["task_status"]
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          assigned_to?: string | null
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["task_kind"]
+          lead_id?: string | null
+          organization_id?: string
+          overdue_notified_at?: string | null
+          priority?: Database["public"]["Enums"]["lead_priority"]
+          status?: Database["public"]["Enums"]["task_status"]
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tasks_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      team_memberships: {
+        Row: {
+          created_at: string
+          id: string
+          is_primary: boolean
+          organization_id: string
+          role: Database["public"]["Enums"]["team_member_role"]
+          team_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_primary?: boolean
+          organization_id: string
+          role?: Database["public"]["Enums"]["team_member_role"]
+          team_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_primary?: boolean
+          organization_id?: string
+          role?: Database["public"]["Enums"]["team_member_role"]
+          team_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_memberships_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_memberships_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_memberships_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      teams: {
+        Row: {
+          color: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_active: boolean
+          name: string
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          color?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          color?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "teams_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teams_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      territories: {
+        Row: {
+          area_sq_km: number | null
+          assigned_to: string | null
+          boundary: unknown
+          boundary_geojson: Json
+          color: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          organization_id: string
+          status: Database["public"]["Enums"]["territory_status"]
+          team_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          area_sq_km?: number | null
+          assigned_to?: string | null
+          boundary: unknown
+          boundary_geojson: Json
+          color?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          organization_id: string
+          status?: Database["public"]["Enums"]["territory_status"]
+          team_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          area_sq_km?: number | null
+          assigned_to?: string | null
+          boundary?: unknown
+          boundary_geojson?: Json
+          color?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          organization_id?: string
+          status?: Database["public"]["Enums"]["territory_status"]
+          team_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "territories_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territories_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territories_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territories_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      territory_assignments: {
+        Row: {
+          assigned_by: string | null
+          assigned_to: string | null
+          created_at: string
+          id: string
+          organization_id: string
+          team_id: string | null
+          territory_id: string
+        }
+        Insert: {
+          assigned_by?: string | null
+          assigned_to?: string | null
+          created_at?: string
+          id?: string
+          organization_id: string
+          team_id?: string | null
+          territory_id: string
+        }
+        Update: {
+          assigned_by?: string | null
+          assigned_to?: string | null
+          created_at?: string
+          id?: string
+          organization_id?: string
+          team_id?: string | null
+          territory_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "territory_assignments_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territory_assignments_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territory_assignments_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territory_assignments_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "territory_assignments_territory_id_fkey"
+            columns: ["territory_id"]
+            isOneToOne: false
+            referencedRelation: "territories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          organization_id: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          organization_id: string
+          role?: Database["public"]["Enums"]["app_role"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          organization_id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_roles_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -23,7 +1246,63 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      [_ in never]: never
+      account_status:
+        | "pending_verification"
+        | "pending_approval"
+        | "active"
+        | "rejected"
+        | "suspended"
+        | "deactivated"
+      activity_type:
+        | "call"
+        | "meeting"
+        | "visit"
+        | "note"
+        | "email"
+        | "check_in"
+        | "lead_created"
+        | "lead_assignment"
+        | "lead_transfer"
+        | "status_change"
+        | "collaborator_change"
+      app_role: "owner" | "admin" | "manager" | "employee"
+      assignment_kind:
+        | "assignment"
+        | "transfer"
+        | "cross_team_transfer"
+        | "offboarding"
+      collaborator_role: "viewer" | "contributor" | "editor"
+      lead_priority: "low" | "normal" | "high" | "urgent"
+      lead_status:
+        | "new"
+        | "contacted"
+        | "qualified"
+        | "site_visit_scheduled"
+        | "site_visit_completed"
+        | "proposal_sent"
+        | "negotiation"
+        | "on_hold"
+        | "won"
+        | "lost"
+      lost_reason:
+        | "price"
+        | "competitor"
+        | "timing"
+        | "budget"
+        | "not_qualified"
+        | "other"
+      task_kind: "manual" | "site_visit" | "on_hold_reminder"
+      task_status: "pending" | "in_progress" | "completed" | "cancelled"
+      team_member_role: "manager" | "member"
+      territory_status: "active" | "inactive"
+      transfer_reason:
+        | "workload"
+        | "territory_reassignment"
+        | "employee_unavailable"
+        | "employee_departure"
+        | "management_decision"
+        | "other"
+      transfer_request_status: "pending" | "approved" | "rejected" | "cancelled"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +1429,70 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      account_status: [
+        "pending_verification",
+        "pending_approval",
+        "active",
+        "rejected",
+        "suspended",
+        "deactivated",
+      ],
+      activity_type: [
+        "call",
+        "meeting",
+        "visit",
+        "note",
+        "email",
+        "check_in",
+        "lead_created",
+        "lead_assignment",
+        "lead_transfer",
+        "status_change",
+        "collaborator_change",
+      ],
+      app_role: ["owner", "admin", "manager", "employee"],
+      assignment_kind: [
+        "assignment",
+        "transfer",
+        "cross_team_transfer",
+        "offboarding",
+      ],
+      collaborator_role: ["viewer", "contributor", "editor"],
+      lead_priority: ["low", "normal", "high", "urgent"],
+      lead_status: [
+        "new",
+        "contacted",
+        "qualified",
+        "site_visit_scheduled",
+        "site_visit_completed",
+        "proposal_sent",
+        "negotiation",
+        "on_hold",
+        "won",
+        "lost",
+      ],
+      lost_reason: [
+        "price",
+        "competitor",
+        "timing",
+        "budget",
+        "not_qualified",
+        "other",
+      ],
+      task_kind: ["manual", "site_visit", "on_hold_reminder"],
+      task_status: ["pending", "in_progress", "completed", "cancelled"],
+      team_member_role: ["manager", "member"],
+      territory_status: ["active", "inactive"],
+      transfer_reason: [
+        "workload",
+        "territory_reassignment",
+        "employee_unavailable",
+        "employee_departure",
+        "management_decision",
+        "other",
+      ],
+      transfer_request_status: ["pending", "approved", "rejected", "cancelled"],
+    },
   },
 } as const

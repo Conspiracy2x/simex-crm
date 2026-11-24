@@ -1,0 +1,408 @@
+import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
+import { toast } from "sonner";
+import {
+  Crosshair, Expand, Filter, Layers, Locate, Minus, Plus, RefreshCw, Shrink, MapPinPlus, PanelLeftClose, PanelLeftOpen, ScanSearch, X, Search,
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useMe } from "@/hooks/use-me";
+import { useOrgSettings, usePeople, useTeamsMap, personName } from "@/hooks/use-directory";
+import { latestLocationsQueryOptions, mapLeadsQueryOptions, territoriesQueryOptions, type LeadFilters } from "@/hooks/use-leads";
+import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
+import { LeadDetail } from "@/components/crm/lead-detail";
+import { LeadFormDialog } from "@/components/crm/lead-form";
+import { LeadFilterFields, countActiveFilters } from "@/components/crm/lead-filters";
+import { Loading, StatusBadge, TimeAgo, KV } from "@/components/crm/common";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { initials, LEAD_STATUSES, leadCode } from "@/lib/crm";
+import { cn } from "@/lib/utils";
+
+const CrmMap = lazy(() => import("@/components/map/crm-map"));
+
+export const Route = createFileRoute("/_authenticated/_app/map")({
+  validateSearch: z.object({ lead: z.string().optional() }),
+  head: () => ({
+    meta: [
+      { title: "Map · SIMEX CRM" },
+      { name: "description", content: "Live map of leads, territories and field teams." },
+      { property: "og:title", content: "Map · SIMEX CRM" },
+      { property: "og:description", content: "Live map of leads, territories and field teams." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: MapPage,
+});
+
+const TILE_STYLES = [
+  { id: "org", label: "Standard" },
+  { id: "hot", label: "Humanitarian", url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", attribution: "&copy; OpenStreetMap contributors, tiles by HOT" },
+] as const;
+
+type Panel = { kind: "lead"; id: string } | { kind: "employee"; id: string } | { kind: "territory"; id: string } | null;
+
+function MapPage() {
+  const me = useMe();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const qc = useQueryClient();
+  const isMobile = useIsMobile();
+  const mapRef = useRef<CrmMapHandle>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const { data: org } = useOrgSettings();
+  const { data: people = [] } = usePeople();
+  const [filters, setFilters] = useState<LeadFilters>({});
+  const deferred = useDeferredValue(filters);
+  const [layers, setLayers] = useState<MapLayers>({ leads: true, employees: true, territories: true, activities: false });
+  const [panel, setPanel] = useState<Panel>(search.lead ? { kind: "lead", id: search.lead } : null);
+  const [mode, setMode] = useState<MapMode>("browse");
+  const [addOpen, setAddOpen] = useState(false);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [sideOpen, setSideOpen] = useState(true);
+  const [mobileSideOpen, setMobileSideOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [style, setStyle] = useState<(typeof TILE_STYLES)[number]["id"]>("org");
+
+  const leadsQ = useQuery(mapLeadsQueryOptions(deferred));
+  const terrQ = useQuery(territoriesQueryOptions);
+  const locQ = useQuery({ ...latestLocationsQueryOptions, enabled: layers.employees });
+  const actQ = useQuery({
+    queryKey: ["map-activities"],
+    enabled: layers.activities,
+    queryFn: async () => {
+      const since = new Date(Date.now() - 30 * 86400_000).toISOString();
+      const { data, error } = await supabase.from("lead_activities").select("id, lead_id, type, description, occurred_at, metadata")
+        .in("type", ["visit", "check_in"]).gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  useEffect(() => {
+    if (search.lead) setPanel({ kind: "lead", id: search.lead });
+  }, [search.lead]);
+
+  useEffect(() => {
+    const onFs = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  const leads = leadsQ.data ?? [];
+  const mapped = useMemo(() => leads.filter((l) => l.latitude != null && l.longitude != null), [leads]);
+  const unmapped = useMemo(() => leads.filter((l) => l.latitude == null), [leads]);
+  const mapLeads = useMemo(() => mapped.map((l) => ({ id: l.id, name: l.name, lat: l.latitude!, lng: l.longitude!, status: l.status, priority: l.priority })), [mapped]);
+  const territories = useMemo(
+    () => (terrQ.data ?? []).map((t) => ({ id: t.id, name: t.name, color: t.color, geojson: t.boundary_geojson, status: t.status })),
+    [terrQ.data],
+  );
+  const staleMin = org?.settings?.location_stale_minutes ?? 15;
+  const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const employees = useMemo(
+    () => (locQ.data ?? []).filter((l) => l.is_sharing || l.user_id === me.id).map((l) => {
+      const p = peopleById.get(l.user_id);
+      return {
+        id: l.user_id, name: personName(p), initials: initials(p?.full_name), lat: l.latitude, lng: l.longitude,
+        stale: Date.now() - new Date(l.recorded_at).getTime() > staleMin * 60_000, accuracy: l.accuracy_m, recordedAt: l.recorded_at,
+      };
+    }),
+    [locQ.data, peopleById, staleMin, me.id],
+  );
+  const activities = useMemo(
+    () => (actQ.data ?? []).flatMap((a) => {
+      const pos = (a.metadata as { position?: { lat: number; lng: number } | null } | null)?.position;
+      return pos ? [{ id: a.id, lat: pos.lat, lng: pos.lng, label: a.description, leadId: a.lead_id }] : [];
+    }),
+    [actQ.data],
+  );
+
+  const tileStyle = TILE_STYLES.find((s) => s.id === style)!;
+  const tileUrl = "url" in tileStyle ? tileStyle.url : (org?.settings?.map_tile_url ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+  const attribution = "attribution" in tileStyle ? tileStyle.attribution : (org?.settings?.map_tile_attribution ?? "&copy; OpenStreetMap contributors");
+  const center: [number, number] = [org?.settings?.map_center_lat ?? 23.8103, org?.settings?.map_center_lng ?? 90.4125];
+
+  function openLead(id: string) {
+    setMobileSideOpen(false);
+    setPanel({ kind: "lead", id });
+    navigate({ search: { lead: id }, replace: true });
+  }
+  function closePanel() {
+    setPanel(null);
+    navigate({ search: {}, replace: true });
+  }
+  function refresh() {
+    void qc.invalidateQueries({ queryKey: ["leads"] });
+    void qc.invalidateQueries({ queryKey: ["territories"] });
+    void qc.invalidateQueries({ queryKey: ["locations"] });
+    void qc.invalidateQueries({ queryKey: ["map-activities"] });
+    toast.success("Map refreshed");
+  }
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void wrapRef.current?.requestFullscreen();
+  }
+
+  useEffect(() => {
+    // fly to the selected lead
+    if (panel?.kind === "lead") {
+      const l = mapped.find((x) => x.id === panel.id);
+      if (l) mapRef.current?.flyTo(l.latitude!, l.longitude!);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel?.kind === "lead" ? panel.id : null, mapped.length > 0]);
+
+  const filterCount = countActiveFilters(filters);
+
+  const side = (
+    <div className="flex h-full flex-col">
+      <div className="space-y-2 border-b p-3">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+          <Input className="pl-8" value={filters.q ?? ""} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Search name, company, phone, address" aria-label="Search leads" />
+        </div>
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{leadsQ.isFetching ? "Updating…" : `${mapped.length} on map · ${unmapped.length} unmapped`}</span>
+          {filterCount > 0 && <button className="font-medium text-primary hover:underline" onClick={() => setFilters({})}>Clear filters</button>}
+        </div>
+      </div>
+      <Tabs defaultValue="results" className="flex min-h-0 flex-1 flex-col gap-0">
+        <TabsList className="mx-3 mt-2 grid grid-cols-3">
+          <TabsTrigger value="results">Results</TabsTrigger>
+          <TabsTrigger value="filters">Filters{filterCount > 0 && <Badge className="ml-1 h-4 px-1 text-[10px]">{filterCount}</Badge>}</TabsTrigger>
+          <TabsTrigger value="layers">Layers</TabsTrigger>
+        </TabsList>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <TabsContent value="results" className="mt-0 space-y-1">
+            {leadsQ.isLoading && <Loading />}
+            {!leadsQ.isLoading && leads.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No leads match.</p>}
+            {unmapped.length > 0 && (
+              <p className="px-1 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-warning">Unmapped leads ({unmapped.length})</p>
+            )}
+            {[...unmapped, ...mapped].slice(0, 300).map((l, i) => (
+              <div key={l.id}>
+                {i === unmapped.length && unmapped.length > 0 && (
+                  <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">On map</p>
+                )}
+                <button
+                  onClick={() => openLead(l.id)}
+                  className={cn("w-full rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-accent", panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent")}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium">{l.name}</span>
+                    <span className="font-mono text-[10px] text-muted-foreground">{leadCode(l.lead_number)}</span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <StatusBadge status={l.status} className="py-0 text-[11px]" />
+                    <span className="truncate text-xs text-muted-foreground">{l.company_name ?? l.address ?? ""}</span>
+                  </div>
+                </button>
+              </div>
+            ))}
+          </TabsContent>
+          <TabsContent value="filters" className="mt-0">
+            <LeadFilterFields value={filters} onChange={setFilters} territories={terrQ.data ?? []} showSearch={false} />
+          </TabsContent>
+          <TabsContent value="layers" className="mt-0 space-y-3">
+            {([
+              ["leads", "Leads", `${mapped.length} mapped`],
+              ["territories", "Territories", `${territories.length} areas`],
+              ["employees", "Employee locations", me.isAdmin || me.isManager ? "Within your scope" : "Your own location"],
+              ["activities", "Visits & check-ins", "Last 30 days"],
+            ] as const).map(([k, label, hint]) => (
+              <label key={k} className="flex items-center justify-between rounded-lg border p-3">
+                <span>
+                  <span className="block text-sm font-medium">{label}</span>
+                  <span className="text-xs text-muted-foreground">{hint}</span>
+                </span>
+                <Switch checked={layers[k]} onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))} aria-label={`Show ${label}`} />
+              </label>
+            ))}
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm font-medium">Map style</p>
+              <div className="grid grid-cols-2 gap-2">
+                {TILE_STYLES.map((s) => (
+                  <Button key={s.id} size="sm" variant={style === s.id ? "default" : "outline"} onClick={() => setStyle(s.id)}>{s.label}</Button>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="mb-2 text-sm font-medium">Status legend</p>
+              <div className="grid grid-cols-1 gap-1">
+                {LEAD_STATUSES.map((s) => (
+                  <span key={s.value} className="flex items-center gap-2 text-xs"><span className="size-2.5 rounded-full" style={{ background: s.color }} />{s.label}</span>
+                ))}
+              </div>
+            </div>
+          </TabsContent>
+        </div>
+      </Tabs>
+    </div>
+  );
+
+  const panelContent = panel && (
+    panel.kind === "lead" ? (
+      <LeadDetail key={panel.id} leadId={panel.id} compact onClose={closePanel} onShowOnMap={(l) => l.latitude != null && mapRef.current?.flyTo(l.latitude, l.longitude!)} />
+    ) : panel.kind === "employee" ? (
+      <EmployeePanel id={panel.id} onClose={closePanel} loc={employees.find((e) => e.id === panel.id)} />
+    ) : (
+      <TerritoryPanel id={panel.id} onClose={closePanel} leadsInside={leads.filter((l) => l.territory_id === panel.id).length} onFilter={() => setFilters({ ...filters, territoryId: panel.id })} />
+    )
+  );
+
+  const ctrl = (icon: React.ReactNode, label: string, onClick: () => void, active?: boolean) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size="icon" variant={active ? "default" : "secondary"} className="size-9 border bg-card shadow-sm hover:bg-accent data-[active=true]:bg-primary" data-active={active} onClick={onClick} aria-label={label}>{icon}</Button>
+      </TooltipTrigger>
+      <TooltipContent side="left">{label}</TooltipContent>
+    </Tooltip>
+  );
+
+  return (
+    <div ref={wrapRef} className="flex h-full bg-background">
+      {!isMobile && sideOpen && <aside className="w-80 shrink-0 border-r bg-card">{side}</aside>}
+      <div className="relative min-w-0 flex-1">
+        <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
+          <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
+            <CrmMap
+              ref={mapRef}
+              tileUrl={tileUrl}
+              attribution={attribution}
+              center={center}
+              zoom={org?.settings?.map_default_zoom ?? 11}
+              leads={mapLeads}
+              selectedLeadId={panel?.kind === "lead" ? panel.id : null}
+              territories={territories}
+              highlightedTerritoryId={panel?.kind === "territory" ? panel.id : null}
+              employees={employees}
+              activities={activities}
+              layers={layers}
+              mode={mode}
+              onLeadClick={openLead}
+              onTerritoryClick={(id) => setPanel({ kind: "territory", id })}
+              onEmployeeClick={(id) => setPanel({ kind: "employee", id })}
+              onPick={(lat, lng) => { setCoords({ lat, lng }); setMode("browse"); setAddOpen(true); }}
+              onLocateError={(m) => toast.error(m)}
+            />
+          </Suspense>
+        </ClientOnly>
+
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex items-start justify-between gap-2">
+          <div className="pointer-events-auto flex gap-2">
+            {isMobile ? (
+              <Button variant="secondary" className="border bg-card shadow-sm" onClick={() => setMobileSideOpen(true)}><Filter /> Leads & filters</Button>
+            ) : (
+              <Button size="icon" variant="secondary" className="size-9 border bg-card shadow-sm" onClick={() => setSideOpen((s) => !s)} aria-label={sideOpen ? "Hide side panel" : "Show side panel"}>
+                {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+              </Button>
+            )}
+            <Button onClick={() => { setCoords(null); setAddOpen(true); }} className="shadow-sm"><Plus /> Add lead</Button>
+          </div>
+          <div className="pointer-events-auto flex flex-col gap-1.5">
+            {ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
+            {ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
+            {ctrl(fullscreen ? <Shrink /> : <Expand />, fullscreen ? "Exit fullscreen" : "Fullscreen", toggleFullscreen)}
+            {ctrl(<Locate />, "My location", () => mapRef.current?.locate())}
+            {ctrl(<ScanSearch />, "Fit all leads", () => mapRef.current?.fitLeads())}
+            {ctrl(<RefreshCw className={leadsQ.isFetching ? "animate-spin" : ""} />, "Refresh map", refresh)}
+            {ctrl(<MapPinPlus />, mode === "pick" ? "Cancel picking" : "Add lead at a map point", () => setMode((m) => (m === "pick" ? "browse" : "pick")), mode === "pick")}
+            {ctrl(<Layers />, "Layers", () => (isMobile ? setMobileSideOpen(true) : setSideOpen(true)))}
+          </div>
+        </div>
+        {mode === "pick" && (
+          <div className="absolute bottom-6 left-1/2 z-[500] flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-panel">
+            <Crosshair className="size-4 text-primary" /> Click the map to place the new lead
+            <Button size="icon" variant="ghost" className="size-7" onClick={() => setMode("browse")} aria-label="Cancel"><X /></Button>
+          </div>
+        )}
+      </div>
+
+      {!isMobile && panel && <aside className="w-[420px] shrink-0 border-l bg-card">{panelContent}</aside>}
+      {isMobile && (
+        <>
+          <Sheet open={!!panel} onOpenChange={(o) => !o && closePanel()}>
+            <SheetContent side="bottom" className="h-[85dvh] p-0 [&>button]:hidden">
+              <SheetTitle className="sr-only">Details</SheetTitle>
+              {panelContent}
+            </SheetContent>
+          </Sheet>
+          <Sheet open={mobileSideOpen} onOpenChange={setMobileSideOpen}>
+            <SheetContent side="left" className="w-[88vw] p-0">
+              <SheetTitle className="sr-only">Leads and filters</SheetTitle>
+              {side}
+            </SheetContent>
+          </Sheet>
+        </>
+      )}
+
+      <LeadFormDialog open={addOpen} onOpenChange={setAddOpen} initialCoords={coords} onSaved={(id) => openLead(id)} />
+    </div>
+  );
+}
+
+function EmployeePanel({ id, onClose, loc }: { id: string; onClose: () => void; loc: { recordedAt: string; stale: boolean; lat: number; lng: number; accuracy: number | null } | undefined }) {
+  const { data: people = [] } = usePeople();
+  const teams = useTeamsMap();
+  const p = people.find((x) => x.id === id);
+  return (
+    <div className="p-4">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Employee</p>
+          <h2 className="text-lg font-semibold">{personName(p)}</h2>
+          <p className="text-sm capitalize text-muted-foreground">{p?.role} · {teams.get(p?.primary_team_id ?? "")?.name ?? "No team"}</p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel"><X /></Button>
+      </div>
+      {loc && (
+        <dl className="mt-4">
+          <KV label="Last update"><TimeAgo date={loc.recordedAt} /> {loc.stale && <Badge variant="outline" className="ml-1">Stale</Badge>}</KV>
+          <KV label="Position"><span className="font-mono text-xs">{loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}</span></KV>
+          <KV label="Accuracy">{loc.accuracy ? `±${Math.round(loc.accuracy)} m` : "—"}</KV>
+        </dl>
+      )}
+      <Button asChild variant="outline" className="mt-4 w-full"><Link to="/employees/$userId" params={{ userId: id }}>Open employee profile</Link></Button>
+    </div>
+  );
+}
+
+function TerritoryPanel({ id, onClose, leadsInside, onFilter }: { id: string; onClose: () => void; leadsInside: number; onFilter: () => void }) {
+  const { data: terrs = [] } = useQuery(territoriesQueryOptions);
+  const { data: people = [] } = usePeople();
+  const teams = useTeamsMap();
+  const t = terrs.find((x) => x.id === id);
+  if (!t) return null;
+  return (
+    <div className="p-4">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Territory</p>
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</h2>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel"><X /></Button>
+      </div>
+      {t.description && <p className="mt-2 text-sm text-muted-foreground">{t.description}</p>}
+      <dl className="mt-4">
+        <KV label="Team">{teams.get(t.team_id ?? "")?.name ?? "—"}</KV>
+        <KV label="Assigned to">{t.assigned_to ? personName(people.find((p) => p.id === t.assigned_to)) : "—"}</KV>
+        <KV label="Area">{t.area_sq_km != null ? `${t.area_sq_km.toFixed(2)} km²` : "—"}</KV>
+        <KV label="Status"><span className="capitalize">{t.status}</span></KV>
+        <KV label="Leads inside">{leadsInside} visible to you</KV>
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">Territory ownership doesn't change who owns the leads inside it.</p>
+      <div className="mt-4 flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onFilter}>Show its leads</Button>
+        <Button asChild variant="outline" className="flex-1"><Link to="/territories" search={{ id }}>Manage</Link></Button>
+      </div>
+    </div>
+  );
+}

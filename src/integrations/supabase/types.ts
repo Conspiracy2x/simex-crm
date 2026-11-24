@@ -1243,7 +1243,156 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      add_lead_collaborator: {
+        Args: {
+          _lead_id: string
+          _role: Database["public"]["Enums"]["collaborator_role"]
+          _user_id: string
+        }
+        Returns: undefined
+      }
+      add_team_manager: {
+        Args: { _team_id: string; _user_id: string }
+        Returns: undefined
+      }
+      approve_member: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _team_id: string
+          _user_id: string
+        }
+        Returns: undefined
+      }
+      cancel_lead_transfer: {
+        Args: { _request_id: string }
+        Returns: undefined
+      }
+      change_lead_status: {
+        Args: {
+          _follow_up_at?: string
+          _lead_id: string
+          _lost_reason?: Database["public"]["Enums"]["lost_reason"]
+          _notes?: string
+          _status: Database["public"]["Enums"]["lead_status"]
+        }
+        Returns: undefined
+      }
+      check_territory_overlaps: {
+        Args: { _exclude_id?: string; _geojson: Json }
+        Returns: {
+          id: string
+          name: string
+          overlap_sq_km: number
+        }[]
+      }
+      delete_territory: { Args: { _id: string }; Returns: undefined }
+      find_lead_duplicates: {
+        Args: { _email: string; _exclude_id?: string; _phone: string }
+        Returns: {
+          accessible: boolean
+          company_name: string
+          id: string
+          match: string
+          name: string
+        }[]
+      }
+      get_latest_locations: {
+        Args: never
+        Returns: {
+          accuracy_m: number
+          is_sharing: boolean
+          latitude: number
+          longitude: number
+          recorded_at: string
+          user_id: string
+        }[]
+      }
+      get_member_stats: {
+        Args: never
+        Returns: {
+          last_activity_at: string
+          open_leads: number
+          open_tasks: number
+          overdue_tasks: number
+          user_id: string
+          won_leads: number
+        }[]
+      }
+      get_report_summary: {
+        Args: { _since?: string; _team_id?: string }
+        Returns: Json
+      }
+      my_lead_access: { Args: { _lead_id: string }; Returns: string }
+      reassign_member_leads: {
+        Args: { _from_user: string; _to_user: string }
+        Returns: number
+      }
+      reject_member: {
+        Args: { _reason: string; _user_id: string }
+        Returns: undefined
+      }
+      remove_lead_collaborator: {
+        Args: { _lead_id: string; _user_id: string }
+        Returns: undefined
+      }
+      remove_team_manager: {
+        Args: { _team_id: string; _user_id: string }
+        Returns: undefined
+      }
+      request_lead_transfer: {
+        Args: {
+          _lead_id: string
+          _notes?: string
+          _reason: Database["public"]["Enums"]["transfer_reason"]
+          _to_owner_id: string
+        }
+        Returns: string
+      }
+      review_lead_transfer: {
+        Args: { _approve: boolean; _notes?: string; _request_id: string }
+        Returns: undefined
+      }
+      save_territory: {
+        Args: {
+          _assigned_to: string
+          _color: string
+          _description: string
+          _geojson: Json
+          _id: string
+          _name: string
+          _status: Database["public"]["Enums"]["territory_status"]
+          _team_id: string
+        }
+        Returns: string
+      }
+      set_member_primary_team: {
+        Args: { _team_id: string; _user_id: string }
+        Returns: undefined
+      }
+      set_member_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: undefined
+      }
+      set_member_status: {
+        Args: {
+          _status: Database["public"]["Enums"]["account_status"]
+          _user_id: string
+        }
+        Returns: undefined
+      }
+      soft_delete_lead: { Args: { _lead_id: string }; Returns: undefined }
+      transfer_lead: {
+        Args: {
+          _lead_id: string
+          _new_owner_id: string
+          _notes?: string
+          _reason?: Database["public"]["Enums"]["transfer_reason"]
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       account_status:

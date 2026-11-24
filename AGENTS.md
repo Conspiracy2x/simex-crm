@@ -28,3 +28,12 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules (SIMEX CRM)
+- Sensitive workflows (approval, role/team changes, assign/transfer, status change, collaborators, territories, CSV import) go through `SECURITY DEFINER` SQL functions called with `supabase.rpc`; why: one place enforces permissions and writes audit/history rows.
+- Permission helpers live in the non-exposed `private` schema and every business table is filtered by `organization_id` under RLS; why: the API can't call helpers directly and data stays org-scoped.
+- Roles live only in `user_roles`, never on `profiles` or auth metadata; why: prevents privilege escalation.
+- Territories never change lead ownership; leads only get a computed `territory_id` label; why: ownership changes must be explicit and audited.
+- Leaflet code lives in `src/components/map/` and is lazy-loaded behind ClientOnly; why: Leaflet touches `window` and breaks server rendering.
+- No Supabase Edge Functions or paid map/geocoding APIs; reminders run via `pg_cron`; why: keeps the stack on Postgres + free OSM tiles.
+- `tests/integration/permissions.e2e.ts` is the source of truth for role permissions; update it when a rule changes.

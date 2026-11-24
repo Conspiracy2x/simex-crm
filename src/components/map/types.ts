@@ -1,0 +1,43 @@
+// Browser-safe shared types for the map (no Leaflet imports here).
+import type { LeadPriority, LeadStatus } from "@/lib/crm";
+
+export type MapLead = { id: string; name: string; lat: number; lng: number; status: LeadStatus; priority: LeadPriority };
+export type MapTerritory = { id: string; name: string; color: string; geojson: unknown; status: string };
+export type MapEmployee = { id: string; name: string; initials: string; lat: number; lng: number; stale: boolean; accuracy: number | null; recordedAt: string };
+export type MapActivity = { id: string; lat: number; lng: number; label: string; leadId: string };
+export type MapLayers = { leads: boolean; employees: boolean; territories: boolean; activities: boolean };
+export type MapMode = "browse" | "pick" | "draw" | "edit";
+
+export type CrmMapHandle = {
+  flyTo: (lat: number, lng: number, zoom?: number) => void;
+  fitLeads: () => void;
+  locate: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  invalidate: () => void;
+  getEditGeojson: () => unknown | null;
+};
+
+export type CrmMapProps = {
+  tileUrl: string;
+  attribution: string;
+  center: [number, number];
+  zoom: number;
+  leads: MapLead[];
+  selectedLeadId?: string | null;
+  territories: MapTerritory[];
+  highlightedTerritoryId?: string | null;
+  employees: MapEmployee[];
+  activities: MapActivity[];
+  layers: MapLayers;
+  mode: MapMode;
+  editGeojson?: unknown;
+  editColor?: string;
+  onLeadClick?: (id: string) => void;
+  onTerritoryClick?: (id: string) => void;
+  onEmployeeClick?: (id: string) => void;
+  onPick?: (lat: number, lng: number) => void;
+  onDrawn?: (geojson: unknown) => void;
+  onLocated?: (lat: number, lng: number) => void;
+  onLocateError?: (msg: string) => void;
+};

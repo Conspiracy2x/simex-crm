@@ -1,23 +1,36 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { AuthLayout } from "@/components/crm/brand";
+import { Button } from "@/components/ui/button";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "SIMEX CRM — Map-first CRM for construction & real estate" },
+      { name: "description", content: "Manage leads, territories, field teams and follow-ups on one interactive map." },
+      { property: "og:title", content: "SIMEX CRM — Map-first CRM" },
+      { property: "og:description", content: "Manage leads, territories, field teams and follow-ups on one interactive map." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) navigate({ to: "/map", replace: true });
+    });
+  }, [navigate]);
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <AuthLayout title="Your sales territory, mapped." subtitle="SIMEX CRM is the internal workspace for SIMEX sales, site and management teams.">
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button asChild className="flex-1"><Link to="/auth">Sign in</Link></Button>
+        <Button asChild variant="outline" className="flex-1"><Link to="/auth" search={{ mode: "register" }}>Request access</Link></Button>
+      </div>
+    </AuthLayout>
   );
 }

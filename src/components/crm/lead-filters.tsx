@@ -1,0 +1,108 @@
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ChevronDown, X } from "lucide-react";
+import { LEAD_STATUSES, PRIORITIES, type LeadPriority, type LeadStatus } from "@/lib/crm";
+import { useTeams, usePeople, personName } from "@/hooks/use-directory";
+import type { LeadFilters } from "@/hooks/use-leads";
+import type { Territory } from "@/hooks/use-leads";
+import { NONE } from "./common";
+
+export function countActiveFilters(f: LeadFilters) {
+  return [f.q, f.company, f.phone, f.statuses?.length, f.priorities?.length, f.teamId, f.ownerId, f.territoryId, f.createdFrom, f.createdTo, f.unassigned].filter(Boolean).length;
+}
+
+function MultiPick<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string; color?: string }[]; value: T[]; onChange: (v: T[]) => void }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" className="w-full justify-between font-normal">
+          <span className="truncate">{value.length ? `${label}: ${value.length}` : `Any ${label.toLowerCase()}`}</span>
+          <ChevronDown className="opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-2" align="start">
+        {options.map((o) => (
+          <label key={o.value} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+            <Checkbox checked={value.includes(o.value)} onCheckedChange={(c) => onChange(c ? [...value, o.value] : value.filter((v) => v !== o.value))} />
+            {o.color && <span className="size-2 rounded-full" style={{ background: o.color }} />}
+            {o.label}
+          </label>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function LeadFilterFields({ value, onChange, territories, showSearch = true }: { value: LeadFilters; onChange: (f: LeadFilters) => void; territories: Territory[]; showSearch?: boolean }) {
+  const { data: teams = [] } = useTeams();
+  const { data: people = [] } = usePeople();
+  const set = (patch: Partial<LeadFilters>) => onChange({ ...value, ...patch });
+  const owners = people.filter((p) => p.status === "active" || p.status === "suspended" || p.status === "deactivated");
+  return (
+    <div className="space-y-3">
+      {showSearch && (
+        <div className="space-y-1.5">
+          <Label className="text-xs">Search</Label>
+          <Input value={value.q ?? ""} onChange={(e) => set({ q: e.target.value })} placeholder="Name, company, phone, address" />
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1.5"><Label className="text-xs">Company</Label><Input value={value.company ?? ""} onChange={(e) => set({ company: e.target.value })} /></div>
+        <div className="space-y-1.5"><Label className="text-xs">Phone</Label><Input value={value.phone ?? ""} onChange={(e) => set({ phone: e.target.value })} /></div>
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Status</Label>
+        <MultiPick label="Status" options={LEAD_STATUSES.map((s) => ({ value: s.value, label: s.label, color: s.color }))} value={value.statuses ?? []} onChange={(v) => set({ statuses: v as LeadStatus[] })} />
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Priority</Label>
+        <MultiPick label="Priority" options={PRIORITIES.map((p) => ({ value: p.value, label: p.label }))} value={value.priorities ?? []} onChange={(v) => set({ priorities: v as LeadPriority[] })} />
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Team</Label>
+        <Select value={value.teamId ?? NONE} onValueChange={(v) => set({ teamId: v === NONE ? undefined : v })}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>Any team</SelectItem>
+            {teams.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Assigned employee</Label>
+        <Select value={value.ownerId ?? NONE} onValueChange={(v) => set({ ownerId: v === NONE ? undefined : v })} disabled={!!value.unassigned}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>Anyone</SelectItem>
+            {owners.map((p) => <SelectItem key={p.id} value={p.id}>{personName(p)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Territory</Label>
+        <Select value={value.territoryId ?? NONE} onValueChange={(v) => set({ territoryId: v === NONE ? undefined : v })}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>Any territory</SelectItem>
+            {territories.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1.5"><Label className="text-xs">Created from</Label><Input type="date" value={value.createdFrom ?? ""} onChange={(e) => set({ createdFrom: e.target.value || undefined })} /></div>
+        <div className="space-y-1.5"><Label className="text-xs">Created to</Label><Input type="date" value={value.createdTo ?? ""} onChange={(e) => set({ createdTo: e.target.value || undefined })} /></div>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox checked={!!value.unassigned} onCheckedChange={(c) => set({ unassigned: c === true || undefined, ...(c ? { ownerId: undefined } : {}) })} />
+        Unassigned leads only
+      </label>
+      {countActiveFilters(value) > 0 && (
+        <Button variant="ghost" size="sm" className="w-full" onClick={() => onChange({})}><X /> Clear filters</Button>
+      )}
+    </div>
+  );
+}

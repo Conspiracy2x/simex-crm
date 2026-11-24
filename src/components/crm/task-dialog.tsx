@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PRIORITIES, TASK_STATUSES, type LeadPriority, type TaskStatus, type Tables } from "@/lib/crm";
+import { useMe } from "@/hooks/use-me";
+import { usePeople } from "@/hooks/use-directory";
+import { PersonSelect, fromLocalInput, toLocalInput } from "./common";
+
+export type Task = Tables<"tasks">;
+
+export function TaskDialog({ open, onOpenChange, task, leadId, leadTeamId }: {
+  open: boolean; onOpenChange: (o: boolean) => void; task?: Task | null; leadId?: string | null; leadTeamId?: string | null;
+}) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const { data: people = [] } = usePeople();
+  const [title, setTitle] = useState("");
+  const [desc, setDesc] = useState("");
+  const [assignee, setAssignee] = useState<string | null>(me.id);
+  const [priority, setPriority] = useState<LeadPriority>("normal");
+  const [due, setDue] = useState("");
+  const [status, setStatus] = useState<TaskStatus>("pending");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setTitle(task?.title ?? "");
+    setDesc(task?.description ?? "");
+    setAssignee(task?.assigned_to ?? me.id);
+    setPriority(task?.priority ?? "normal");
+    setDue(toLocalInput(task?.due_at));
+    setStatus(task?.status ?? "pending");
+  }, [open, task, me.id]);
+
+  // UI hint of who can receive the task; the database enforces the real rule.
+  const assignable = people.filter(
+    (p) => p.status === "active" && (p.id === me.id || me.isAdmin || (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id))),
+  );
+
+  async function submit() {
+    if (!title.trim()) return void toast.error("Title is required");
+    setBusy(true);
+    const payload = { title: title.trim(), description: desc.trim() || null, assigned_to: assignee, priority, due_at: fromLocalInput(due), status };
+    const { error } = task
+      ? await supabase.from("tasks").update(payload).eq("id", task.id)
+      : await supabase.from("tasks").insert({ ...payload, lead_id: leadId ?? null, organization_id: me.profile.organization_id, created_by: me.id });
+    setBusy(false);
+    if (error) return void toast.error(error.message);
+    toast.success(task ? "Task updated" : "Task created");
+    void qc.invalidateQueries({ queryKey: ["tasks"] });
+    void qc.invalidateQueries({ queryKey: ["lead-detail"] });
+    onOpenChange(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{task ? "Edit task" : leadId ? "Schedule follow-up" : "New task"}</DialogTitle>
+          <DialogDescription>{leadTeamId === undefined ? "Tasks can be linked to a lead or stand alone." : "This task is linked to the lead."}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5"><Label className="text-xs">Title *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label className="text-xs">Description</Label><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5"><Label className="text-xs">Assigned to</Label><PersonSelect people={assignable} value={assignee} onChange={setAssignee} /></div>
+            <div className="space-y-1.5"><Label className="text-xs">Due</Label><Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Priority</Label>
+              <Select value={priority} onValueChange={(v) => setPriority(v as LeadPriority)}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Status</Label>
+              <Select value={status} onValueChange={(v) => setStatus(v as TaskStatus)}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{TASK_STATUSES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={submit} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

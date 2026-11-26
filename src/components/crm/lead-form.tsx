@@ -14,6 +14,7 @@ import { PRIORITIES, errMsg, type LeadPriority } from "@/lib/crm";
 import { useMe } from "@/hooks/use-me";
 import { useTeams } from "@/hooks/use-directory";
 import { useInvalidateLead, type Lead } from "@/hooks/use-leads";
+import { getPosition, locationErrorMessage } from "@/lib/geolocation";
 import { fromLocalInput, toLocalInput } from "./common";
 
 type Dup = { id: string; name: string; company_name: string | null; accessible: boolean; match: string };
@@ -77,9 +78,9 @@ export function LeadFormDialog({
 
   function useMyLocation() {
     if (!navigator.geolocation) return void toast.error("Location is not available in this browser");
-    navigator.geolocation.getCurrentPosition(
+    getPosition(
       (p) => setF((s) => ({ ...s, latitude: p.coords.latitude.toFixed(6), longitude: p.coords.longitude.toFixed(6) })),
-      () => toast.error("Location permission was denied"),
+      (err) => toast.error(locationErrorMessage(err)),
     );
   }
 

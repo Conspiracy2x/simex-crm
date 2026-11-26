@@ -268,7 +268,7 @@ function TerritoriesPage() {
               activities={[]}
               layers={{ leads: mode === "browse", territories: true, employees: false, activities: false }}
               mode={mode === "draw" && draft?.geojson ? "browse" : mode}
-              editGeojson={mode === "edit" ? draft?.geojson : undefined}
+              editGeojson={draft?.geojson ?? undefined}
               editColor={draft?.color ?? "#2563eb"}
               onTerritoryClick={(id) => !draft && setSelected(id)}
               onDrawn={(g) => {

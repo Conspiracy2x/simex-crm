@@ -70,6 +70,8 @@ function MapPage() {
   const [sideOpen, setSideOpen] = useState(true);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [cssFull, setCssFull] = useState(false);
+  const [tab, setTab] = useState("results");
   const [style, setStyle] = useState<(typeof TILE_STYLES)[number]["id"]>("org");
 
   const leadsQ = useQuery(mapLeadsQueryOptions(deferred));
@@ -147,8 +149,12 @@ function MapPage() {
     toast.success("Map refreshed");
   }
   function toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void wrapRef.current?.requestFullscreen();
+    // Real fullscreen when the browser allows it; otherwise (e.g. inside a frame) fill the window.
+    if (document.fullscreenElement) return void document.exitFullscreen();
+    if (cssFull) return setCssFull(false);
+    const el = wrapRef.current;
+    if (el?.requestFullscreen && document.fullscreenEnabled) el.requestFullscreen().catch(() => setCssFull(true));
+    else setCssFull(true);
   }
 
   useEffect(() => {
@@ -174,7 +180,7 @@ function MapPage() {
           {filterCount > 0 && <button className="font-medium text-primary hover:underline" onClick={() => setFilters({})}>Clear filters</button>}
         </div>
       </div>
-      <Tabs defaultValue="results" className="flex min-h-0 flex-1 flex-col gap-0">
+      <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList className="mx-3 mt-2 grid grid-cols-3">
           <TabsTrigger value="results">Results</TabsTrigger>
           <TabsTrigger value="filters">Filters{filterCount > 0 && <Badge className="ml-1 h-4 px-1 text-[10px]">{filterCount}</Badge>}</TabsTrigger>
@@ -268,7 +274,7 @@ function MapPage() {
   );
 
   return (
-    <div ref={wrapRef} className="flex h-full bg-background">
+    <div ref={wrapRef} className={cn("flex h-full bg-background", cssFull && "fixed inset-0 z-50")}>
       {!isMobile && sideOpen && <aside className="w-80 shrink-0 border-r bg-card">{side}</aside>}
       <div className="relative min-w-0 flex-1">
         <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
@@ -299,27 +305,27 @@ function MapPage() {
         <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex items-start justify-between gap-2">
           <div className="pointer-events-auto flex gap-2">
             {isMobile ? (
-              <Button variant="secondary" className="border bg-card shadow-sm" onClick={() => setMobileSideOpen(true)}><Filter /> Leads & filters</Button>
+              <Button variant="secondary" className="border bg-card shadow-sm" onClick={() => { setTab("results"); setMobileSideOpen(true); }}><Filter /> Leads</Button>
             ) : (
               <Button size="icon" variant="secondary" className="size-9 border bg-card shadow-sm" onClick={() => setSideOpen((s) => !s)} aria-label={sideOpen ? "Hide side panel" : "Show side panel"}>
                 {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
               </Button>
             )}
-            <Button onClick={() => { setCoords(null); setAddOpen(true); }} className="shadow-sm"><Plus /> Add lead</Button>
+            <Button onClick={() => { setCoords(null); setAddOpen(true); }} className="shadow-sm" aria-label="Add lead"><Plus /> <span className="hidden sm:inline">Add lead</span></Button>
           </div>
           <div className="pointer-events-auto flex flex-col gap-1.5">
-            {ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
-            {ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
-            {ctrl(fullscreen ? <Shrink /> : <Expand />, fullscreen ? "Exit fullscreen" : "Fullscreen", toggleFullscreen)}
+            {!isMobile && ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
+            {!isMobile && ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
+            {ctrl(fullscreen || cssFull ? <Shrink /> : <Expand />, fullscreen || cssFull ? "Exit fullscreen" : "Fullscreen", toggleFullscreen)}
             {ctrl(<Locate />, "My location", () => mapRef.current?.locate())}
-            {ctrl(<ScanSearch />, "Fit all leads", () => mapRef.current?.fitLeads())}
+            {ctrl(<ScanSearch />, "Fit all leads", () => (mapLeads.length ? mapRef.current?.fitLeads() : toast.info("No leads with a map position to fit")))}
             {ctrl(<RefreshCw className={leadsQ.isFetching ? "animate-spin" : ""} />, "Refresh map", refresh)}
             {ctrl(<MapPinPlus />, mode === "pick" ? "Cancel picking" : "Add lead at a map point", () => setMode((m) => (m === "pick" ? "browse" : "pick")), mode === "pick")}
-            {ctrl(<Layers />, "Layers", () => (isMobile ? setMobileSideOpen(true) : setSideOpen(true)))}
+            {ctrl(<Layers />, "Layers", () => { setTab("layers"); if (isMobile) setMobileSideOpen(true); else setSideOpen(true); })}
           </div>
         </div>
         {mode === "pick" && (
-          <div className="absolute bottom-6 left-1/2 z-[500] flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-panel">
+          <div className="absolute bottom-6 left-1/2 z-[500] flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-panel">
             <Crosshair className="size-4 text-primary" /> Click the map to place the new lead
             <Button size="icon" variant="ghost" className="size-7" onClick={() => setMode("browse")} aria-label="Cancel"><X /></Button>
           </div>

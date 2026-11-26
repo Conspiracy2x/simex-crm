@@ -5,6 +5,7 @@ import "leaflet.markercluster";
 import "@geoman-io/leaflet-geoman-free";
 import { statusMeta } from "@/lib/crm";
 import type { CrmMapHandle, CrmMapProps } from "./types";
+import { getPosition, locationErrorMessage } from "@/lib/geolocation";
 
 const PRIORITY_MARK: Record<string, string> = { low: "", normal: "", high: "!", urgent: "!!" };
 
@@ -29,6 +30,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   const actLayer = useRef<L.LayerGroup | null>(null);
   const meLayer = useRef<L.LayerGroup | null>(null);
   const editLayer = useRef<L.Polygon | null>(null);
+  const previewLayer = useRef<L.GeoJSON | null>(null);
   const cb = useRef(props);
   cb.current = props;
 
@@ -206,6 +208,15 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       m.removeLayer(editLayer.current);
       editLayer.current = null;
     }
+    if (previewLayer.current) {
+      m.removeLayer(previewLayer.current);
+      previewLayer.current = null;
+    }
+    if (props.mode !== "edit" && props.editGeojson) {
+      // Drawn but not yet saved: keep the shape visible until it is saved or discarded.
+      const c = props.editColor ?? "#2563eb";
+      previewLayer.current = L.geoJSON(props.editGeojson as GeoJSON.GeoJsonObject, { style: { color: c, weight: 3, fillColor: c, fillOpacity: 0.2, dashArray: "6 4" }, pmIgnore: true } as L.GeoJSONOptions).addTo(m);
+    }
     if (props.mode === "edit" && props.editGeojson) {
       const gj = L.geoJSON(props.editGeojson as GeoJSON.GeoJsonObject);
       const first = gj.getLayers()[0] as L.Polygon | undefined;
@@ -229,7 +240,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     invalidate: () => map.current?.invalidateSize(),
     locate: () => {
       if (!navigator.geolocation) return cb.current.onLocateError?.("Location is not available in this browser");
-      navigator.geolocation.getCurrentPosition(
+      getPosition(
         (p) => {
           const { latitude, longitude, accuracy } = p.coords;
           meLayer.current?.clearLayers();
@@ -238,14 +249,13 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
           map.current?.flyTo([latitude, longitude], 15, { duration: 0.6 });
           cb.current.onLocated?.(latitude, longitude);
         },
-        () => cb.current.onLocateError?.("Location permission was denied"),
-        { enableHighAccuracy: true, timeout: 15_000 },
+        (err) => cb.current.onLocateError?.(locationErrorMessage(err)),
       );
     },
     getEditGeojson: () => (editLayer.current ? editLayer.current.toGeoJSON().geometry : null),
   }));
 
-  return <div ref={el} className="size-full" role="application" aria-label="Interactive map" />;
+  return <div ref={el} className="isolate size-full" role="application" aria-label="Interactive map" />;
 });
 
 export default CrmMap;

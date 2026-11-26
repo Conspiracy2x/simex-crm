@@ -11,3 +11,8 @@
 - [x] Reports, Notifications, Profile, Settings, Approvals, Members, Roles, Audit logs, Organization settings
 - [x] Docs: README, .env.example, vercel.json, docs/BOOTSTRAP_OWNER.md, docs/DEPLOYMENT.md
 - [x] Tests for permission rules + end-to-end check with test accounts
+
+## November 26 review
+- [ ] Review and fix mobile map and all section layouts
+- [ ] Prevent search indexing throughout the app
+- [ ] Review current security warnings (external password setting may require owner action)

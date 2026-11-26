@@ -113,8 +113,8 @@ function TasksTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="w-44 space-y-1.5">
+      <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+        <div className="min-w-0 space-y-1.5 sm:w-44">
           <Label className="text-xs">Status</Label>
           <Select value={status} onValueChange={(v) => { setStatus(v as StatusFilter); setPage(0); }}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -126,12 +126,12 @@ function TasksTab() {
             </SelectContent>
           </Select>
         </div>
-        <div className="w-56 space-y-1.5">
+        <div className="min-w-0 space-y-1.5 sm:w-56">
           <Label className="text-xs">Assigned to</Label>
           <PersonSelect people={people.filter((p) => p.status === "active")} value={assignee} onChange={(v) => { setAssignee(v); setPage(0); }} allowNone noneLabel="Anyone" />
         </div>
         <label className="flex h-9 items-center gap-2 text-sm"><Switch checked={mine} onCheckedChange={(c) => { setMine(c); setPage(0); }} /> Only mine</label>
-        <div className="flex-1" />
+        <div className="hidden sm:block sm:flex-1" />
         <Button onClick={() => setDlg({ open: true, task: null })}><Plus /> New task</Button>
       </div>
       {q.error ? <ErrorState error={q.error} /> : (
@@ -173,7 +173,7 @@ function TasksTab() {
               })}
             </TableBody>
           </Table>
-          <div className="flex items-center justify-between border-t px-4 py-2.5 text-sm">
+          <div className="flex flex-col gap-2 border-t px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span className="text-muted-foreground">{q.data?.count ?? 0} tasks</span>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>
@@ -214,8 +214,8 @@ function ActivitiesTab() {
   const names = useLeadNames([...new Set((q.data?.rows ?? []).map((r) => r.lead_id))]);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-3">
-        <div className="w-44">
+      <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap">
+        <div className="min-w-0 sm:w-44">
           <Select value={type} onValueChange={(v) => { setType(v as ActivityType | "all"); setPage(0); }}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -224,7 +224,7 @@ function ActivitiesTab() {
             </SelectContent>
           </Select>
         </div>
-        <div className="w-56"><PersonSelect people={people} value={user} onChange={(v) => { setUser(v); setPage(0); }} allowNone noneLabel="Everyone" /></div>
+        <div className="min-w-0 sm:w-56"><PersonSelect people={people} value={user} onChange={(v) => { setUser(v); setPage(0); }} allowNone noneLabel="Everyone" /></div>
       </div>
       {q.error ? <ErrorState error={q.error} /> : q.isLoading ? <Loading /> : (
         <div className="divide-y rounded-xl border bg-card">

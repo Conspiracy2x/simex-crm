@@ -55,7 +55,8 @@ function MapPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const qc = useQueryClient();
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile(1024);
+  const sheetDetails = useIsMobile(1280);
   const mapRef = useRef<CrmMapHandle>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const { data: org } = useOrgSettings();
@@ -171,6 +172,7 @@ function MapPage() {
   const side = (
     <div className="flex h-full flex-col">
       <div className="space-y-2 border-b p-3">
+        {isMobile && <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center"><h2 className="text-sm font-semibold">Leads & filters</h2><Button size="icon" variant="ghost" onClick={() => setMobileSideOpen(false)} aria-label="Close leads and filters"><X /></Button></div>}
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
           <Input className="pl-8" value={filters.q ?? ""} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Search name, company, phone, address" aria-label="Search leads" />
@@ -202,9 +204,9 @@ function MapPage() {
                   onClick={() => openLead(l.id)}
                   className={cn("w-full rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-accent", panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent")}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                     <span className="truncate text-sm font-medium">{l.name}</span>
-                    <span className="font-mono text-[10px] text-muted-foreground">{leadCode(l.lead_number)}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{leadCode(l.lead_number)}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-2">
                     <StatusBadge status={l.status} className="py-0 text-[11px]" />
@@ -267,15 +269,15 @@ function MapPage() {
   const ctrl = (icon: React.ReactNode, label: string, onClick: () => void, active?: boolean) => (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button size="icon" variant={active ? "default" : "secondary"} className="size-9 border bg-card shadow-sm hover:bg-accent data-[active=true]:bg-primary" data-active={active} onClick={onClick} aria-label={label}>{icon}</Button>
+        <Button size="icon" variant={active ? "default" : "secondary"} className="size-10 shrink-0 border bg-card shadow-sm hover:bg-accent data-[active=true]:bg-primary" data-active={active} onClick={onClick} aria-label={label}>{icon}</Button>
       </TooltipTrigger>
       <TooltipContent side="left">{label}</TooltipContent>
     </Tooltip>
   );
 
   return (
-    <div ref={wrapRef} className={cn("flex h-full bg-background", cssFull && "fixed inset-0 z-50")}>
-      {!isMobile && sideOpen && <aside className="w-80 shrink-0 border-r bg-card">{side}</aside>}
+    <div ref={wrapRef} className={cn("isolate flex h-full min-h-0 bg-background", cssFull && "fixed inset-0 z-40")}>
+      {!isMobile && sideOpen && <aside className="w-64 shrink-0 border-r bg-card xl:w-80">{side}</aside>}
       <div className="relative min-w-0 flex-1">
         <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
           <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
@@ -302,18 +304,18 @@ function MapPage() {
           </Suspense>
         </ClientOnly>
 
-        <div className="pointer-events-none absolute inset-x-3 top-3 z-[500] flex items-start justify-between gap-2">
-          <div className="pointer-events-auto flex gap-2">
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+          <div className="pointer-events-auto flex min-w-0 gap-2">
             {isMobile ? (
               <Button variant="secondary" className="border bg-card shadow-sm" onClick={() => { setTab("results"); setMobileSideOpen(true); }}><Filter /> Leads</Button>
             ) : (
-              <Button size="icon" variant="secondary" className="size-9 border bg-card shadow-sm" onClick={() => setSideOpen((s) => !s)} aria-label={sideOpen ? "Hide side panel" : "Show side panel"}>
+              <Button size="icon" variant="secondary" className="size-10 shrink-0 border bg-card shadow-sm" onClick={() => setSideOpen((s) => !s)} aria-label={sideOpen ? "Hide side panel" : "Show side panel"}>
                 {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
               </Button>
             )}
-            <Button onClick={() => { setCoords(null); setAddOpen(true); }} className="shadow-sm" aria-label="Add lead"><Plus /> <span className="hidden sm:inline">Add lead</span></Button>
+            <Button onClick={() => { setCoords(null); setAddOpen(true); }} className="shadow-sm" aria-label="Add lead"><Plus /> <span className="hidden lg:inline">Add lead</span></Button>
           </div>
-          <div className="pointer-events-auto flex flex-col gap-1.5">
+          <div className="pointer-events-auto grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-1">
             {!isMobile && ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
             {!isMobile && ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
             {ctrl(fullscreen || cssFull ? <Shrink /> : <Expand />, fullscreen || cssFull ? "Exit fullscreen" : "Fullscreen", toggleFullscreen)}
@@ -325,24 +327,24 @@ function MapPage() {
           </div>
         </div>
         {mode === "pick" && (
-          <div className="absolute bottom-6 left-1/2 z-[500] flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-panel">
-            <Crosshair className="size-4 text-primary" /> Click the map to place the new lead
+          <div className="absolute bottom-8 left-3 right-3 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">
+            <Crosshair className="size-4 shrink-0 text-primary" /><span className="min-w-0 text-xs sm:text-sm">Select a lead location</span>
             <Button size="icon" variant="ghost" className="size-7" onClick={() => setMode("browse")} aria-label="Cancel"><X /></Button>
           </div>
         )}
       </div>
 
-      {!isMobile && panel && <aside className="w-[420px] shrink-0 border-l bg-card">{panelContent}</aside>}
-      {isMobile && (
+      {!sheetDetails && panel && <aside className="w-[420px] shrink-0 border-l bg-card">{panelContent}</aside>}
+      {sheetDetails && (
         <>
           <Sheet open={!!panel} onOpenChange={(o) => !o && closePanel()}>
-            <SheetContent side="bottom" className="h-[85dvh] p-0 [&>button]:hidden">
+            <SheetContent side="bottom" className="h-[85dvh] overflow-hidden p-0 [&>button]:hidden">
               <SheetTitle className="sr-only">Details</SheetTitle>
               {panelContent}
             </SheetContent>
           </Sheet>
           <Sheet open={mobileSideOpen} onOpenChange={setMobileSideOpen}>
-            <SheetContent side="left" className="w-[88vw] p-0">
+            <SheetContent side="left" className="w-[88vw] overflow-hidden p-0 [&>button]:hidden">
               <SheetTitle className="sr-only">Leads and filters</SheetTitle>
               {side}
             </SheetContent>
@@ -361,7 +363,7 @@ function EmployeePanel({ id, onClose, loc }: { id: string; onClose: () => void; 
   const p = people.find((x) => x.id === id);
   return (
     <div className="p-4">
-      <div className="flex items-start justify-between">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <div>
           <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Employee</p>
           <h2 className="text-lg font-semibold">{personName(p)}</h2>
@@ -389,7 +391,7 @@ function TerritoryPanel({ id, onClose, leadsInside, onFilter }: { id: string; on
   if (!t) return null;
   return (
     <div className="p-4">
-      <div className="flex items-start justify-between">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <div>
           <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Territory</p>
           <h2 className="flex items-center gap-2 text-lg font-semibold"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</h2>

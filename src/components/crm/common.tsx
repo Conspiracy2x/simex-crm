@@ -9,7 +9,7 @@ import { formatDistanceToNow, format } from "date-fns";
 export function StatusBadge({ status, className }: { status: LeadStatus; className?: string }) {
   const m = statusMeta(status);
   return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-card px-2 py-0.5 text-xs font-medium", className)}>
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-card px-2 py-0.5 text-xs font-medium", className)}>
       <span className="size-2 rounded-full" style={{ background: m.color }} />
       {m.label}
     </span>
@@ -104,8 +104,8 @@ export function fromLocalInput(v: string) {
 export function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{title}</h3>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <h3 className="min-w-0 break-words text-xs font-semibold uppercase text-muted-foreground">{title}</h3>
         {actions}
       </div>
       {children}
@@ -115,7 +115,7 @@ export function Section({ title, children, actions }: { title: string; children:
 
 export function KV({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[120px_1fr] gap-2 py-1 text-sm">
+    <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-3 py-1.5 text-sm sm:grid-cols-[120px_minmax(0,1fr)]">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 break-words">{children}</dd>
     </div>

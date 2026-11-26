@@ -16,3 +16,4 @@
 - [ ] Review and fix mobile map and all section layouts
 - [ ] Prevent search indexing throughout the app
 - [ ] Review current security warnings (external password setting may require owner action)
+- [ ] Confirm SIMEX CRM naming throughout the app and project

@@ -90,9 +90,9 @@ function Reports() {
                 ["Win rate", rate(d.won, d.lost)], ["Pipeline value", formatMoney(d.pipeline_value)], ["Won value", formatMoney(d.won_value)], ["Active employees", d.active_employees],
                 ["Tasks completed", d.tasks_completed], ["Tasks overdue", d.tasks_overdue], ["Visits completed", d.visits_completed],
               ] as const).map(([k, v]) => (
-                <div key={k} className="rounded-xl border bg-card p-4">
+                <div key={k} className="min-w-0 rounded-xl border bg-card p-3 sm:p-4">
                   <p className="text-xs text-muted-foreground">{k}</p>
-                  <p className={`mt-1 text-2xl font-semibold tabular-nums ${k === "Tasks overdue" && Number(v) > 0 ? "text-destructive" : ""}`}>{v}</p>
+                  <p className={`mt-1 break-words text-lg font-semibold tabular-nums sm:text-2xl ${k === "Tasks overdue" && Number(v) > 0 ? "text-destructive" : ""}`}>{v}</p>
                 </div>
               ))}
             </div>
@@ -103,7 +103,7 @@ function Reports() {
                 <Chart title="Leads by status">
                   <BarChart data={LEAD_STATUSES.map((s) => ({ name: s.label, value: d.by_status.find((x) => x.status === s.value)?.count ?? 0, color: s.color }))}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-25} textAnchor="end" height={60} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10 }} interval="preserveStartEnd" angle={-35} textAnchor="end" height={80} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                     <Tooltip />
                     <Bar dataKey="value" name="Leads" radius={[4, 4, 0, 0]}>
@@ -171,9 +171,9 @@ function Reports() {
 
 function Chart({ title, children }: { title: string; children: React.ReactElement }) {
   return (
-    <div className="rounded-xl border bg-card p-4">
+    <div className="min-w-0 rounded-xl border bg-card p-3 sm:p-4">
       <p className="mb-3 font-semibold">{title}</p>
-      <div className="h-72"><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div>
+      <div className="h-72 min-w-0"><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div>
     </div>
   );
 }

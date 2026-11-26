@@ -37,3 +37,6 @@ use the editor.
 - Leaflet code lives in `src/components/map/` and is lazy-loaded behind ClientOnly; why: Leaflet touches `window` and breaks server rendering.
 - No Supabase Edge Functions or paid map/geocoding APIs; reminders run via `pg_cron`; why: keeps the stack on Postgres + free OSM tiles.
 - `tests/integration/permissions.e2e.ts` is the source of truth for role permissions; update it when a rule changes.
+
+- Keep crawler directives centralized in `src/lib/search-privacy.ts`, inherited root metadata, and response/deployment headers; why: private pages and errors need consistent search exclusion.
+- Map controls stay inside an isolated workspace below portal dialogs; compact map panels use sheets; why: Leaflet panes and multiple fixed-width columns otherwise overlap on narrow screens.

@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "SIMEX CRM — Map-first CRM for construction & real estate" },
+      { title: "SIMEX CRM" },
       { name: "description", content: "Manage leads, territories, field teams and follow-ups on one interactive map." },
-      { property: "og:title", content: "SIMEX CRM — Map-first CRM" },
+      { property: "og:title", content: "SIMEX CRM" },
       { property: "og:description", content: "Manage leads, territories, field teams and follow-ups on one interactive map." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -26,7 +26,7 @@ function Index() {
     });
   }, [navigate]);
   return (
-    <AuthLayout title="Your sales territory, mapped." subtitle="SIMEX CRM is the internal workspace for SIMEX sales, site and management teams.">
+    <AuthLayout title="SIMEX CRM" subtitle="SIMEX CRM is the internal workspace for SIMEX sales, site and management teams.">
       <div className="flex flex-col gap-3 sm:flex-row">
         <Button asChild className="flex-1"><Link to="/auth">Sign in</Link></Button>
         <Button asChild variant="outline" className="flex-1"><Link to="/auth" search={{ mode: "register" }}>Request access</Link></Button>

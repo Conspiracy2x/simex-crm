@@ -17,10 +17,10 @@ export function BrandMark({ className }: { className?: string }) {
 
 export function AuthLayout({ children, title, subtitle }: { children: React.ReactNode; title: string; subtitle?: string }) {
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
-      <div className="flex flex-col px-6 py-8 sm:px-12">
+    <div className="grid min-h-dvh lg:grid-cols-[1fr_1.1fr]">
+      <div className="flex min-w-0 flex-col px-4 py-6 sm:px-12 sm:py-8">
         <BrandMark />
-        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
+        <div className="mx-auto flex w-full min-w-0 max-w-sm flex-1 flex-col justify-center py-8 sm:py-10">
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           {subtitle && <p className="mt-1.5 text-sm text-muted-foreground">{subtitle}</p>}
           <div className="mt-8">{children}</div>

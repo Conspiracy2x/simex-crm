@@ -62,15 +62,15 @@ function Audit() {
     <div>
       <PageHeader title="Audit log" description="Append-only: entries can't be edited or deleted by anyone using the app." />
       <PageBody className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          <Input className="w-48" placeholder="Action contains…" value={action} onChange={(e) => { setAction(e.target.value); setPage(0); }} />
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+          <Input className="w-full sm:w-48" placeholder="Action contains…" value={action} onChange={(e) => { setAction(e.target.value); setPage(0); }} />
           <Select value={entity} onValueChange={(v) => { setEntity(v); setPage(0); }}>
-            <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value={NONE}>All entities</SelectItem>{ENTITY_TYPES.map((e) => <SelectItem key={e} value={e}>{e}</SelectItem>)}</SelectContent>
           </Select>
-          <div className="w-52"><PersonSelect people={people} value={actor} onChange={(v) => { setActor(v); setPage(0); }} allowNone noneLabel="Any actor" /></div>
-          <Input type="date" className="w-40" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} aria-label="From date" />
-          <Input type="date" className="w-40" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} aria-label="To date" />
+          <div className="min-w-0 sm:w-52"><PersonSelect people={people} value={actor} onChange={(v) => { setActor(v); setPage(0); }} allowNone noneLabel="Any actor" /></div>
+          <Input type="date" className="w-full sm:w-40" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} aria-label="From date" />
+          <Input type="date" className="w-full sm:w-40" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} aria-label="To date" />
         </div>
         {q.error ? <ErrorState error={q.error} /> : (
           <div className="overflow-hidden rounded-xl border bg-card">
@@ -101,7 +101,7 @@ function Audit() {
                 ))}
               </TableBody>
             </Table>
-            <div className="flex items-center justify-between border-t px-4 py-2.5 text-sm">
+            <div className="flex flex-col gap-2 border-t px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <span className="text-muted-foreground">{q.data?.count ?? 0} entries</span>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>

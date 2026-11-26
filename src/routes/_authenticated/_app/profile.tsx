@@ -65,8 +65,8 @@ function Profile() {
       <PageBody className="grid max-w-4xl gap-6 lg:grid-cols-2">
         <div className="space-y-4 rounded-xl border bg-card p-5">
           <div className="flex items-center gap-3">
-            <Avatar className="size-14">{me.profile.avatar_url && <AvatarImage src={me.profile.avatar_url} alt="" />}<AvatarFallback>{initials(me.profile.full_name)}</AvatarFallback></Avatar>
-            <div><p className="font-semibold">{me.profile.full_name || me.email}</p><RoleBadge role={me.role} /></div>
+            <Avatar className="size-14 shrink-0">{me.profile.avatar_url && <AvatarImage src={me.profile.avatar_url} alt="" />}<AvatarFallback>{initials(me.profile.full_name)}</AvatarFallback></Avatar>
+            <div className="min-w-0 break-words"><p className="font-semibold">{me.profile.full_name || me.email}</p><RoleBadge role={me.role} /></div>
           </div>
           <dl>
             <KV label="Email">{me.email}</KV>

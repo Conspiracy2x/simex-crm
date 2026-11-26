@@ -66,7 +66,7 @@ function EmployeePage() {
       <Link to="/employees" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /> Employees</Link>
       <div className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:flex-row sm:items-center">
         <Avatar className="size-16">{p.avatar_url && <AvatarImage src={p.avatar_url} alt="" />}<AvatarFallback className="text-lg">{initials(p.full_name)}</AvatarFallback></Avatar>
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold">{personName(p)}</h1>
           <p className="text-sm text-muted-foreground">{p.email}{p.phone ? ` · ${p.phone}` : ""}</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -76,7 +76,7 @@ function EmployeePage() {
         </div>
         <MemberActionsMenu person={p} />
       </div>
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Open leads", s?.open_leads ?? 0], ["Won leads", s?.won_leads ?? 0], ["Open tasks", s?.open_tasks ?? 0], ["Overdue tasks", s?.overdue_tasks ?? 0]].map(([k, v]) => (
           <div key={k as string} className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">{k}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{v}</p></div>
         ))}
@@ -95,7 +95,7 @@ function EmployeePage() {
           </Section>
           <Section title="Location">
             {loc ? (
-              <p className="flex items-center gap-2 text-sm">
+              <p className="flex flex-wrap items-center gap-2 text-sm">
                 <MapPin className="size-4 text-primary" /> <span className="font-mono text-xs">{loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}</span>
                 · <TimeAgo date={loc.recorded_at} /> {stale && <Badge variant="outline">Stale</Badge>} {!loc.is_sharing && <Badge variant="outline">Sharing off</Badge>}
               </p>
@@ -106,7 +106,7 @@ function EmployeePage() {
           <Section title={`Owned leads (${leads.data?.length ?? 0})`}>
             <div className="max-h-72 space-y-1 overflow-y-auto">
               {(leads.data ?? []).map((l) => (
-                <Link key={l.id} to="/leads/$leadId" params={{ leadId: l.id }} className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+                <Link key={l.id} to="/leads/$leadId" params={{ leadId: l.id }} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
                   <span className="truncate"><span className="font-mono text-[11px] text-muted-foreground">{leadCode(l.lead_number)}</span> {l.name}</span>
                   <StatusBadge status={l.status} className="text-[11px]" />
                 </Link>

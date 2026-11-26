@@ -51,11 +51,11 @@ function Approvals() {
             <div className="divide-y rounded-xl border bg-card">
               {pending.map((p) => (
                 <div key={p.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-medium">{personName(p)}</p>
                     <p className="text-sm text-muted-foreground">{p.email} · registered {fmtDate(p.created_at)} · verified {fmtDate(p.email_verified_at)}</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex shrink-0 gap-2">
                     <Button size="sm" variant="outline" onClick={() => setReject(p)}><X /> Reject</Button>
                     <Button size="sm" onClick={() => setApprove(p)}><Check /> Approve</Button>
                   </div>
@@ -68,7 +68,7 @@ function Approvals() {
           {unverified.length === 0 ? <p className="text-sm text-muted-foreground">None.</p> : (
             <div className="divide-y rounded-xl border bg-card">
               {unverified.map((p) => (
-                <div key={p.id} className="flex items-center justify-between p-4">
+                <div key={p.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div><p className="font-medium">{personName(p)}</p><p className="text-sm text-muted-foreground">{p.email} · {fmtDate(p.created_at)}</p></div>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">Not verified</Badge>

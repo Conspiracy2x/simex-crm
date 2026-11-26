@@ -127,7 +127,7 @@ function LeadsPage() {
                   <TableRow key={l.id} className="cursor-pointer" onClick={() => navigate({ to: "/leads/$leadId", params: { leadId: l.id } })}>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 max-w-64">
                           <p className="truncate font-medium">{l.name}</p>
                           <p className="truncate text-xs text-muted-foreground"><span className="font-mono">{leadCode(l.lead_number)}</span>{l.company_name ? ` · ${l.company_name}` : ""}</p>
                         </div>
@@ -144,7 +144,7 @@ function LeadsPage() {
                 ))}
               </TableBody>
             </Table>
-            <div className="flex items-center justify-between border-t px-4 py-2.5 text-sm">
+            <div className="flex flex-col gap-2 border-t px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <span className="text-muted-foreground">{total} leads · page {page + 1} of {pages}</span>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>

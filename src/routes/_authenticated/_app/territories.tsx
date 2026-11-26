@@ -140,9 +140,9 @@ function TerritoriesPage() {
   const assignable = people.filter((p) => p.status === "active" && (!draft?.team_id || p.primary_team_id === draft.team_id));
 
   return (
-    <div className="flex h-full flex-col lg:flex-row">
-      <aside className="flex max-h-[45dvh] w-full shrink-0 flex-col border-b bg-card lg:max-h-none lg:w-96 lg:border-b-0 lg:border-r">
-        <div className="flex items-center justify-between border-b p-4">
+    <div className="isolate flex h-full min-h-0 flex-col lg:flex-row">
+      <aside className="flex h-[44%] min-h-0 w-full shrink-0 flex-col border-b bg-card lg:h-full lg:w-96 lg:border-b-0 lg:border-r">
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b p-3 sm:p-4">
           <div>
             <h1 className="text-lg font-semibold">Territories</h1>
             <p className="text-xs text-muted-foreground">Areas are stored as real map geometry.</p>
@@ -201,7 +201,7 @@ function TerritoriesPage() {
                 <p className="mt-1 text-xs text-muted-foreground">You can still save. A lead inside overlapping areas is labelled with the oldest territory.</p>
               </div>
             )}
-            <div className="flex gap-2 pt-2">
+            <div className="grid grid-cols-2 gap-2 pt-2 [&>button:last-child]:col-span-2">
               <Button variant="ghost" onClick={cancel}><X /> Cancel</Button>
               {mode === "draw" && draft.geojson != null && <Button variant="outline" onClick={() => setDraft({ ...draft, geojson: null })}><Pencil /> Redraw</Button>}
               <Button className="flex-1" onClick={save} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save territory</Button>
@@ -216,8 +216,8 @@ function TerritoriesPage() {
             {territories.map((t) => (
               <button key={t.id} onClick={() => setSelected(t.id === selected ? null : t.id)}
                 className={cn("w-full rounded-lg border border-transparent p-3 text-left hover:bg-accent", selected === t.id && "border-primary/40 bg-accent")}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 font-medium"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</span>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2 break-words font-medium"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</span>
                   {t.status === "inactive" && <Badge variant="outline">Inactive</Badge>}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -230,8 +230,8 @@ function TerritoriesPage() {
         )}
 
         {sel && !draft && (
-          <div className="space-y-3 border-t p-4">
-            <div className="flex items-center justify-between">
+          <div className="max-h-[55%] shrink-0 space-y-3 overflow-y-auto border-t p-3 sm:p-4">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
               <h2 className="font-semibold">{sel.name}</h2>
               <span className="text-xs text-muted-foreground">Created {fmtDate(sel.created_at)}</span>
             </div>
@@ -252,7 +252,7 @@ function TerritoriesPage() {
         )}
       </aside>
 
-      <div className="relative min-h-[50dvh] flex-1">
+      <div className="relative min-h-0 min-w-0 flex-1">
         <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
           <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
             <CrmMap
@@ -279,7 +279,7 @@ function TerritoriesPage() {
           </Suspense>
         </ClientOnly>
         {draft && mode === "draw" && draft.geojson != null && (
-          <div className="absolute bottom-4 left-1/2 z-[500] -translate-x-1/2 rounded-full border bg-card px-4 py-2 text-sm shadow-panel">Boundary ready — save it from the panel</div>
+          <div className="absolute bottom-8 left-3 right-3 z-20 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">Boundary ready — save it from the panel</div>
         )}
       </div>
 

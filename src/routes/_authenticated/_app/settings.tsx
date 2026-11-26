@@ -69,7 +69,7 @@ function Settings() {
       <PageHeader title="Settings" />
       <PageBody className="max-w-3xl space-y-6">
         <div className="rounded-xl border bg-card p-5">
-          <div className="flex items-start justify-between gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
             <div>
               <p className="flex items-center gap-2 font-semibold"><MapPin className="size-4 text-primary" /> Share my location</p>
               <p className="mt-1 text-sm text-muted-foreground">

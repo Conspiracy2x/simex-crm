@@ -80,13 +80,13 @@ function TeamsPage() {
               const s = stats.data?.get(t.id);
               return (
                 <button key={t.id} onClick={() => setOpenTeam(t.id)} className={cn("rounded-xl border bg-card p-5 text-left transition-shadow hover:shadow-panel", !t.is_active && "opacity-60")}>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 font-semibold"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</span>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                    <span className="flex min-w-0 items-center gap-2 break-words font-semibold"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</span>
                     {!t.is_active && <Badge variant="outline">Inactive</Badge>}
                   </div>
                   {t.description && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{t.description}</p>}
                   <p className="mt-3 text-xs text-muted-foreground">Manager: {managers.length ? managers.map((m) => personName(m)).join(", ") : "None"}</p>
-                  <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                     {[["Members", members.length], ["Leads", s?.total ?? 0], ["Won", s?.won ?? 0], ["Lost", s?.lost ?? 0]].map(([k, v]) => (
                       <div key={k as string} className="rounded-lg bg-muted p-2"><p className="text-lg font-semibold tabular-nums">{v}</p><p className="text-[10px] uppercase tracking-wide text-muted-foreground">{k}</p></div>
                     ))}
@@ -195,7 +195,7 @@ function TeamSheet({ teamId, onClose, onEdit }: { teamId: string | null; onClose
           {me.isAdmin && (
             <Section title="Assign manager">
               <div className="flex gap-2">
-                <div className="flex-1"><PersonSelect people={managerCandidates} value={addManager} onChange={setAddManager} placeholder="People with the Manager role" /></div>
+                <div className="min-w-0 flex-1"><PersonSelect people={managerCandidates} value={addManager} onChange={setAddManager} placeholder="People with the Manager role" /></div>
                 <Button size="sm" disabled={!addManager} onClick={() => { if (addManager) { void rpc("add_team_manager", { _team_id: team.id, _user_id: addManager }); setAddManager(null); } }}><UserPlus /> Add</Button>
               </div>
             </Section>
@@ -203,7 +203,7 @@ function TeamSheet({ teamId, onClose, onEdit }: { teamId: string | null; onClose
           {canManage && team.is_active && (
             <Section title="Add employee to this team">
               <div className="flex gap-2">
-                <div className="flex-1"><PersonSelect people={candidates} value={addMember} onChange={setAddMember} placeholder="Moves their primary team here" /></div>
+                <div className="min-w-0 flex-1"><PersonSelect people={candidates} value={addMember} onChange={setAddMember} placeholder="Moves their primary team here" /></div>
                 <Button size="sm" disabled={!addMember} onClick={() => { if (addMember) { void rpc("set_member_primary_team", { _user_id: addMember, _team_id: team.id }); setAddMember(null); } }}><UserPlus /> Add</Button>
               </div>
             </Section>
@@ -211,7 +211,7 @@ function TeamSheet({ teamId, onClose, onEdit }: { teamId: string | null; onClose
           <Section title={`Members (${members.length})`}>
             <div className="divide-y rounded-lg border">
               {members.map(({ m, p }) => (
-                <div key={m.id} className="flex items-center justify-between gap-2 p-2.5">
+                <div key={m.id} className="flex flex-col items-start gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <Link to="/employees/$userId" params={{ userId: p.id }} className="text-sm font-medium hover:underline">{personName(p)}</Link>
                     <div className="mt-0.5 flex flex-wrap gap-1">

@@ -95,8 +95,8 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
   const openTasks = tasks.filter((t) => t.status === "pending" || t.status === "in_progress");
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b p-4" style={{ boxShadow: `inset 4px 0 0 ${sm.color}` }}>
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="max-h-[45%] shrink-0 overflow-y-auto border-b p-4" style={{ boxShadow: `inset 4px 0 0 ${sm.color}` }}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
@@ -160,7 +160,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
               To {personName(people.get(pending.to_owner_id))} · {TRANSFER_REASONS.find((r) => r.value === pending.reason)?.label}
               {pending.notes ? ` · ${pending.notes}` : ""} · requested by {personName(people.get(pending.requested_by ?? ""))}
             </p>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               {canReview && <Button size="sm" onClick={() => review(true)}>Approve</Button>}
               {canReview && <Button size="sm" variant="outline" onClick={() => review(false)}>Reject</Button>}
               {pending.requested_by === me.id && <Button size="sm" variant="ghost" onClick={cancelRequest}>Cancel request</Button>}
@@ -170,7 +170,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
       </div>
 
       <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col gap-0">
-        <TabsList className="mx-4 mt-3 grid grid-cols-4">
+        <TabsList className="mx-4 mt-3 grid grid-cols-4 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="tasks">Tasks{openTasks.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{openTasks.length}</span>}</TabsTrigger>
@@ -202,7 +202,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
                 </div>
                 {(detail.data?.collaborators ?? []).length === 0 && <p className="text-sm text-muted-foreground">No collaborators.</p>}
                 {(detail.data?.collaborators ?? []).map((c) => (
-                  <div key={c.id} className="flex items-center justify-between rounded-md border px-2.5 py-1.5 text-sm">
+                  <div key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                     <span>{personName(people.get(c.user_id))} <span className="text-xs text-muted-foreground">· {COLLAB_ROLES.find((r) => r.value === c.role)?.label}</span></span>
                     {(canCollab || c.user_id === me.id) && (
                       <Button size="icon" variant="ghost" className="size-7" onClick={() => removeCollab(c.user_id)} aria-label="Remove collaborator"><X /></Button>
@@ -310,7 +310,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
             <Section title="Transfer requests">
               {(detail.data?.transfers ?? []).length === 0 && <p className="text-sm text-muted-foreground">None.</p>}
               {(detail.data?.transfers ?? []).map((t) => (
-                <div key={t.id} className="flex items-center justify-between rounded-lg border p-2.5 text-sm">
+                <div key={t.id} className="flex flex-col gap-2 rounded-lg border p-2.5 text-sm sm:flex-row sm:justify-between">
                   <span>To {personName(people.get(t.to_owner_id))} {t.is_cross_team && <Badge variant="outline">Cross-team</Badge>}</span>
                   <span className="text-xs capitalize text-muted-foreground">{t.status} · <TimeAgo date={t.created_at} /></span>
                 </div>
@@ -318,8 +318,8 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
             </Section>
             <Section title="Status history">
               {(detail.data?.statusHistory ?? []).map((h) => (
-                <div key={h.id} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="flex items-center gap-1.5">
+                <div key={h.id} className="flex flex-col gap-1 py-1 text-sm sm:flex-row sm:justify-between">
+                  <span className="flex flex-wrap items-center gap-1.5">
                     {h.from_status ? <StatusBadge status={h.from_status} /> : <span className="text-muted-foreground">Created</span>} → <StatusBadge status={h.to_status} />
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">{personName(people.get(h.changed_by ?? ""))} · {fmtDate(h.created_at)}</span>

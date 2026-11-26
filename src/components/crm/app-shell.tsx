@@ -177,16 +177,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 shrink-0 items-center justify-between border-b bg-card px-3 md:hidden">
+          <header className="grid h-14 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b bg-card px-3 md:hidden">
             <Button variant="ghost" size="icon" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu /></Button>
-            <span className="text-sm font-bold">SIMEX CRM</span>
+            <span className="min-w-0 truncate text-center text-sm font-bold">SIMEX CRM</span>
             <div className="flex items-center gap-1">{bell}{userMenu}</div>
           </header>
-          <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+          <main className="crm-workspace min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
         </div>
 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="left" className="w-72 bg-sidebar p-4">
+          <SheetContent side="left" className="w-72 max-w-[90vw] overflow-y-auto bg-sidebar p-4">
             <SheetTitle className="mb-4">SIMEX CRM</SheetTitle>
             <nav className="flex flex-col gap-1">
               {main.map((n) => <MobileLink key={n.to} item={n} active={isActive(n.to)} onNavigate={() => setMobileOpen(false)} />)}
@@ -202,16 +202,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 border-b bg-card px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+    <div className="flex min-w-0 flex-col gap-3 border-b bg-card px-4 py-4 lg:flex-row lg:items-end lg:justify-between sm:px-6">
+      <div className="min-w-0">
+        <h1 className="break-words text-xl font-semibold">{title}</h1>
         {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="grid min-w-0 grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap lg:shrink-0 [&>*]:min-w-0 [&>*]:max-w-full">{actions}</div>}
     </div>
   );
 }
 
 export function PageBody({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("p-4 sm:p-6", className)}>{children}</div>;
+  return <div className={cn("min-w-0 break-words p-4 sm:p-6", className)}>{children}</div>;
 }

@@ -100,7 +100,7 @@ function Organization() {
           <p className="font-semibold">Map</p>
           {field("map_tile_url", "Tile URL", "Any XYZ raster tile source. OpenStreetMap's public server has a fair-use policy; switch to a dedicated provider for heavy use.")}
           {field("map_tile_attribution", "Attribution")}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {field("map_center_lat", "Center latitude", undefined, "number")}
             {field("map_center_lng", "Center longitude", undefined, "number")}
             {field("map_default_zoom", "Zoom", undefined, "number")}

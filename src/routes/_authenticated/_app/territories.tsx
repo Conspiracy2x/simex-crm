@@ -141,7 +141,7 @@ function TerritoriesPage() {
 
   return (
     <div className="isolate flex h-full min-h-0 flex-col lg:flex-row">
-      <aside className="flex h-[44%] min-h-0 w-full shrink-0 flex-col border-b bg-card lg:h-full lg:w-96 lg:border-b-0 lg:border-r">
+      <aside className={`flex ${mode === "draw" && draft && !draft.geojson ? "h-[30%]" : "h-[44%]"} min-h-0 w-full shrink-0 flex-col border-b bg-card lg:h-full lg:w-96 lg:border-b-0 lg:border-r`}>
         <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b p-3 sm:p-4">
           <div>
             <h1 className="text-lg font-semibold">Territories</h1>
@@ -153,7 +153,7 @@ function TerritoriesPage() {
         {draft ? (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             <div className="rounded-lg border bg-accent p-3 text-sm text-accent-foreground">
-              {mode === "draw" && !draft.geojson && "Click on the map to place corners. Click the first point to close the shape."}
+              {mode === "draw" && !draft.geojson && "Tap the map to place corners, then tap Finish shape (or the first point) to close it."}
               {mode === "draw" && !!draft.geojson && "Boundary drawn. Fill in the details and save, or draw again."}
               {mode === "edit" && "Drag the corner handles on the map to reshape the boundary."}
             </div>
@@ -278,6 +278,12 @@ function TerritoriesPage() {
             />
           </Suspense>
         </ClientOnly>
+        {draft && mode === "draw" && draft.geojson == null && (
+          <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-2 rounded-lg border bg-card p-2 shadow-panel">
+            <Button size="sm" variant="outline" onClick={() => mapRef.current?.undoPoint()}>Undo point</Button>
+            <Button size="sm" onClick={() => mapRef.current?.finishDraw()}>Finish shape</Button>
+          </div>
+        )}
         {draft && mode === "draw" && draft.geojson != null && (
           <div className="absolute bottom-8 left-3 right-3 z-20 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">Boundary ready — save it from the panel</div>
         )}

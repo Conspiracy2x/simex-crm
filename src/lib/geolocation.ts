@@ -19,3 +19,7 @@ export function locationErrorMessage(err: GeolocationPositionError | null): stri
   if (err.code === err.TIMEOUT) return "Finding your location took too long. Try again, ideally with GPS or Wi-Fi on.";
   return "Your device couldn't determine a location right now. Try again in a moment.";
 }
+
+export function getPositionAsync(): Promise<GeolocationPosition> {
+  return new Promise((res, rej) => getPosition(res, (e) => rej(new Error(locationErrorMessage(e)))));
+}

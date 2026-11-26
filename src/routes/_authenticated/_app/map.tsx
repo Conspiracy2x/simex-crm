@@ -1,3 +1,4 @@
+import { memberZone } from "@/lib/territory-zone";
 import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -116,9 +117,10 @@ function MapPage() {
       return {
         id: l.user_id, name: personName(p), initials: initials(p?.full_name), lat: l.latitude, lng: l.longitude,
         stale: Date.now() - new Date(l.recorded_at).getTime() > staleMin * 60_000, accuracy: l.accuracy_m, recordedAt: l.recorded_at,
+        zone: memberZone(l.user_id, p?.primary_team_id ? [p.primary_team_id] : [], l.latitude, l.longitude, (terrQ.data ?? []).map((t) => ({ geojson: t.boundary_geojson, status: t.status, assigned_to: t.assigned_to, team_id: t.team_id }))),
       };
     }),
-    [locQ.data, peopleById, staleMin, me.id],
+    [locQ.data, peopleById, staleMin, me.id, terrQ.data],
   );
   const activities = useMemo(
     () => (actQ.data ?? []).flatMap((a) => {

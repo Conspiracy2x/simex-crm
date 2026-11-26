@@ -1,3 +1,4 @@
+import { getPosition as getPos } from "@/lib/geolocation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -253,8 +254,8 @@ export function ActivityDialog({ lead, open, onOpenChange, defaultType = "note" 
 
   async function getPosition(): Promise<{ lat: number; lng: number; accuracy: number } | null> {
     if (!navigator.geolocation) return null;
-    return new Promise((res) => navigator.geolocation.getCurrentPosition(
-      (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), () => res(null), { timeout: 10_000 },
+    return new Promise((res) => getPos(
+      (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), () => res(null),
     ));
   }
 

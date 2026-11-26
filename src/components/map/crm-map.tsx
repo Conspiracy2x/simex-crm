@@ -164,7 +164,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     g.clearLayers();
     for (const e of props.employees) {
       const mk = L.marker([e.lat, e.lng], {
-        icon: L.divIcon({ className: "", html: `<div class="simex-emp${e.stale ? " is-stale" : ""}">${e.initials}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+        icon: L.divIcon({ className: "", html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${e.initials}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
         zIndexOffset: 1000,
       });
       mk.bindTooltip(`${e.name}${e.stale ? " (stale)" : ""}`, { direction: "top", offset: [0, -14] });
@@ -251,6 +251,14 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         },
         (err) => cb.current.onLocateError?.(locationErrorMessage(err)),
       );
+    },
+    finishDraw: () => {
+      const d = map.current?.pm.Draw as unknown as { Polygon?: { _finishShape?: () => void } } | undefined;
+      d?.Polygon?._finishShape?.();
+    },
+    undoPoint: () => {
+      const d = map.current?.pm.Draw as unknown as { Polygon?: { _removeLastVertex?: () => void } } | undefined;
+      d?.Polygon?._removeLastVertex?.();
     },
     getEditGeojson: () => (editLayer.current ? editLayer.current.toGeoJSON().geometry : null),
   }));

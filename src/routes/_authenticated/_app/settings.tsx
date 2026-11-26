@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/hooks/use-me";
 import { useOrgSettings } from "@/hooks/use-directory";
+import { getPositionAsync } from "@/lib/geolocation";
 
 export const Route = createFileRoute("/_authenticated/_app/settings")({
   head: () => ({
@@ -43,7 +44,7 @@ function Settings() {
     try {
       if (on) {
         if (!navigator.geolocation) throw new Error("This browser can't share location");
-        const pos = await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, () => rej(new Error("Location permission was denied")), { enableHighAccuracy: true, timeout: 20_000 }));
+        const pos = await getPositionAsync();
         const { error } = await supabase.from("profiles").update({ location_sharing: true }).eq("id", me.id);
         if (error) throw error;
         const { error: e2 } = await supabase.from("employee_locations").insert({

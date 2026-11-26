@@ -3,7 +3,7 @@ import type { LeadPriority, LeadStatus } from "@/lib/crm";
 
 export type MapLead = { id: string; name: string; lat: number; lng: number; status: LeadStatus; priority: LeadPriority };
 export type MapTerritory = { id: string; name: string; color: string; geojson: unknown; status: string };
-export type MapEmployee = { id: string; name: string; initials: string; lat: number; lng: number; stale: boolean; accuracy: number | null; recordedAt: string };
+export type MapEmployee = { id: string; name: string; initials: string; lat: number; lng: number; stale: boolean; accuracy: number | null; recordedAt: string; zone?: "inside" | "outside" | "none" };
 export type MapActivity = { id: string; lat: number; lng: number; label: string; leadId: string };
 export type MapLayers = { leads: boolean; employees: boolean; territories: boolean; activities: boolean };
 export type MapMode = "browse" | "pick" | "draw" | "edit";
@@ -16,6 +16,8 @@ export type CrmMapHandle = {
   zoomOut: () => void;
   invalidate: () => void;
   getEditGeojson: () => unknown | null;
+  finishDraw: () => void;
+  undoPoint: () => void;
 };
 
 export type CrmMapProps = {

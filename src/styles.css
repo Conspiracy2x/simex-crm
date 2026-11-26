@@ -203,9 +203,21 @@
   justify-content: center;
   box-shadow: 0 2px 8px oklch(0.2 0.03 258 / 35%);
 }
+.simex-emp.zone-inside {
+  background: var(--success, oklch(0.62 0.17 150));
+  color: oklch(1 0 0);
+}
+.simex-emp.zone-outside {
+  background: var(--destructive);
+  color: oklch(1 0 0);
+}
+.simex-emp.zone-none {
+  background: var(--info, oklch(0.6 0.16 250));
+  color: oklch(1 0 0);
+}
 .simex-emp.is-stale {
-  background: var(--muted-foreground);
-  opacity: 0.8;
+  opacity: 0.6;
+  border-style: dashed;
 }
 .simex-me {
   width: 16px;

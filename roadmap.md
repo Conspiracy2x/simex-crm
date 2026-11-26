@@ -18,3 +18,6 @@
 - [x] Review old warnings and fix spreadsheet export, location revocation, and territory scope findings (20 unit tests, 81 real permission checks passed)
 - [ ] Enable leaked password protection — requires the user’s Supabase dashboard setting on Pro or above
 - [x] Confirm SIMEX CRM naming throughout the app and rename the project
+
+## Mobile review 2
+- [ ] Territory form after drawing, Add Lead (+date), New Task, Teams, Employees, Lead details, Ownership "Assigned to", Map filters & leads list

@@ -62,7 +62,7 @@ export function TaskDialog({ open, onOpenChange, task, leadId, leadTeamId }: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{task ? "Edit task" : leadId ? "Schedule follow-up" : "New task"}</DialogTitle>
           <DialogDescription>{leadTeamId === undefined ? "Tasks can be linked to a lead or stand alone." : "This task is linked to the lead."}</DialogDescription>
@@ -70,7 +70,7 @@ export function TaskDialog({ open, onOpenChange, task, leadId, leadTeamId }: {
         <div className="space-y-4">
           <div className="space-y-1.5"><Label className="text-xs">Title *</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} /></div>
           <div className="space-y-1.5"><Label className="text-xs">Description</Label><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} /></div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label className="text-xs">Assigned to</Label><PersonSelect people={assignable} value={assignee} onChange={setAssignee} /></div>
             <div className="space-y-1.5"><Label className="text-xs">Due</Label><Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></div>
             <div className="space-y-1.5">
@@ -89,9 +89,9 @@ export function TaskDialog({ open, onOpenChange, task, leadId, leadTeamId }: {
             </div>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={submit} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button>
+        <DialogFooter className="flex-col-reverse gap-2 sm:flex-row">
+          <Button variant="ghost" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button className="w-full sm:w-auto" onClick={submit} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

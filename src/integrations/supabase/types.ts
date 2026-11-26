@@ -522,6 +522,7 @@ export type Database = {
           follow_up_notified_for: string | null
           id: string
           latitude: number | null
+          lead_date: string
           lead_number: number
           location: unknown
           longitude: number | null
@@ -559,6 +560,7 @@ export type Database = {
           follow_up_notified_for?: string | null
           id?: string
           latitude?: number | null
+          lead_date?: string
           lead_number?: never
           location?: unknown
           longitude?: number | null
@@ -596,6 +598,7 @@ export type Database = {
           follow_up_notified_for?: string | null
           id?: string
           latitude?: number | null
+          lead_date?: string
           lead_number?: never
           location?: unknown
           longitude?: number | null

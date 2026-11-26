@@ -43,7 +43,7 @@ export function LeadFormDialog({
       name: "", company_name: "", contact_person: "", phone: "", email: "", address: "",
       latitude: "", longitude: "", source: "", priority: "normal" as LeadPriority,
       team_id: me.profile.primary_team_id ?? "", next_follow_up_at: "", description: "",
-      project_type: "", estimated_value: "", boq_status: "", boq_notes: "",
+      lead_date: new Date().toISOString().slice(0, 10), project_type: "", estimated_value: "", boq_status: "", boq_notes: "",
     };
   }
 
@@ -57,7 +57,7 @@ export function LeadFormDialog({
         phone: lead.phone ?? "", email: lead.email ?? "", address: lead.address ?? "",
         latitude: lead.latitude?.toString() ?? "", longitude: lead.longitude?.toString() ?? "",
         source: lead.source ?? "", priority: lead.priority, team_id: lead.team_id ?? "",
-        next_follow_up_at: toLocalInput(lead.next_follow_up_at), description: lead.description ?? "",
+        next_follow_up_at: toLocalInput(lead.next_follow_up_at), description: lead.description ?? "", lead_date: lead.lead_date ?? "",
         project_type: lead.project_type ?? "", estimated_value: lead.estimated_value?.toString() ?? "",
         boq_status: lead.boq_status ?? "", boq_notes: lead.boq_notes ?? "",
       });
@@ -120,6 +120,7 @@ export function LeadFormDialog({
         latitude: lat,
         longitude: lng,
         source: f.source.trim() || null,
+        ...(f.lead_date ? { lead_date: f.lead_date } : {}),
         priority: f.priority,
         next_follow_up_at: fromLocalInput(f.next_follow_up_at),
         description: f.description.trim() || null,
@@ -157,7 +158,7 @@ export function LeadFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
         <DialogHeader>
           <DialogTitle>{editing ? "Edit lead" : "Add lead"}</DialogTitle>
           <DialogDescription>
@@ -194,12 +195,13 @@ export function LeadFormDialog({
                 </Select>
               </F>
             )}
+            <F label="Lead date"><Input type="date" value={f.lead_date} onChange={set("lead_date")} /></F>
             <F label="Next follow-up"><Input type="datetime-local" value={f.next_follow_up_at} onChange={set("next_follow_up_at")} /></F>
             <F label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={set("description")} rows={3} /></F>
           </div>
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project details (optional)</p>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <F label="Project type"><Input value={f.project_type} onChange={set("project_type")} placeholder="Residential, commercial…" /></F>
               <F label="Estimated value"><Input value={f.estimated_value} onChange={set("estimated_value")} inputMode="decimal" /></F>
               <F label="BOQ status"><Input value={f.boq_status} onChange={set("boq_status")} placeholder="Not started, draft, sent…" /></F>
@@ -224,9 +226,9 @@ export function LeadFormDialog({
             </div>
           )}
 
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={busy || (!!dups?.length && !confirmDup)}>
+          <DialogFooter className="sticky bottom-0 -mx-4 flex-col-reverse gap-2 border-t bg-background px-4 pt-3 sm:mx-0 sm:flex-row sm:border-0 sm:px-0">
+            <Button type="button" variant="ghost" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={busy || (!!dups?.length && !confirmDup)}>
               {busy && <Loader2 className="animate-spin" />} {editing ? "Save changes" : "Create lead"}
             </Button>
           </DialogFooter>

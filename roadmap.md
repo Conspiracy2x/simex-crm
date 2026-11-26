@@ -20,4 +20,4 @@
 - [x] Confirm SIMEX CRM naming throughout the app and rename the project
 
 ## Mobile review 2
-- [ ] Territory form after drawing, Add Lead (+date), New Task, Teams, Employees, Lead details, Ownership "Assigned to", Map filters & leads list
+- [x] Territory form after drawing, Add Lead (+date), New Task, Teams, Employees, Lead details, Ownership "Assigned to", Map filters & leads list

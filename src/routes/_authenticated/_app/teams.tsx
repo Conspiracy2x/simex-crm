@@ -79,7 +79,7 @@ function TeamsPage() {
               const managers = memberships.filter((m) => m.team_id === t.id && m.role === "manager").map((m) => people.find((p) => p.id === m.user_id));
               const s = stats.data?.get(t.id);
               return (
-                <button key={t.id} onClick={() => setOpenTeam(t.id)} className={cn("rounded-xl border bg-card p-5 text-left transition-shadow hover:shadow-panel", !t.is_active && "opacity-60")}>
+                <button key={t.id} onClick={() => setOpenTeam(t.id)} className={cn("rounded-xl border bg-card p-4 text-left sm:p-5 transition-shadow hover:shadow-panel", !t.is_active && "opacity-60")}>
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                     <span className="flex min-w-0 items-center gap-2 break-words font-semibold"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</span>
                     {!t.is_active && <Badge variant="outline">Inactive</Badge>}
@@ -190,11 +190,11 @@ function TeamSheet({ teamId, onClose, onEdit }: { teamId: string | null; onClose
           <SheetTitle className="flex items-center gap-2"><span className="size-3 rounded-sm" style={{ background: team.color }} />{team.name}</SheetTitle>
           <p className="text-sm text-muted-foreground">Created {fmtDate(team.created_at)}{team.description ? ` · ${team.description}` : ""}</p>
         </SheetHeader>
-        <div className="space-y-6 px-4 pb-8">
+        <div className="min-w-0 space-y-6 px-4 pb-8">
           {canManage && <Button variant="outline" size="sm" onClick={() => onEdit(team)}>Edit team</Button>}
           {me.isAdmin && (
             <Section title="Assign manager">
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:flex">
                 <div className="min-w-0 flex-1"><PersonSelect people={managerCandidates} value={addManager} onChange={setAddManager} placeholder="People with the Manager role" /></div>
                 <Button size="sm" disabled={!addManager} onClick={() => { if (addManager) { void rpc("add_team_manager", { _team_id: team.id, _user_id: addManager }); setAddManager(null); } }}><UserPlus /> Add</Button>
               </div>
@@ -202,7 +202,7 @@ function TeamSheet({ teamId, onClose, onEdit }: { teamId: string | null; onClose
           )}
           {canManage && team.is_active && (
             <Section title="Add employee to this team">
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:flex">
                 <div className="min-w-0 flex-1"><PersonSelect people={candidates} value={addMember} onChange={setAddMember} placeholder="Moves their primary team here" /></div>
                 <Button size="sm" disabled={!addMember} onClick={() => { if (addMember) { void rpc("set_member_primary_team", { _user_id: addMember, _team_id: team.id }); setAddMember(null); } }}><UserPlus /> Add</Button>
               </div>
@@ -237,7 +237,7 @@ function TeamSheet({ teamId, onClose, onEdit }: { teamId: string | null; onClose
           </Section>
           <Section title="Recent team activity">
             {acts.isLoading ? <Loading /> : (acts.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">No activity.</p> : (acts.data ?? []).map((a) => (
-              <p key={a.id} className="text-sm"><span className="font-medium">{ACTIVITY_LABEL[a.type]}</span> · {a.lead_name} — {a.description} <span className="text-xs text-muted-foreground">{fmtDate(a.occurred_at)}</span></p>
+              <p key={a.id} className="break-words text-sm"><span className="font-medium">{ACTIVITY_LABEL[a.type]}</span> · {a.lead_name} — {a.description} <span className="text-xs text-muted-foreground">{fmtDate(a.occurred_at)}</span></p>
             ))}
           </Section>
         </div>

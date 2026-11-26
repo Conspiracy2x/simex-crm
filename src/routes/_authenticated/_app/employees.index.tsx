@@ -57,7 +57,30 @@ function Employees() {
           <Select value={role} onValueChange={setRole}><SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>All roles</SelectItem>{ROLES.map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select>
           <Select value={status} onValueChange={setStatus}><SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>Any status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="suspended">Suspended</SelectItem><SelectItem value="deactivated">Deactivated</SelectItem></SelectContent></Select>
         </div>
-        <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="space-y-2 md:hidden">
+          {isLoading && <Loading />}
+          {!isLoading && rows.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No employees match.</p>}
+          {rows.map((p) => {
+            const s = stats.data?.get(p.id);
+            return (
+              <button key={p.id} onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })} className="w-full rounded-xl border bg-card p-3 text-left">
+                <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+                  <Avatar className="size-10 shrink-0">{p.avatar_url && <AvatarImage src={p.avatar_url} alt="" />}<AvatarFallback className="text-xs">{initials(p.full_name)}</AvatarFallback></Avatar>
+                  <div className="min-w-0"><p className="truncate text-sm font-medium">{personName(p)}</p><p className="truncate text-xs text-muted-foreground">{p.email}</p></div>
+                  <RoleBadge role={p.role} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>{teamsMap.get(p.primary_team_id ?? "")?.name ?? "No team"}</span>
+                  <Badge variant={p.status === "active" ? "secondary" : "destructive"}>{ACCOUNT_STATUS_LABEL[p.status]}</Badge>
+                  <span>{s?.open_leads ?? 0} open leads</span>
+                  <span className={s?.overdue_tasks ? "text-destructive" : ""}>{s?.overdue_tasks ?? 0} overdue</span>
+                  <TimeAgo date={p.last_active_at} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
           <Table>
             <TableHeader><TableRow><TableHead>Employee</TableHead><TableHead>Role</TableHead><TableHead>Team</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Open leads</TableHead><TableHead className="text-right">Overdue tasks</TableHead><TableHead>Last active</TableHead></TableRow></TableHeader>
             <TableBody>

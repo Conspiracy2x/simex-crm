@@ -185,13 +185,13 @@ function MapPage() {
         </div>
       </div>
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
-        <TabsList className="mx-3 mt-2 grid grid-cols-3">
+        <TabsList className="mx-3 mt-2 grid h-10 grid-cols-3 lg:h-9">
           <TabsTrigger value="results">Results</TabsTrigger>
           <TabsTrigger value="filters">Filters{filterCount > 0 && <Badge className="ml-1 h-4 px-1 text-[10px]">{filterCount}</Badge>}</TabsTrigger>
           <TabsTrigger value="layers">Layers</TabsTrigger>
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <TabsContent value="results" className="mt-0 space-y-1">
+          <TabsContent value="results" className="mt-0 space-y-1.5 lg:space-y-1">
             {leadsQ.isLoading && <Loading />}
             {!leadsQ.isLoading && leads.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No leads match.</p>}
             {unmapped.length > 0 && (
@@ -204,7 +204,7 @@ function MapPage() {
                 )}
                 <button
                   onClick={() => openLead(l.id)}
-                  className={cn("w-full rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-accent", panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent")}
+                  className={cn("w-full rounded-lg border bg-card px-3 py-2.5 text-left lg:border-transparent lg:bg-transparent lg:px-2.5 lg:py-2 transition-colors hover:bg-accent", panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent")}
                 >
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                     <span className="truncate text-sm font-medium">{l.name}</span>
@@ -212,7 +212,7 @@ function MapPage() {
                   </div>
                   <div className="mt-1 flex items-center gap-2">
                     <StatusBadge status={l.status} className="py-0 text-[11px]" />
-                    <span className="truncate text-xs text-muted-foreground">{l.company_name ?? l.address ?? ""}</span>
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">{l.company_name ?? l.address ?? ""}</span>
                   </div>
                 </button>
               </div>

@@ -24,7 +24,7 @@ function MultiPick<T extends string>({ label, options, value, onChange }: { labe
           <ChevronDown className="opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-64 p-2" align="start">
+      <PopoverContent className="w-[min(16rem,calc(100vw-2rem))] p-2" align="start">
         {options.map((o) => (
           <label key={o.value} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
             <Checkbox checked={value.includes(o.value)} onCheckedChange={(c) => onChange(c ? [...value, o.value] : value.filter((v) => v !== o.value))} />
@@ -43,14 +43,14 @@ export function LeadFilterFields({ value, onChange, territories, showSearch = tr
   const set = (patch: Partial<LeadFilters>) => onChange({ ...value, ...patch });
   const owners = people.filter((p) => p.status === "active" || p.status === "suspended" || p.status === "deactivated");
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {showSearch && (
         <div className="space-y-1.5">
           <Label className="text-xs">Search</Label>
           <Input value={value.q ?? ""} onChange={(e) => set({ q: e.target.value })} placeholder="Name, company, phone, address" />
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
         <div className="space-y-1.5"><Label className="text-xs">Company</Label><Input value={value.company ?? ""} onChange={(e) => set({ company: e.target.value })} /></div>
         <div className="space-y-1.5"><Label className="text-xs">Phone</Label><Input value={value.phone ?? ""} onChange={(e) => set({ phone: e.target.value })} /></div>
       </div>
@@ -92,7 +92,7 @@ export function LeadFilterFields({ value, onChange, territories, showSearch = tr
           </SelectContent>
         </Select>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
         <div className="space-y-1.5"><Label className="text-xs">Created from</Label><Input type="date" value={value.createdFrom ?? ""} onChange={(e) => set({ createdFrom: e.target.value || undefined })} /></div>
         <div className="space-y-1.5"><Label className="text-xs">Created to</Label><Input type="date" value={value.createdTo ?? ""} onChange={(e) => set({ createdTo: e.target.value || undefined })} /></div>
       </div>

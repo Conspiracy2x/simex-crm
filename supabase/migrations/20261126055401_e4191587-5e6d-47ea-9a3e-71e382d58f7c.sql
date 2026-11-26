@@ -1,0 +1,1 @@
+ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS lead_date date NOT NULL DEFAULT current_date;

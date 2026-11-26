@@ -96,7 +96,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="max-h-[45%] shrink-0 overflow-y-auto border-b p-4" style={{ boxShadow: `inset 4px 0 0 ${sm.color}` }}>
+      <div className="max-h-[45%] shrink-0 overflow-y-auto border-b p-3 sm:p-4" style={{ boxShadow: `inset 4px 0 0 ${sm.color}` }}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
@@ -124,7 +124,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
             <span className="text-xs text-muted-foreground">· {LOST_REASONS.find((r) => r.value === lead.lost_reason)?.label}</span>
           )}
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2 [&>button]:h-9 sm:[&>button]:h-8">
           {canContribute && <Button size="sm" variant="outline" onClick={() => setDlg("activity")}><NotebookPen /> Log activity</Button>}
           {canContribute && <Button size="sm" variant="outline" onClick={() => { setEditTask(null); setDlg("task"); }}><CalendarPlus /> Follow-up</Button>}
           {isMgr ? (
@@ -170,13 +170,13 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
       </div>
 
       <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col gap-0">
-        <TabsList className="mx-4 mt-3 grid grid-cols-4 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
+        <TabsList className="mx-3 mt-3 sm:mx-4 grid grid-cols-4 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="tasks">Tasks{openTasks.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{openTasks.length}</span>}</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           <TabsContent value="overview" className="mt-0 space-y-5">
             <Section title="Contact">
               <dl>
@@ -184,12 +184,14 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
                 <KV label="Phone">{lead.phone ? <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`tel:${lead.phone}`}><Phone className="size-3" />{lead.phone}</a> : "—"}</KV>
                 <KV label="Email">{lead.email ? <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`mailto:${lead.email}`}><Mail className="size-3" />{lead.email}</a> : "—"}</KV>
                 <KV label="Source">{lead.source || "—"}</KV>
+                <KV label="Lead date">{fmtDate(lead.lead_date)}</KV>
                 <KV label="Next follow-up">{fmtDate(lead.next_follow_up_at, true)}</KV>
               </dl>
               {lead.description && <p className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">{lead.description}</p>}
             </Section>
             <Section title="Ownership">
               <dl>
+                <KV label="Assigned to">{owner ? <span className="font-medium text-primary">{personName(owner)}</span> : <span className="text-warning">Not assigned yet</span>}</KV>
                 <KV label="Primary owner">{owner ? personName(owner) : <span className="text-warning">Unassigned</span>}</KV>
                 <KV label="Owning team">{teams.get(lead.team_id ?? "")?.name ?? "—"}</KV>
                 <KV label="Created by">{personName(people.get(lead.created_by ?? ""))} · {fmtDate(lead.created_at)}</KV>

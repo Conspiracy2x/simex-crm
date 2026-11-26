@@ -141,7 +141,7 @@ function TerritoriesPage() {
 
   return (
     <div className="isolate flex h-full min-h-0 flex-col lg:flex-row">
-      <aside className={`flex ${mode === "draw" && draft && !draft.geojson ? "h-[30%]" : "h-[44%]"} min-h-0 w-full shrink-0 flex-col border-b bg-card lg:h-full lg:w-96 lg:border-b-0 lg:border-r`}>
+      <aside className={`flex ${mode === "draw" && draft && !draft.geojson ? "h-[30%]" : draft ? "h-[68%]" : "h-[44%]"} min-h-0 w-full shrink-0 flex-col border-b bg-card lg:h-full lg:w-96 lg:border-b-0 lg:border-r`}>
         <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b p-3 sm:p-4">
           <div>
             <h1 className="text-lg font-semibold">Territories</h1>
@@ -285,7 +285,7 @@ function TerritoriesPage() {
           </div>
         )}
         {draft && mode === "draw" && draft.geojson != null && (
-          <div className="absolute bottom-8 left-3 right-3 z-20 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">Boundary ready — save it from the panel</div>
+          <div className="absolute bottom-3 left-3 right-3 z-20 rounded-lg border bg-card px-3 py-1.5 text-xs shadow-panel sm:bottom-8 sm:text-sm">Boundary ready — save it from the panel</div>
         )}
       </div>
 

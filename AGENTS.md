@@ -40,3 +40,6 @@ use the editor.
 
 - Keep crawler directives centralized in `src/lib/search-privacy.ts`, inherited root metadata, and response/deployment headers; why: private pages and errors need consistent search exclusion.
 - Map controls stay inside an isolated workspace below portal dialogs; compact map panels use sheets; why: Leaflet panes and multiple fixed-width columns otherwise overlap on narrow screens.
+
+- Serialize lead exports through the formula-safe CSV helper; why: untrusted lead values must remain text when opened in spreadsheets.
+- Enforce location-sharing revocation in table access policies and recent-location reads, and scope overlap lookups inside the privileged SQL function; why: hiding rows only in the UI does not revoke access.

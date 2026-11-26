@@ -13,7 +13,8 @@
 - [x] Tests for permission rules + end-to-end check with test accounts
 
 ## November 26 review
-- [ ] Review and fix mobile map and all section layouts
-- [ ] Prevent search indexing throughout the app
-- [ ] Review current security warnings (external password setting may require owner action)
-- [ ] Confirm SIMEX CRM naming throughout the app and project
+- [x] Review and update mobile map and all section layouts (signed-in browser verification unavailable)
+- [x] Add search-exclusion directives throughout the app and deployment
+- [x] Review old warnings and fix spreadsheet export, location revocation, and territory scope findings (20 unit tests, 81 real permission checks passed)
+- [ ] Enable leaked password protection — requires the user’s Supabase dashboard setting on Pro or above
+- [x] Confirm SIMEX CRM naming throughout the app and rename the project

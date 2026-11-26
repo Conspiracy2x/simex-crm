@@ -30,7 +30,7 @@ async function client(email: string) {
 }
 
 const leadIds: string[] = [];
-let teamNorth = "", hq = "", terrId = "";
+let teamNorth = "", hq = "", terrId = "", otherTerrId = "";
 try {
   const owner = await mkUser("owner"), adm = await mkUser("admin"), mgr = await mkUser("manager"),
     e1 = await mkUser("emp1"), e2 = await mkUser("emp2"), e3 = await mkUser("emp3"), pend = await mkUser("pending"), unv = await mkUser("unverified", false);
@@ -141,6 +141,16 @@ try {
   const l2b = (await admin.from("leads").select("owner_id").eq("id", l2.data!.id).single()).data!;
   ok(l2b.owner_id === null, "territory reassignment does not change lead ownership");
 
+  // Overlap lookups must not disclose another team's geometry or name.
+  const otherTerr = await O.rpc("save_territory", { _id: null as never, _name: `Private HQ ${tag}`, _description: "", _team_id: hq, _assigned_to: null as never, _color: "#2563eb", _status: "active", _geojson: poly });
+  if (otherTerr.error || !otherTerr.data) throw new Error("Could not create cross-team territory fixture");
+  otherTerrId = otherTerr.data;
+  const scopedOverlap = await M.rpc("check_territory_overlaps", { _geojson: poly });
+  ok(!scopedOverlap.error && (scopedOverlap.data ?? []).some((t) => t.id === terrId) && !(scopedOverlap.data ?? []).some((t) => t.id === otherTerrId), "manager overlap check only includes managed-team territories");
+  const adminOverlap = await A.rpc("check_territory_overlaps", { _geojson: poly });
+  ok(!adminOverlap.error && (adminOverlap.data ?? []).some((t) => t.id === otherTerrId), "admin overlap check retains organization-wide scope");
+  ok(!!(await E1.rpc("check_territory_overlaps", { _geojson: poly })).error, "employee cannot probe territory overlaps");
+
   // Locations
   ok(!!(await E1.from("employee_locations").insert({ latitude: 23.8, longitude: 90.4, organization_id: org, user_id: e1.id })).error, "no location without sharing on");
   await E1.from("profiles").update({ location_sharing: true }).eq("id", e1.id);
@@ -150,6 +160,18 @@ try {
   ok((await E3.from("employee_locations").select("id").eq("user_id", e1.id)).data?.length === 0, "other-team employee cannot see location");
   ok((await M.from("employee_locations").select("id").eq("user_id", e1.id)).data?.length === 1, "team manager sees location");
   ok((await A.rpc("get_latest_locations")).data?.some((l) => l.user_id === e1.id) === true, "admin sees latest location");
+
+  // Revoking sharing immediately removes both direct and recent-location access.
+  const revoke = await E1.from("profiles").update({ location_sharing: false }).eq("id", e1.id);
+  if (revoke.error) throw revoke.error;
+  const revokedManagerRows = await M.from("employee_locations").select("id").eq("user_id", e1.id);
+  ok(!revokedManagerRows.error && revokedManagerRows.data?.length === 0, "manager cannot read recorded coordinates after sharing stops");
+  const revokedAdminRows = await A.from("employee_locations").select("id").eq("user_id", e1.id);
+  ok(!revokedAdminRows.error && revokedAdminRows.data?.length === 0, "admin cannot read recorded coordinates after sharing stops");
+  const revokedLatest = await M.rpc("get_latest_locations");
+  ok(!revokedLatest.error && !(revokedLatest.data ?? []).some((l) => l.user_id === e1.id), "manager latest-location lookup hides revoked sharing");
+  const ownLatest = await E1.rpc("get_latest_locations");
+  ok(!ownLatest.error && (ownLatest.data ?? []).some((l) => l.user_id === e1.id), "employee retains their own last recorded position");
 
   // Notifications & audit
   const n = await E2.from("notifications").select("id,type,read_at").eq("type", "lead_assigned");
@@ -171,9 +193,12 @@ try {
   // cleanup test data
   if (leadIds.length) await admin.from("leads").delete().in("id", leadIds);
   if (terrId) await admin.from("territories").delete().eq("id", terrId);
+  if (otherTerrId) await admin.from("territories").delete().eq("id", otherTerrId);
   await admin.from("audit_logs").delete().in("actor_id", ids);
-  await admin.from("audit_logs").delete().in("entity_id", [...ids, ...leadIds, teamNorth, terrId].filter(Boolean));
+  await admin.from("audit_logs").delete().in("entity_id", [...ids, ...leadIds, teamNorth, terrId, otherTerrId].filter(Boolean));
   for (const id of ids) await admin.auth.admin.deleteUser(id);
   if (teamNorth) await admin.from("teams").delete().eq("id", teamNorth);
   console.log(`\n${pass} passed, ${fail} failed`);
 }
+
+if (fail > 0) process.exitCode = 1;

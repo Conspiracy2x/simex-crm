@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
 import Papa from "papaparse";
+import { serializeSafeCsv } from "@/lib/csv";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Download, Filter, MapPinOff, Plus, Search, Upload } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -68,7 +69,7 @@ function LeadsPage() {
       team: teams.get(l.team_id ?? "")?.name ?? "", owner: l.owner_id ? personName(people.get(l.owner_id)) : "", next_follow_up: l.next_follow_up_at,
       project_type: l.project_type, estimated_value: l.estimated_value, boq_status: l.boq_status, created_at: l.created_at,
     }));
-    const blob = new Blob([Papa.unparse(rows)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([serializeSafeCsv(rows)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `simex-leads-${new Date().toISOString().slice(0, 10)}.csv`;

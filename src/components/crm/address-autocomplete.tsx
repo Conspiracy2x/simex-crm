@@ -40,7 +40,7 @@ export function AddressAutocomplete({ value, onChange, onSelect, bias, disabled 
     setLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const result = await searchAddresses(query, controller.signal, bias);
+        const result = await searchAddresses(query, controller.signal, { bias });
         if (controller.signal.aborted) return;
         if (cache.current.size >= 30) cache.current.clear();
         cache.current.set(key, result);

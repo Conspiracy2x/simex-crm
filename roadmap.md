@@ -21,3 +21,7 @@
 
 ## Mobile review 2
 - [x] Territory form after drawing, Add Lead (+date), New Task, Teams, Employees, Lead details, Ownership "Assigned to", Map filters & leads list
+
+## November 28 address and date filters
+- [x] Align and enlarge mobile Created from / Created to controls
+- [ ] Address suggestions and coordinate pins — Google is connected; awaiting choice because Google coordinate-use restrictions conflict with OSM maps and computed territories

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,6 +39,7 @@ function MultiPick<T extends string>({ label, options, value, onChange }: { labe
 }
 
 export function LeadFilterFields({ value, onChange, territories, showSearch = true }: { value: LeadFilters; onChange: (f: LeadFilters) => void; territories: Territory[]; showSearch?: boolean }) {
+  const dateId = useId();
   const { data: teams = [] } = useTeams();
   const { data: people = [] } = usePeople();
   const set = (patch: Partial<LeadFilters>) => onChange({ ...value, ...patch });
@@ -92,9 +94,15 @@ export function LeadFilterFields({ value, onChange, territories, showSearch = tr
           </SelectContent>
         </Select>
       </div>
-      <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
-        <div className="space-y-1.5"><Label className="text-xs">Created from</Label><Input type="date" value={value.createdFrom ?? ""} onChange={(e) => set({ createdFrom: e.target.value || undefined })} /></div>
-        <div className="space-y-1.5"><Label className="text-xs">Created to</Label><Input type="date" value={value.createdTo ?? ""} onChange={(e) => set({ createdTo: e.target.value || undefined })} /></div>
+      <div className="grid min-w-0 grid-cols-1 gap-3">
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor={`${dateId}-from`} className="text-xs">Created from</Label>
+          <Input id={`${dateId}-from`} className="crm-date-filter h-11 min-w-0 max-w-full" type="date" value={value.createdFrom ?? ""} onChange={(e) => set({ createdFrom: e.target.value || undefined })} />
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor={`${dateId}-to`} className="text-xs">Created to</Label>
+          <Input id={`${dateId}-to`} className="crm-date-filter h-11 min-w-0 max-w-full" type="date" value={value.createdTo ?? ""} onChange={(e) => set({ createdTo: e.target.value || undefined })} />
+        </div>
       </div>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={!!value.unassigned} onCheckedChange={(c) => set({ unassigned: c === true || undefined, ...(c ? { ownerId: undefined } : {}) })} />

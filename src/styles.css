@@ -257,6 +257,15 @@
 }
 
 /* Shared narrow-screen safeguards for all CRM sections and forms. */
+.crm-date-filter {
+  display: block;
+  box-sizing: border-box;
+  color-scheme: light;
+}
+.dark .crm-date-filter { color-scheme: dark; }
+.crm-date-filter::-webkit-date-and-time-value { text-align: left; }
+.crm-date-filter::-webkit-datetime-edit { min-width: 0; padding: 0; }
+.crm-date-filter::-webkit-calendar-picker-indicator { margin-left: 0.5rem; cursor: pointer; }
 .crm-workspace :where(.grid > *, .flex > *) { min-width: 0; }
 @media (max-width: 767px) {
   input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }

@@ -24,4 +24,5 @@
 
 ## November 28 address and date filters
 - [x] Align and enlarge mobile Created from / Created to controls
-- [ ] Address suggestions and coordinate pins — Google is connected; awaiting choice because Google coordinate-use restrictions conflict with OSM maps and computed territories
+- [ ] Add non-Google address suggestions with saved coordinates and existing CRM pins
+- [ ] Hide member map markers after 12 hours without deleting accounts or location history

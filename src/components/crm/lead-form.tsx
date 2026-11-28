@@ -13,6 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PRIORITIES, errMsg, type LeadPriority } from "@/lib/crm";
 import { useMe } from "@/hooks/use-me";
 import { useTeams } from "@/hooks/use-directory";
+import { useOrgSettings } from "@/hooks/use-directory";
+import { AddressAutocomplete } from "./address-autocomplete";
+import { selectedAddressFields } from "@/lib/address-search";
 import { useInvalidateLead, type Lead } from "@/hooks/use-leads";
 import { getPosition, locationErrorMessage } from "@/lib/geolocation";
 import { fromLocalInput, toLocalInput } from "./common";
@@ -26,10 +29,11 @@ export function LeadFormDialog({
   onOpenChange: (o: boolean) => void;
   lead?: Lead | null;
   initialCoords?: { lat: number; lng: number } | null;
-  onSaved?: (id: string) => void;
+  onSaved?: (id: string, position?: { lat: number; lng: number } | null) => void;
 }) {
   const me = useMe();
   const { data: teams = [] } = useTeams();
+  const { data: org } = useOrgSettings();
   const invalidate = useInvalidateLead();
   const navigate = useNavigate();
   const editing = !!lead;
@@ -134,7 +138,7 @@ export function LeadFormDialog({
         if (error) throw error;
         toast.success("Lead updated");
         invalidate(lead.id);
-        onSaved?.(lead.id);
+        onSaved?.(lead.id, lat !== null && lng !== null ? { lat, lng } : null);
       } else {
         const { data, error } = await supabase
           .from("leads")
@@ -146,7 +150,7 @@ export function LeadFormDialog({
           action: { label: "Open", onClick: () => navigate({ to: "/leads/$leadId", params: { leadId: data.id } }) },
         });
         invalidate(data.id);
-        onSaved?.(data.id);
+        onSaved?.(data.id, lat !== null && lng !== null ? { lat, lng } : null);
       }
       onOpenChange(false);
     } catch (err) {
@@ -172,7 +176,14 @@ export function LeadFormDialog({
             <F label="Contact person"><Input value={f.contact_person} onChange={set("contact_person")} /></F>
             <F label="Phone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></F>
             <F label="Email"><Input value={f.email} onChange={set("email")} type="email" /></F>
-            <F label="Address" className="sm:col-span-2"><Input value={f.address} onChange={set("address")} /></F>
+            <F label="Address" className="sm:col-span-2">
+              {editing ? <Input value={f.address} onChange={set("address")} /> : (
+                <AddressAutocomplete value={f.address} disabled={busy}
+                  bias={initialCoords ?? { lat: org?.settings?.map_center_lat ?? 23.8103, lng: org?.settings?.map_center_lng ?? 90.4125 }}
+                  onChange={(address) => setF((s) => ({ ...s, address }))}
+                  onSelect={(suggestion) => setF((s) => ({ ...s, ...selectedAddressFields(suggestion) }))} />
+              )}
+            </F>
             <F label="Latitude"><Input value={f.latitude} onChange={set("latitude")} inputMode="decimal" placeholder="e.g. 23.8103" /></F>
             <F label="Longitude">
               <div className="flex gap-2">

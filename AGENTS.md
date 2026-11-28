@@ -43,3 +43,5 @@ use the editor.
 
 - Serialize lead exports through the formula-safe CSV helper; why: untrusted lead values must remain text when opened in spreadsheets.
 - Enforce location-sharing revocation in table access policies and recent-location reads, and scope overlap lookups inside the privileged SQL function; why: hiding rows only in the UI does not revoke access.
+- Address suggestions use the browser-safe Photon client with debouncing, cancellation, bounded results and OSM attribution; selected coordinates flow through the existing lead save and map layers so territory and ownership logic remain unchanged.
+- Member marker expiry is presentation-only and uses a live clock independent of query polling; why: markers must expire even when cached location rows do not change, without altering historical records.

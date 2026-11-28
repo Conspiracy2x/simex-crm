@@ -1,4 +1,6 @@
 import { memberZone } from "@/lib/territory-zone";
+import { isMemberLocationVisible } from "@/lib/member-location-visibility";
+import { useLocationClock } from "@/hooks/use-location-clock";
 import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -28,6 +30,7 @@ import { initials, LEAD_STATUSES, leadCode } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 
 const CrmMap = lazy(() => import("@/components/map/crm-map"));
+const EMPTY_LOCATIONS: ReadonlyArray<{ recorded_at: string }> = [];
 
 export const Route = createFileRoute("/_authenticated/_app/map")({
   validateSearch: z.object({ lead: z.string().optional() }),
@@ -110,17 +113,18 @@ function MapPage() {
     [terrQ.data],
   );
   const staleMin = org?.settings?.location_stale_minutes ?? 15;
+  const locationNow = useLocationClock(locQ.data ?? EMPTY_LOCATIONS);
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const employees = useMemo(
-    () => (locQ.data ?? []).filter((l) => l.is_sharing || l.user_id === me.id).map((l) => {
+    () => (locQ.data ?? []).filter((l) => (l.is_sharing || l.user_id === me.id) && locationNow > 0 && isMemberLocationVisible(l.recorded_at, locationNow)).map((l) => {
       const p = peopleById.get(l.user_id);
       return {
         id: l.user_id, name: personName(p), initials: initials(p?.full_name), lat: l.latitude, lng: l.longitude,
-        stale: Date.now() - new Date(l.recorded_at).getTime() > staleMin * 60_000, accuracy: l.accuracy_m, recordedAt: l.recorded_at,
+        stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000, accuracy: l.accuracy_m, recordedAt: l.recorded_at,
         zone: memberZone(l.user_id, p?.primary_team_id ? [p.primary_team_id] : [], l.latitude, l.longitude, (terrQ.data ?? []).map((t) => ({ geojson: t.boundary_geojson, status: t.status, assigned_to: t.assigned_to, team_id: t.team_id }))),
       };
     }),
-    [locQ.data, peopleById, staleMin, me.id, terrQ.data],
+    [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
   );
   const activities = useMemo(
     () => (actQ.data ?? []).flatMap((a) => {
@@ -160,14 +164,13 @@ function MapPage() {
     else setCssFull(true);
   }
 
+  const selectedPosition = panel?.kind === "lead" ? mapped.find((l) => l.id === panel.id) : undefined;
   useEffect(() => {
-    // fly to the selected lead
-    if (panel?.kind === "lead") {
-      const l = mapped.find((x) => x.id === panel.id);
-      if (l) mapRef.current?.flyTo(l.latitude!, l.longitude!);
+    // Newly saved leads may arrive after the details panel has already opened.
+    if (selectedPosition?.latitude != null && selectedPosition.longitude != null) {
+      mapRef.current?.flyTo(selectedPosition.latitude, selectedPosition.longitude);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panel?.kind === "lead" ? panel.id : null, mapped.length > 0]);
+  }, [selectedPosition?.id, selectedPosition?.latitude, selectedPosition?.longitude]);
 
   const filterCount = countActiveFilters(filters);
 
@@ -354,7 +357,10 @@ function MapPage() {
         </>
       )}
 
-      <LeadFormDialog open={addOpen} onOpenChange={setAddOpen} initialCoords={coords} onSaved={(id) => openLead(id)} />
+      <LeadFormDialog open={addOpen} onOpenChange={setAddOpen} initialCoords={coords} onSaved={(id, position) => {
+        if (position) mapRef.current?.flyTo(position.lat, position.lng);
+        openLead(id);
+      }} />
     </div>
   );
 }

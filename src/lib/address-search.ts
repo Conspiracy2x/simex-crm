@@ -32,7 +32,11 @@ export function parseAddressSuggestions(body: unknown): AddressSuggestion[] {
 }
 
 export function selectedAddressFields(suggestion: AddressSuggestion) {
-  return { address: suggestion.address, latitude: suggestion.latitude, longitude: suggestion.longitude };
+  return {
+    address: suggestion.address,
+    latitude: suggestion.latitude,
+    longitude: suggestion.longitude,
+  };
 }
 
 // Photon supplies OSM/ODbL data, including coordinates, in the search response.
@@ -48,7 +52,8 @@ export async function searchAddresses(
   url.searchParams.set("limit", "5");
   url.searchParams.set("lang", "en");
   if (localityOnly) {
-    for (const layer of ["city", "district", "locality", "county"]) url.searchParams.append("layer", layer);
+    for (const layer of ["city", "district", "locality", "county"])
+      url.searchParams.append("layer", layer);
   }
   if (bias && Number.isFinite(bias.lat) && Number.isFinite(bias.lng) && Math.abs(bias.lat) <= 90 && Math.abs(bias.lng) <= 180) {
     url.searchParams.set("lat", String(bias.lat));

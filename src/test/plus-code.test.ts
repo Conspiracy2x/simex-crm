@@ -42,6 +42,13 @@ describe("lead Plus Codes", () => {
     expect(parsePlusCode(" ")).toEqual({ kind: "empty" });
   });
 
+  it("rejects excessive precision and misplaced padding", () => {
+    expect(parsePlusCode("7MMGRC67+42622222")).toMatchObject({ kind: "invalid" });
+    expect(parsePlusCode("RC67+42622222 Dhaka, Bangladesh")).toMatchObject({ kind: "invalid" });
+    expect(parsePlusCode("7M00RC67+")).toMatchObject({ kind: "invalid" });
+    expect(parsePlusCode("7MMG0000+")).toMatchObject({ kind: "full" });
+  });
+
   it("uses only the locality to recover a short code and groups identical results", async () => {
     const request = mockLocalities(
       locality("Dhaka", 90.41, 23.81),
@@ -53,7 +60,7 @@ describe("lead Plus Codes", () => {
     expect(matches[0]).toMatchObject({ code: "7MMGRC67+426", label: "Dhaka" });
     expect(request).toHaveBeenCalledWith(
       expect.any(URL),
-      expect.objectContaining({ signal, credentials: "omit" }),
+      expect.objectContaining({ signal, credentials: "omit", referrerPolicy: "no-referrer" }),
     );
     const [url] = request.mock.calls[0]!;
     expect(url.searchParams.get("q")).toBe("Dhaka, Bangladesh");

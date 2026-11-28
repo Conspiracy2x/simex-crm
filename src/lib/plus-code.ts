@@ -26,6 +26,15 @@ export function parsePlusCode(value: string): PlusCodeInput {
 
   const separator = input.search(/[\s,]/);
   const code = (separator === -1 ? input : input.slice(0, separator)).toUpperCase();
+  const plus = code.indexOf("+");
+  // Open Location Codes have at most seven characters after the separator, even when shortened.
+  // The decoder otherwise silently ignores extra characters and accepts misplaced padding.
+  if (
+    code.length - plus - 1 > 7 ||
+    (code.includes("0") && (plus !== 8 || !/^[^0+]+0+\+$/.test(code)))
+  ) {
+    return { kind: "invalid", message: "Enter a valid Plus Code, such as 7MMGRC67+426." };
+  }
   if (codec.isFull(code)) return { kind: "full", point: decodePoint(code) };
   if (!codec.isShort(code)) {
     return { kind: "invalid", message: "Enter a valid Plus Code, such as 7MMGRC67+426." };

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AlertTriangle, Crosshair, Loader2 } from "lucide-react";
@@ -59,12 +59,15 @@ export function LeadFormDialog({
   const [confirmDup, setConfirmDup] = useState(false);
   const [f, setF] = useState(() => blank());
   const [location, setLocation] = useState(() => locationFromPoint(null));
+  const [gpsPending, setGpsPending] = useState(false);
+  const gpsRequest = useRef(0);
   const plusCodeId = useId();
 
   function blank() {
     return {
       name: "", company_name: "", contact_person: "", phone: "", email: "", address: "",
-      source: "", priority: "normal" as LeadPriority,
+      source: "",
+      priority: "normal" as LeadPriority,
       team_id: me.profile.primary_team_id ?? "", next_follow_up_at: "", description: "",
       lead_date: new Date().toISOString().slice(0, 10), project_type: "", estimated_value: "", boq_status: "", boq_notes: "",
     };
@@ -74,10 +77,13 @@ export function LeadFormDialog({
     if (!open) return;
     setDups(null);
     setConfirmDup(false);
+    setGpsPending(false);
     if (lead) {
       setF({
         name: lead.name, company_name: lead.company_name ?? "", contact_person: lead.contact_person ?? "",
-        phone: lead.phone ?? "", email: lead.email ?? "", address: lead.address ?? "",
+        phone: lead.phone ?? "",
+        email: lead.email ?? "",
+        address: lead.address ?? "",
         source: lead.source ?? "", priority: lead.priority, team_id: lead.team_id ?? "",
         next_follow_up_at: toLocalInput(lead.next_follow_up_at), description: lead.description ?? "", lead_date: lead.lead_date ?? "",
         project_type: lead.project_type ?? "", estimated_value: lead.estimated_value?.toString() ?? "",
@@ -94,16 +100,25 @@ export function LeadFormDialog({
       setF(blank());
       setLocation(locationFromPoint(initialCoords ?? null));
     }
+    return () => {
+      gpsRequest.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, lead?.id, initialCoords?.lat, initialCoords?.lng]);
 
   useEffect(() => {
     if (!open || location.kind !== "short") return;
     const controller = new AbortController();
+    let active = true;
     const timer = window.setTimeout(async () => {
+      const timeout = window.setTimeout(() => controller.abort(), 10_000);
       let resolved: LeadLocation;
       try {
-        const matches = await resolveShortPlusCode(location.code, location.locality, controller.signal);
+        const matches = await resolveShortPlusCode(
+          location.code,
+          location.locality,
+          controller.signal,
+        );
         if (matches.length === 1) {
           resolved = { text: location.text, kind: "ready", point: matches[0]!.point };
         } else if (matches.length > 1) {
@@ -121,21 +136,30 @@ export function LeadFormDialog({
           kind: "invalid",
           message: "Could not look up the locality. Edit it or paste the full Plus Code.",
         };
+      } finally {
+        window.clearTimeout(timeout);
       }
-      if (!controller.signal.aborted) setLocation((current) => (current === location ? resolved : current));
+      if (active) setLocation((current) => (current === location ? resolved : current));
     }, 400);
     return () => {
+      active = false;
       window.clearTimeout(timer);
       controller.abort();
     };
   }, [open, location]);
 
+  function replaceLocation(next: LeadLocation) {
+    gpsRequest.current += 1;
+    setGpsPending(false);
+    setLocation(next);
+  }
+
   function changePlusCode(text: string) {
     const parsed = parsePlusCode(text);
     if (parsed.kind === "empty" || parsed.kind === "full") {
-      setLocation({ text, kind: "ready", point: parsed.kind === "full" ? parsed.point : null });
+      replaceLocation({ text, kind: "ready", point: parsed.kind === "full" ? parsed.point : null });
     } else {
-      setLocation({ text, ...parsed });
+      replaceLocation({ text, ...parsed });
     }
   }
 
@@ -145,21 +169,27 @@ export function LeadFormDialog({
 
   function useMyLocation() {
     if (!navigator.geolocation) return void toast.error("Location is not available in this browser");
+    const request = ++gpsRequest.current;
+    setGpsPending(true);
     getPosition(
-      (p) =>
-        setLocation((current) =>
-          current === location
-            ? locationFromPoint({ lat: p.coords.latitude, lng: p.coords.longitude })
-            : current,
-        ),
-      (err) => toast.error(locationErrorMessage(err)),
+      (position) => {
+        if (request !== gpsRequest.current) return;
+        replaceLocation(
+          locationFromPoint({ lat: position.coords.latitude, lng: position.coords.longitude }),
+        );
+      },
+      (error) => {
+        if (request !== gpsRequest.current) return;
+        setGpsPending(false);
+        toast.error(locationErrorMessage(error));
+      },
     );
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!f.name.trim()) return void toast.error("Lead name is required");
-    if (busy || location.kind !== "ready") return;
+    if (busy || gpsPending || location.kind !== "ready") return;
     const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
     if (value !== null && (Number.isNaN(value) || value < 0)) return void toast.error("Estimated value must be a positive number");
@@ -248,15 +278,17 @@ export function LeadFormDialog({
                 <AddressAutocomplete
                   value={f.address}
                   disabled={busy}
-                  bias={initialCoords ?? {
-                    lat: org?.settings?.map_center_lat ?? 23.8103,
-                    lng: org?.settings?.map_center_lng ?? 90.4125,
-                  }}
+                  bias={
+                    initialCoords ?? {
+                      lat: org?.settings?.map_center_lat ?? 23.8103,
+                      lng: org?.settings?.map_center_lng ?? 90.4125,
+                    }
+                  }
                   onChange={(address) => setF((s) => ({ ...s, address }))}
                   onSelect={(suggestion) => {
                     const { address, latitude, longitude } = selectedAddressFields(suggestion);
                     setF((s) => ({ ...s, address }));
-                    setLocation(locationFromPoint({ lat: latitude, lng: longitude }));
+                    replaceLocation(locationFromPoint({ lat: latitude, lng: longitude }));
                   }}
                 />
               )}
@@ -282,24 +314,53 @@ export function LeadFormDialog({
                   size="icon"
                   className="shrink-0"
                   onClick={useMyLocation}
-                  disabled={busy}
+                  disabled={busy || gpsPending}
                   aria-label="Use my current location"
                 >
                   <Crosshair />
                 </Button>
               </div>
               <p id={`${plusCodeId}-help`} className="mt-1 text-xs text-muted-foreground">
-                Paste the full Plus Code or the short code with its locality from Google Maps.
+                Paste a full Plus Code or include the locality copied with a short code. Locality
+                lookup uses{" "}
+                <a
+                  className="underline"
+                  href="https://photon.komoot.io"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Photon
+                </a>{" "}
+                and{" "}
+                <a
+                  className="underline"
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  OpenStreetMap data
+                </a>
+                .
               </p>
               <p
                 id={`${plusCodeId}-status`}
                 role="status"
-                className={location.kind === "invalid" ? "mt-1 text-xs text-destructive" : "mt-1 text-xs text-muted-foreground"}
+                className={
+                  location.kind === "invalid"
+                    ? "mt-1 text-xs text-destructive"
+                    : "mt-1 text-xs text-muted-foreground"
+                }
               >
-                {location.kind === "short" && "Looking up the locality…"}
-                {location.kind === "invalid" && location.message}
-                {location.kind === "ready" && location.point && "The map pin will use this location when saved."}
-                {location.kind === "choose" && "More than one locality matched. Choose the correct one."}
+                {gpsPending && "Finding your location…"}
+                {!gpsPending && location.kind === "short" && "Looking up the locality…"}
+                {!gpsPending && location.kind === "invalid" && location.message}
+                {!gpsPending &&
+                  location.kind === "ready" &&
+                  location.point &&
+                  "The map pin will use this location when saved."}
+                {!gpsPending &&
+                  location.kind === "choose" &&
+                  "More than one locality matched. Choose the correct one."}
               </p>
               {location.kind === "choose" && (
                 <ul className="mt-2 grid gap-1">
@@ -309,7 +370,9 @@ export function LeadFormDialog({
                         type="button"
                         variant="outline"
                         className="h-auto min-h-9 w-full justify-start whitespace-normal text-left"
-                        onClick={() => setLocation({ text: match.code, kind: "ready", point: match.point })}
+                        onClick={() =>
+                          replaceLocation({ text: match.code, kind: "ready", point: match.point })
+                        }
                       >
                         {match.label}
                       </Button>
@@ -369,7 +432,9 @@ export function LeadFormDialog({
             <Button
               type="submit"
               className="w-full sm:w-auto"
-              disabled={busy || location.kind !== "ready" || (!!dups?.length && !confirmDup)}
+              disabled={
+                busy || gpsPending || location.kind !== "ready" || (!!dups?.length && !confirmDup)
+              }
             >
               {busy && <Loader2 className="animate-spin" />} {editing ? "Save changes" : "Create lead"}
             </Button>
@@ -380,7 +445,17 @@ export function LeadFormDialog({
   );
 }
 
-function F({ label, children, className, htmlFor }: { label: string; children: React.ReactNode; className?: string; htmlFor?: string }) {
+function F({
+  label,
+  children,
+  className,
+  htmlFor,
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+  htmlFor?: string;
+}) {
   return (
     <div className={className}>
       <Label htmlFor={htmlFor} className="mb-1.5 block text-xs font-medium">

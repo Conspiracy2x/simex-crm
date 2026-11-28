@@ -8,7 +8,7 @@ describe("OSM address selection", () => {
     const suggestion = parseAddressSuggestions({ features: [feature] })[0];
     expect(suggestion).toBeDefined();
     if (!suggestion) throw new Error("Expected suggestion");
-    expect(selectedAddressFields(suggestion)).toEqual({ address: "Office, 12 Lake Road, Dhaka, Bangladesh", latitude: "23.8103", longitude: "90.4125" });
+    expect(selectedAddressFields(suggestion)).toEqual({ address: "Office, 12 Lake Road, Dhaka, Bangladesh", latitude: 23.8103, longitude: 90.4125 });
   });
   it("selected coordinates work with the existing territory point-in-polygon logic", () => {
     const suggestion = parseAddressSuggestions({ features: [feature] })[0];

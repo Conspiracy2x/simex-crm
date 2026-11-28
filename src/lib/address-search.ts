@@ -32,17 +32,24 @@ export function parseAddressSuggestions(body: unknown): AddressSuggestion[] {
 }
 
 export function selectedAddressFields(suggestion: AddressSuggestion) {
-  return { address: suggestion.address, latitude: String(suggestion.latitude), longitude: String(suggestion.longitude) };
+  return { address: suggestion.address, latitude: suggestion.latitude, longitude: suggestion.longitude };
 }
 
 // Photon supplies OSM/ODbL data, including coordinates, in the search response.
 // No second geocoding request or proprietary coordinate-retention period is required.
-export async function searchAddresses(query: string, signal: AbortSignal, bias?: AddressBias): Promise<AddressSuggestion[]> {
+export async function searchAddresses(
+  query: string,
+  signal: AbortSignal,
+  { bias, localityOnly }: { bias?: AddressBias | undefined; localityOnly?: boolean } = {},
+): Promise<AddressSuggestion[]> {
   const input = z.string().trim().min(3).max(200).parse(query);
   const url = new URL("https://photon.komoot.io/api/");
   url.searchParams.set("q", input);
   url.searchParams.set("limit", "5");
   url.searchParams.set("lang", "en");
+  if (localityOnly) {
+    for (const layer of ["city", "district", "locality", "county"]) url.searchParams.append("layer", layer);
+  }
   if (bias && Number.isFinite(bias.lat) && Number.isFinite(bias.lng) && Math.abs(bias.lat) <= 90 && Math.abs(bias.lng) <= 180) {
     url.searchParams.set("lat", String(bias.lat));
     url.searchParams.set("lon", String(bias.lng));

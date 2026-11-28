@@ -24,5 +24,5 @@
 
 ## November 28 address and date filters
 - [x] Align and enlarge mobile Created from / Created to controls
-- [ ] Add non-Google address suggestions with saved coordinates and existing CRM pins
-- [ ] Hide member map markers after 12 hours without deleting accounts or location history
+- [x] Add Photon address suggestions with saved coordinates and existing CRM pins (signed-in mobile selection, database readback, pin click and computed territory verified)
+- [x] Hide member map markers after 12 hours without deleting accounts or location history (exact-cutoff timer test and real fresh/13-hour-old markers verified; 33 tests passed)

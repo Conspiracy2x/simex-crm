@@ -112,7 +112,7 @@ export function initials(name: string | null | undefined, fallback = "?") {
 
 export function formatMoney(v: number | null | undefined) {
   if (v == null) return "—";
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(v);
+  return `৳${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(v)}`;
 }
 
 export function errMsg(e: unknown) {

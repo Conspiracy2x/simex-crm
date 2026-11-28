@@ -404,7 +404,7 @@ export function LeadFormDialog({
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project details (optional)</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <F label="Project type"><Input value={f.project_type} onChange={set("project_type")} placeholder="Residential, commercial…" /></F>
-              <F label="Estimated value"><Input value={f.estimated_value} onChange={set("estimated_value")} inputMode="decimal" /></F>
+              <F label="Estimated value (BDT ৳)"><Input placeholder="৳ 0" value={f.estimated_value} onChange={set("estimated_value")} inputMode="decimal" /></F>
               <F label="BOQ status"><Input value={f.boq_status} onChange={set("boq_status")} placeholder="Not started, draft, sent…" /></F>
               <F label="BOQ notes" className="sm:col-span-3"><Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} /></F>
             </div>

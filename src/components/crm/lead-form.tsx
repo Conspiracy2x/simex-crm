@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AlertTriangle, Crosshair, Loader2 } from "lucide-react";
@@ -18,9 +18,26 @@ import { AddressAutocomplete } from "./address-autocomplete";
 import { selectedAddressFields } from "@/lib/address-search";
 import { useInvalidateLead, type Lead } from "@/hooks/use-leads";
 import { getPosition, locationErrorMessage } from "@/lib/geolocation";
+import {
+  parsePlusCode,
+  plusCodeForPoint,
+  resolveShortPlusCode,
+  type LocationPoint,
+} from "@/lib/plus-code";
 import { fromLocalInput, toLocalInput } from "./common";
 
 type Dup = { id: string; name: string; company_name: string | null; accessible: boolean; match: string };
+
+type LeadLocation = { text: string } & (
+  | { kind: "ready"; point: LocationPoint | null }
+  | { kind: "invalid"; message: string }
+  | { kind: "short"; code: string; locality: string }
+  | { kind: "choose"; matches: Awaited<ReturnType<typeof resolveShortPlusCode>> }
+);
+
+function locationFromPoint(point: LocationPoint | null): LeadLocation {
+  return { kind: "ready", text: point ? plusCodeForPoint(point) : "", point };
+}
 
 export function LeadFormDialog({
   open, onOpenChange, lead, initialCoords, onSaved,
@@ -28,8 +45,8 @@ export function LeadFormDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   lead?: Lead | null;
-  initialCoords?: { lat: number; lng: number } | null;
-  onSaved?: (id: string, position?: { lat: number; lng: number } | null) => void;
+  initialCoords?: LocationPoint | null;
+  onSaved?: (id: string, position: LocationPoint | null) => void;
 }) {
   const me = useMe();
   const { data: teams = [] } = useTeams();
@@ -41,11 +58,16 @@ export function LeadFormDialog({
   const [dups, setDups] = useState<Dup[] | null>(null);
   const [confirmDup, setConfirmDup] = useState(false);
   const [f, setF] = useState(() => blank());
+  const [location, setLocation] = useState(() => locationFromPoint(null));
+  const [gpsPending, setGpsPending] = useState(false);
+  const gpsRequest = useRef(0);
+  const plusCodeId = useId();
 
   function blank() {
     return {
       name: "", company_name: "", contact_person: "", phone: "", email: "", address: "",
-      latitude: "", longitude: "", source: "", priority: "normal" as LeadPriority,
+      source: "",
+      priority: "normal" as LeadPriority,
       team_id: me.profile.primary_team_id ?? "", next_follow_up_at: "", description: "",
       lead_date: new Date().toISOString().slice(0, 10), project_type: "", estimated_value: "", boq_status: "", boq_notes: "",
     };
@@ -55,26 +77,91 @@ export function LeadFormDialog({
     if (!open) return;
     setDups(null);
     setConfirmDup(false);
+    setGpsPending(false);
     if (lead) {
       setF({
         name: lead.name, company_name: lead.company_name ?? "", contact_person: lead.contact_person ?? "",
-        phone: lead.phone ?? "", email: lead.email ?? "", address: lead.address ?? "",
-        latitude: lead.latitude?.toString() ?? "", longitude: lead.longitude?.toString() ?? "",
+        phone: lead.phone ?? "",
+        email: lead.email ?? "",
+        address: lead.address ?? "",
         source: lead.source ?? "", priority: lead.priority, team_id: lead.team_id ?? "",
         next_follow_up_at: toLocalInput(lead.next_follow_up_at), description: lead.description ?? "", lead_date: lead.lead_date ?? "",
         project_type: lead.project_type ?? "", estimated_value: lead.estimated_value?.toString() ?? "",
         boq_status: lead.boq_status ?? "", boq_notes: lead.boq_notes ?? "",
       });
+      setLocation(
+        locationFromPoint(
+          lead.latitude != null && lead.longitude != null
+            ? { lat: lead.latitude, lng: lead.longitude }
+            : null,
+        ),
+      );
     } else {
-      const b = blank();
-      if (initialCoords) {
-        b.latitude = initialCoords.lat.toFixed(6);
-        b.longitude = initialCoords.lng.toFixed(6);
-      }
-      setF(b);
+      setF(blank());
+      setLocation(locationFromPoint(initialCoords ?? null));
     }
+    return () => {
+      gpsRequest.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, lead?.id, initialCoords?.lat, initialCoords?.lng]);
+
+  useEffect(() => {
+    if (!open || location.kind !== "short") return;
+    const controller = new AbortController();
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      const timeout = window.setTimeout(() => controller.abort(), 10_000);
+      let resolved: LeadLocation;
+      try {
+        const matches = await resolveShortPlusCode(
+          location.code,
+          location.locality,
+          controller.signal,
+        );
+        if (matches.length === 1) {
+          resolved = { text: location.text, kind: "ready", point: matches[0]!.point };
+        } else if (matches.length > 1) {
+          resolved = { text: location.text, kind: "choose", matches };
+        } else {
+          resolved = {
+            text: location.text,
+            kind: "invalid",
+            message: "Locality not found. Check its spelling or paste the full Plus Code.",
+          };
+        }
+      } catch {
+        resolved = {
+          text: location.text,
+          kind: "invalid",
+          message: "Could not look up the locality. Edit it or paste the full Plus Code.",
+        };
+      } finally {
+        window.clearTimeout(timeout);
+      }
+      if (active) setLocation((current) => (current === location ? resolved : current));
+    }, 400);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, location]);
+
+  function replaceLocation(next: LeadLocation) {
+    gpsRequest.current += 1;
+    setGpsPending(false);
+    setLocation(next);
+  }
+
+  function changePlusCode(text: string) {
+    const parsed = parsePlusCode(text);
+    if (parsed.kind === "empty" || parsed.kind === "full") {
+      replaceLocation({ text, kind: "ready", point: parsed.kind === "full" ? parsed.point : null });
+    } else {
+      replaceLocation({ text, ...parsed });
+    }
+  }
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
   const teamChoices = teams.filter((t) => t.is_active && (me.isAdmin || me.managedTeamIds.includes(t.id) || t.id === me.profile.primary_team_id));
@@ -82,20 +169,28 @@ export function LeadFormDialog({
 
   function useMyLocation() {
     if (!navigator.geolocation) return void toast.error("Location is not available in this browser");
+    const request = ++gpsRequest.current;
+    setGpsPending(true);
     getPosition(
-      (p) => setF((s) => ({ ...s, latitude: p.coords.latitude.toFixed(6), longitude: p.coords.longitude.toFixed(6) })),
-      (err) => toast.error(locationErrorMessage(err)),
+      (position) => {
+        if (request !== gpsRequest.current) return;
+        replaceLocation(
+          locationFromPoint({ lat: position.coords.latitude, lng: position.coords.longitude }),
+        );
+      },
+      (error) => {
+        if (request !== gpsRequest.current) return;
+        setGpsPending(false);
+        toast.error(locationErrorMessage(error));
+      },
     );
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!f.name.trim()) return void toast.error("Lead name is required");
-    const lat = f.latitude.trim() ? Number(f.latitude) : null;
-    const lng = f.longitude.trim() ? Number(f.longitude) : null;
-    if ((lat === null) !== (lng === null)) return void toast.error("Enter both latitude and longitude, or neither");
-    if (lat !== null && (Number.isNaN(lat) || lat < -90 || lat > 90)) return void toast.error("Latitude must be between -90 and 90");
-    if (lng !== null && (Number.isNaN(lng) || lng < -180 || lng > 180)) return void toast.error("Longitude must be between -180 and 180");
+    if (busy || gpsPending || location.kind !== "ready") return;
+    const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
     if (value !== null && (Number.isNaN(value) || value < 0)) return void toast.error("Estimated value must be a positive number");
 
@@ -121,8 +216,8 @@ export function LeadFormDialog({
         phone: f.phone.trim() || null,
         email: f.email.trim() || null,
         address: f.address.trim() || null,
-        latitude: lat,
-        longitude: lng,
+        latitude: point?.lat ?? null,
+        longitude: point?.lng ?? null,
         source: f.source.trim() || null,
         ...(f.lead_date ? { lead_date: f.lead_date } : {}),
         priority: f.priority,
@@ -138,7 +233,7 @@ export function LeadFormDialog({
         if (error) throw error;
         toast.success("Lead updated");
         invalidate(lead.id);
-        onSaved?.(lead.id, lat !== null && lng !== null ? { lat, lng } : null);
+        onSaved?.(lead.id, point);
       } else {
         const { data, error } = await supabase
           .from("leads")
@@ -150,7 +245,7 @@ export function LeadFormDialog({
           action: { label: "Open", onClick: () => navigate({ to: "/leads/$leadId", params: { leadId: data.id } }) },
         });
         invalidate(data.id);
-        onSaved?.(data.id, lat !== null && lng !== null ? { lat, lng } : null);
+        onSaved?.(data.id, point);
       }
       onOpenChange(false);
     } catch (err) {
@@ -177,19 +272,114 @@ export function LeadFormDialog({
             <F label="Phone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></F>
             <F label="Email"><Input value={f.email} onChange={set("email")} type="email" /></F>
             <F label="Address" className="sm:col-span-2">
-              {editing ? <Input value={f.address} onChange={set("address")} /> : (
-                <AddressAutocomplete value={f.address} disabled={busy}
-                  bias={initialCoords ?? { lat: org?.settings?.map_center_lat ?? 23.8103, lng: org?.settings?.map_center_lng ?? 90.4125 }}
+              {editing ? (
+                <Input value={f.address} onChange={set("address")} />
+              ) : (
+                <AddressAutocomplete
+                  value={f.address}
+                  disabled={busy}
+                  bias={
+                    initialCoords ?? {
+                      lat: org?.settings?.map_center_lat ?? 23.8103,
+                      lng: org?.settings?.map_center_lng ?? 90.4125,
+                    }
+                  }
                   onChange={(address) => setF((s) => ({ ...s, address }))}
-                  onSelect={(suggestion) => setF((s) => ({ ...s, ...selectedAddressFields(suggestion) }))} />
+                  onSelect={(suggestion) => {
+                    const { address, latitude, longitude } = selectedAddressFields(suggestion);
+                    setF((s) => ({ ...s, address }));
+                    replaceLocation(locationFromPoint({ lat: latitude, lng: longitude }));
+                  }}
+                />
               )}
             </F>
-            <F label="Latitude"><Input value={f.latitude} onChange={set("latitude")} inputMode="decimal" placeholder="e.g. 23.8103" /></F>
-            <F label="Longitude">
+            <F label="Plus Code" htmlFor={plusCodeId} className="sm:col-span-2">
               <div className="flex gap-2">
-                <Input value={f.longitude} onChange={set("longitude")} inputMode="decimal" placeholder="e.g. 90.4125" />
-                <Button type="button" variant="outline" size="icon" onClick={useMyLocation} aria-label="Use my current location"><Crosshair /></Button>
+                <Input
+                  id={plusCodeId}
+                  value={location.text}
+                  onChange={(e) => changePlusCode(e.target.value)}
+                  placeholder="e.g. RC67+426 Dhaka, Bangladesh"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={220}
+                  disabled={busy}
+                  aria-invalid={location.kind === "invalid"}
+                  aria-describedby={`${plusCodeId}-help ${plusCodeId}-status`}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  onClick={useMyLocation}
+                  disabled={busy || gpsPending}
+                  aria-label="Use my current location"
+                >
+                  <Crosshair />
+                </Button>
               </div>
+              <p id={`${plusCodeId}-help`} className="mt-1 text-xs text-muted-foreground">
+                Paste a full Plus Code or include the locality copied with a short code. Locality
+                lookup uses{" "}
+                <a
+                  className="underline"
+                  href="https://photon.komoot.io"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Photon
+                </a>{" "}
+                and{" "}
+                <a
+                  className="underline"
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  OpenStreetMap data
+                </a>
+                .
+              </p>
+              <p
+                id={`${plusCodeId}-status`}
+                role="status"
+                className={
+                  location.kind === "invalid"
+                    ? "mt-1 text-xs text-destructive"
+                    : "mt-1 text-xs text-muted-foreground"
+                }
+              >
+                {gpsPending && "Finding your location…"}
+                {!gpsPending && location.kind === "short" && "Looking up the locality…"}
+                {!gpsPending && location.kind === "invalid" && location.message}
+                {!gpsPending &&
+                  location.kind === "ready" &&
+                  location.point &&
+                  "The map pin will use this location when saved."}
+                {!gpsPending &&
+                  location.kind === "choose" &&
+                  "More than one locality matched. Choose the correct one."}
+              </p>
+              {location.kind === "choose" && (
+                <ul className="mt-2 grid gap-1">
+                  {location.matches.map((match) => (
+                    <li key={match.code}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-auto min-h-9 w-full justify-start whitespace-normal text-left"
+                        onClick={() =>
+                          replaceLocation({ text: match.code, kind: "ready", point: match.point })
+                        }
+                      >
+                        {match.label}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </F>
             <F label="Lead source"><Input value={f.source} onChange={set("source")} placeholder="Referral, website, walk-in…" /></F>
             <F label="Priority">
@@ -239,7 +429,13 @@ export function LeadFormDialog({
 
           <DialogFooter className="sticky bottom-0 -mx-4 flex-col-reverse gap-2 border-t bg-background px-4 pt-3 sm:mx-0 sm:flex-row sm:border-0 sm:px-0">
             <Button type="button" variant="ghost" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" className="w-full sm:w-auto" disabled={busy || (!!dups?.length && !confirmDup)}>
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={
+                busy || gpsPending || location.kind !== "ready" || (!!dups?.length && !confirmDup)
+              }
+            >
               {busy && <Loader2 className="animate-spin" />} {editing ? "Save changes" : "Create lead"}
             </Button>
           </DialogFooter>
@@ -249,10 +445,22 @@ export function LeadFormDialog({
   );
 }
 
-function F({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+function F({
+  label,
+  children,
+  className,
+  htmlFor,
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+  htmlFor?: string;
+}) {
   return (
     <div className={className}>
-      <Label className="mb-1.5 block text-xs font-medium">{label}</Label>
+      <Label htmlFor={htmlFor} className="mb-1.5 block text-xs font-medium">
+        {label}
+      </Label>
       {children}
     </div>
   );

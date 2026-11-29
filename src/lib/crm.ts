@@ -110,9 +110,15 @@ export function initials(name: string | null | undefined, fallback = "?") {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "")).toUpperCase();
 }
 
+/** BDT amount in the Bangladeshi Lakh/Crore system, e.g. 10,000,000 → ৳1 Crore. Display only. */
 export function formatMoney(v: number | null | undefined) {
-  if (v == null) return "—";
-  return `৳${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(v)}`;
+  if (v == null || !Number.isFinite(v)) return "—";
+  const sign = v < 0 ? "-" : "";
+  const a = Math.abs(v);
+  const short = (n: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n);
+  if (a >= 1e7) return `${sign}৳${short(a / 1e7)} Crore`;
+  if (a >= 1e5) return `${sign}৳${short(a / 1e5)} Lakh`;
+  return `${sign}৳${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(a)}`;
 }
 
 export function errMsg(e: unknown) {

@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PRIORITIES, errMsg, type LeadPriority } from "@/lib/crm";
+import { PRIORITIES, errMsg, formatMoney, type LeadPriority } from "@/lib/crm";
 import { useMe } from "@/hooks/use-me";
 import { useTeams } from "@/hooks/use-directory";
 import { useOrgSettings } from "@/hooks/use-directory";
@@ -404,7 +404,7 @@ export function LeadFormDialog({
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project details (optional)</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <F label="Project type"><Input value={f.project_type} onChange={set("project_type")} placeholder="Residential, commercial…" /></F>
-              <F label="Estimated value (BDT ৳)"><Input placeholder="৳ 0" value={f.estimated_value} onChange={set("estimated_value")} inputMode="decimal" /></F>
+              <F label="Estimated value (BDT ৳)"><Input placeholder="e.g. 500000" value={f.estimated_value} onChange={set("estimated_value")} inputMode="decimal" />{f.estimated_value.trim() !== "" && Number.isFinite(Number(f.estimated_value)) && <p className="mt-1 text-xs text-muted-foreground">= {formatMoney(Number(f.estimated_value))}</p>}</F>
               <F label="BOQ status"><Input value={f.boq_status} onChange={set("boq_status")} placeholder="Not started, draft, sent…" /></F>
               <F label="BOQ notes" className="sm:col-span-3"><Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} /></F>
             </div>

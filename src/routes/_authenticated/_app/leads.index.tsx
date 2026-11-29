@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { applyLeadFilters, leadsPageQueryOptions, territoriesQueryOptions, LEAD_COLUMNS, type Lead, type LeadFilters } from "@/hooks/use-leads";
 import { usePeopleMap, useTeamsMap, personName } from "@/hooks/use-directory";
 import { useMe } from "@/hooks/use-me";
-import { PRIORITIES, leadCode, statusMeta, type LeadPriority } from "@/lib/crm";
+import { PRIORITIES, leadCode, statusMeta, type LeadPriority, formatMoney } from "@/lib/crm";
 
 export const Route = createFileRoute("/_authenticated/_app/leads/")({
   head: () => ({
@@ -108,7 +108,7 @@ function LeadsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {[["name", "Lead"], ["status", "Status"], ["priority", "Priority"], [null, "Owner"], [null, "Team"], ["next_follow_up_at", "Follow-up"], ["updated_at", "Updated"]].map(([col, label]) => (
+                  {[["name", "Lead"], ["status", "Status"], ["priority", "Priority"], [null, "Owner"], [null, "Team"], ["estimated_value", "Value"], ["next_follow_up_at", "Follow-up"], ["updated_at", "Updated"]].map(([col, label]) => (
                     <TableHead key={label}>
                       {col ? (
                         <button className="inline-flex items-center gap-1" onClick={() => setSort((s) => ({ col: col, asc: s.col === col ? !s.asc : true }))}>
@@ -120,9 +120,9 @@ function LeadsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {q.isLoading && <TableRow><TableCell colSpan={7}><Loading /></TableCell></TableRow>}
+                {q.isLoading && <TableRow><TableCell colSpan={8}><Loading /></TableCell></TableRow>}
                 {!q.isLoading && q.data?.rows.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No leads match these filters.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">No leads match these filters.</TableCell></TableRow>
                 )}
                 {q.data?.rows.map((l) => (
                   <TableRow key={l.id} className="cursor-pointer" onClick={() => navigate({ to: "/leads/$leadId", params: { leadId: l.id } })}>
@@ -139,6 +139,7 @@ function LeadsPage() {
                     <TableCell><PriorityBadge priority={l.priority} /></TableCell>
                     <TableCell className="text-sm">{l.owner_id ? personName(people.get(l.owner_id)) : <span className="text-warning">Unassigned</span>}</TableCell>
                     <TableCell className="text-sm">{teams.get(l.team_id ?? "")?.name ?? "—"}</TableCell>
+                    <TableCell className="whitespace-nowrap text-sm">{formatMoney(l.estimated_value)}</TableCell>
                     <TableCell className="text-sm">{fmtDate(l.next_follow_up_at)}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{fmtDate(l.updated_at)}</TableCell>
                   </TableRow>

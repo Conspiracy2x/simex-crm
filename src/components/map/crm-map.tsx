@@ -103,7 +103,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     leadMarkers.current.clear();
     const markers = props.leads.map((l) => {
       const mk = L.marker([l.lat, l.lng], { icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId), title: l.name, keyboard: true });
-      mk.bindTooltip(l.name, { direction: "top", offset: [0, -24] });
+      mk.bindTooltip(textTip(l.name), { direction: "top", offset: [0, -24] });
       mk.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.id);
@@ -143,7 +143,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
           },
           pmIgnore: true,
         } as L.GeoJSONOptions);
-        layer.bindTooltip(t.name, { sticky: true });
+        layer.bindTooltip(textTip(t.name), { sticky: true });
         layer.on("click", (e) => {
           // Only browse mode treats a territory click as "select"; in pick/draw/edit the click must reach the map.
           if (cb.current.mode !== "browse") return;
@@ -164,10 +164,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     g.clearLayers();
     for (const e of props.employees) {
       const mk = L.marker([e.lat, e.lng], {
-        icon: L.divIcon({ className: "", html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${e.initials}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+        icon: L.divIcon({ className: "", html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${escapeHtml(e.initials)}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
         zIndexOffset: 1000,
       });
-      mk.bindTooltip(`${e.name}${e.stale ? " (stale)" : ""}`, { direction: "top", offset: [0, -14] });
+      mk.bindTooltip(textTip(`${e.name}${e.stale ? " (stale)" : ""}`), { direction: "top", offset: [0, -14] });
       mk.on("click", (ev: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(ev.latlng.lat, ev.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(e.id);
@@ -184,7 +184,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     g.clearLayers();
     for (const a of props.activities) {
       const c = L.circleMarker([a.lat, a.lng], { radius: 6, weight: 2, color: "#ffffff", fillColor: "#0ea5e9", fillOpacity: 0.9 });
-      c.bindTooltip(a.label);
+      c.bindTooltip(textTip(a.label));
       c.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onLeadClick?.(a.leadId);
@@ -265,5 +265,17 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
 
   return <div ref={el} className="isolate size-full" role="application" aria-label="Interactive map" />;
 });
+
+
+function escapeHtml(v: string): string {
+  return v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** Tooltip content as plain text so stored names can never run as HTML. */
+function textTip(text: string): HTMLElement {
+  const el = document.createElement("span");
+  el.textContent = text;
+  return el;
+}
 
 export default CrmMap;

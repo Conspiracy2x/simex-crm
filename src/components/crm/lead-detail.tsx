@@ -383,18 +383,17 @@ function LeadDetailInner({
       >
         <div
           data-testid="lead-tabs"
-          data-hidden={tabsHidden}
-          className={cn(
-            "grid min-h-0 shrink-0 overflow-hidden bg-card transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-            tabsHidden ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
-          )}
-          inert={tabsHidden}
+                    data-compact={tabsHidden}
+          className="min-h-0 shrink-0 bg-card"
         >
           <div className="min-h-0 overflow-hidden">
             <div className="border-b">
               <TabsList
                 className={cn(
-                  "mx-3 my-3 grid h-auto w-[calc(100%-1.5rem)] grid-cols-3 gap-1 sm:mx-4 sm:w-[calc(100%-2rem)] [&>button]:min-h-10 [&>button]:px-2 [&>button]:text-sm",
+                  "mx-3 grid h-auto w-[calc(100%-1.5rem)] grid-cols-3 gap-1 transition-all duration-200 motion-reduce:transition-none sm:mx-4 sm:w-[calc(100%-2rem)] [&>button]:px-2 [&>button]:transition-all",
+                  tabsHidden
+                    ? "my-1.5 [&>button]:min-h-7 [&>button]:py-0.5 [&>button]:text-xs"
+                    : "my-3 [&>button]:min-h-10 [&>button]:text-sm",
                   !compact && "lg:grid-cols-6",
                 )}
               >

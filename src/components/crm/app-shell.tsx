@@ -115,7 +115,7 @@ function RailLink({ item, active, compact }: { item: NavItem; active: boolean; c
         "group min-h-10 items-center rounded-md text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         compact
           ? "mx-auto grid size-10 place-items-center"
-          : "grid grid-cols-[20px_minmax(0,1fr)] gap-3 px-3 py-2",
+          : "grid h-10 w-full grid-cols-[40px_minmax(0,1fr)] gap-1 pr-3 [&>svg]:justify-self-center",
         active && "bg-sidebar-accent text-sidebar-accent-foreground",
       )}
     >
@@ -192,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const userMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu">
+        <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-full" aria-label="Account menu">
           <PersonAvatar person={me.profile} className="size-9 border" />
         </Button>
       </DropdownMenuTrigger>
@@ -243,15 +243,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           data-compact={compactRail}
           className={cn(
-            "hidden shrink-0 flex-col border-r bg-sidebar py-4 transition-[width] duration-200 md:flex",
+            "hidden shrink-0 flex-col overflow-hidden border-r bg-sidebar py-4 transition-[width] duration-200 md:flex",
             compactRail ? "w-16" : "w-52",
           )}
         >
           <Link
             to="/map"
             className={cn(
-              "mb-4 flex items-center gap-3 text-sm font-bold",
-              compactRail ? "mx-auto size-10 justify-center" : "px-5",
+              "mb-4 flex h-10 items-center gap-2 text-sm font-bold",
+              compactRail ? "mx-auto w-10 justify-center" : "mx-3",
             )}
             aria-label="SIMEX CRM home"
           >
@@ -262,7 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <nav
             className={cn(
-              "flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto",
+              "flex min-h-0 w-full flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto",
               compactRail ? "items-center px-2" : "px-3",
             )}
             aria-label="Main"
@@ -278,7 +278,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             className={cn(
               "mt-3 flex items-center gap-2 border-t pt-3",
-              compactRail ? "w-full flex-col px-2" : "justify-between px-5",
+              compactRail ? "w-full flex-col px-2" : "mx-3 justify-between",
             )}
           >
             {bell}

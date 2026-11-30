@@ -28,6 +28,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   const terrLayer = useRef<L.LayerGroup | null>(null);
   const empLayer = useRef<L.LayerGroup | null>(null);
   const actLayer = useRef<L.LayerGroup | null>(null);
+  const taskLayer = useRef<L.MarkerClusterGroup | null>(null);
   const meLayer = useRef<L.LayerGroup | null>(null);
   const editLayer = useRef<L.Polygon | null>(null);
   const previewLayer = useRef<L.GeoJSON | null>(null);
@@ -50,7 +51,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       else e.layer.zoomToBounds({ padding: [20, 20] });
     });
     terrLayer.current = L.layerGroup();
-    empLayer.current = L.layerGroup();
+    empLayer.current = L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:35});
+    taskLayer.current = L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:35});
     actLayer.current = L.layerGroup();
     meLayer.current = L.layerGroup().addTo(m);
     m.on("click", (e: L.LeafletMouseEvent) => {
@@ -91,9 +93,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     };
     toggle(cluster.current, props.layers.leads);
     toggle(terrLayer.current, props.layers.territories);
-    toggle(empLayer.current, props.layers.employees);
+    toggle(empLayer.current, props.layers.employees || !!props.layers.managers);
+    toggle(taskLayer.current, !!props.layers.tasks);
     toggle(actLayer.current, props.layers.activities);
-  }, [props.layers.leads, props.layers.territories, props.layers.employees, props.layers.activities]);
+  }, [props.layers.leads, props.layers.territories, props.layers.employees, props.layers.managers, props.layers.tasks, props.layers.activities]);
 
   // leads
   useEffect(() => {
@@ -164,10 +167,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     g.clearLayers();
     for (const e of props.employees) {
       const mk = L.marker([e.lat, e.lng], {
-        icon: L.divIcon({ className: "", html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${escapeHtml(e.initials)}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+        icon: L.divIcon({ className: "", html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${e.role === "manager" ? "♛" : escapeHtml(e.initials)}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
         zIndexOffset: 1000,
       });
-      mk.bindTooltip(textTip(`${e.name}${e.stale ? " (stale)" : ""}`), { direction: "top", offset: [0, -14] });
+      mk.bindTooltip(textTip(`${e.role === "manager" ? "Manager: " : "Employee: "}${e.name}${e.stale ? " (stale)" : ""}`), { direction: "top", offset: [0, -14] });
       mk.on("click", (ev: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(ev.latlng.lat, ev.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(e.id);
@@ -177,6 +180,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     }
   }, [props.employees]);
 
+  useEffect(()=>{
+    const g=taskLayer.current;if(!g)return;g.clearLayers();
+    for(const t of props.tasks??[]){const marker=L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',html:'<div class="simex-task">▣</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:t.label});marker.bindTooltip(textTip(t.label));marker.on('click',()=>{if(cb.current.mode==='browse')cb.current.onLeadClick?.(t.leadId);});g.addLayer(marker);}
+  },[props.tasks]);
   // activities
   useEffect(() => {
     const g = actLayer.current;

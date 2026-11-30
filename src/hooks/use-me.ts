@@ -33,8 +33,8 @@ async function fetchMe(): Promise<Me | null> {
     profile,
     role,
     managedTeamIds: role === "manager" ? (memberships ?? []).filter((m) => m.role === "manager").map((m) => m.team_id) : [],
-    isOwner: isActive && role === "owner",
-    isAdmin: isActive && (role === "owner" || role === "admin"),
+    isOwner: isActive && role === "developer",
+    isAdmin: isActive && (role === "developer" || role === "admin"),
     isManager: isActive && role === "manager",
     isActive,
   };

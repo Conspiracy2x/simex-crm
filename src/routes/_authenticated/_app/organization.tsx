@@ -1,3 +1,4 @@
+import { AttendanceSettings } from "@/components/crm/attendance-workspace";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -45,7 +46,7 @@ function Organization() {
   const qc = useQueryClient();
   const { data, isLoading } = useOrgSettings();
   const [f, setF] = useState<Record<string, string>>({});
-  const [grantOwner, setGrantOwner] = useState(false);
+  const [grantDeveloper, setGrantDeveloper] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!data?.settings || !data.org) return;
@@ -55,7 +56,7 @@ function Organization() {
       map_tile_url: s.map_tile_url, map_tile_attribution: s.map_tile_attribution, map_center_lat: String(s.map_center_lat),
       map_center_lng: String(s.map_center_lng), map_default_zoom: String(s.map_default_zoom),
     });
-    setGrantOwner(s.admins_can_grant_owner);
+    setGrantDeveloper(s.admins_can_grant_owner);
   }, [data]);
   if (!me.isAdmin) return <NoAccess />;
   if (isLoading || !data?.org) return <Loading />;
@@ -66,7 +67,7 @@ function Organization() {
     const { name, ...settings } = parsed.data;
     setBusy(true);
     const r1 = await supabase.from("organizations").update({ name }).eq("id", data!.org!.id);
-    const r2 = await supabase.from("organization_settings").update({ ...settings, ...(me.isOwner ? { admins_can_grant_owner: grantOwner } : {}) }).eq("organization_id", data!.org!.id);
+    const r2 = await supabase.from("organization_settings").update({ ...settings, ...(me.isOwner ? { admins_can_grant_owner: grantDeveloper } : {}) }).eq("organization_id", data!.org!.id);
     setBusy(false);
     const err = r1.error ?? r2.error;
     if (err) return void toast.error(err.message);
@@ -90,10 +91,11 @@ function Organization() {
           <p className="pt-2 font-semibold">Location sharing</p>
           {field("location_update_seconds", "Update interval (seconds)", "How often a sharing browser sends its position (15–3600).", "number")}
           {field("location_stale_minutes", "Stale after (minutes)", "Positions older than this show as stale on the map.", "number")}
-          <p className="pt-2 font-semibold">Owner role</p>
+          <AttendanceSettings/>
+          <p className="pt-2 font-semibold">Developer role</p>
           <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-            <span>Allow admins to grant the Owner role{!me.isOwner && <span className="block text-xs text-muted-foreground">Only the Owner can change this.</span>}</span>
-            <Switch checked={grantOwner} onCheckedChange={setGrantOwner} disabled={!me.isOwner} />
+            <span>Allow admins to grant the Developer role{!me.isOwner && <span className="block text-xs text-muted-foreground">Only the Developer can change this.</span>}</span>
+            <Switch checked={grantDeveloper} onCheckedChange={setGrantDeveloper} disabled={!me.isOwner} />
           </label>
         </div>
         <div className="space-y-4 rounded-xl border bg-card p-5">

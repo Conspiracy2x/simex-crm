@@ -17,11 +17,15 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedAppRouteRouteImport } from './routes/_authenticated/_app/route'
 import { Route as AuthenticatedPendingRouteImport } from './routes/_authenticated/pending'
 import { Route as AuthenticatedAppApprovalsRouteImport } from './routes/_authenticated/_app/approvals'
+import { Route as AuthenticatedAppAttendanceRouteImport } from './routes/_authenticated/_app/attendance'
 import { Route as AuthenticatedAppAuditRouteImport } from './routes/_authenticated/_app/audit'
+import { Route as AuthenticatedAppFilesRouteImport } from './routes/_authenticated/_app/files'
 import { Route as AuthenticatedAppMapRouteImport } from './routes/_authenticated/_app/map'
 import { Route as AuthenticatedAppMembersRouteImport } from './routes/_authenticated/_app/members'
+import { Route as AuthenticatedAppNotesRouteImport } from './routes/_authenticated/_app/notes'
 import { Route as AuthenticatedAppNotificationsRouteImport } from './routes/_authenticated/_app/notifications'
 import { Route as AuthenticatedAppOrganizationRouteImport } from './routes/_authenticated/_app/organization'
+import { Route as AuthenticatedAppPicturesRouteImport } from './routes/_authenticated/_app/pictures'
 import { Route as AuthenticatedAppProfileRouteImport } from './routes/_authenticated/_app/profile'
 import { Route as AuthenticatedAppReportsRouteImport } from './routes/_authenticated/_app/reports'
 import { Route as AuthenticatedAppRolesRouteImport } from './routes/_authenticated/_app/roles'
@@ -73,9 +77,20 @@ const AuthenticatedAppApprovalsRoute =
     path: '/approvals',
     getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
+const AuthenticatedAppAttendanceRoute =
+  AuthenticatedAppAttendanceRouteImport.update({
+    id: '/attendance',
+    path: '/attendance',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
 const AuthenticatedAppAuditRoute = AuthenticatedAppAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppFilesRoute = AuthenticatedAppFilesRouteImport.update({
+  id: '/files',
+  path: '/files',
   getParentRoute: () => AuthenticatedAppRouteRoute,
 } as any)
 const AuthenticatedAppMapRoute = AuthenticatedAppMapRouteImport.update({
@@ -88,6 +103,11 @@ const AuthenticatedAppMembersRoute = AuthenticatedAppMembersRouteImport.update({
   path: '/members',
   getParentRoute: () => AuthenticatedAppRouteRoute,
 } as any)
+const AuthenticatedAppNotesRoute = AuthenticatedAppNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
 const AuthenticatedAppNotificationsRoute =
   AuthenticatedAppNotificationsRouteImport.update({
     id: '/notifications',
@@ -98,6 +118,12 @@ const AuthenticatedAppOrganizationRoute =
   AuthenticatedAppOrganizationRouteImport.update({
     id: '/organization',
     path: '/organization',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const AuthenticatedAppPicturesRoute =
+  AuthenticatedAppPicturesRouteImport.update({
+    id: '/pictures',
+    path: '/pictures',
     getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
 const AuthenticatedAppProfileRoute = AuthenticatedAppProfileRouteImport.update({
@@ -169,11 +195,15 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/pending': typeof AuthenticatedPendingRoute
   '/approvals': typeof AuthenticatedAppApprovalsRoute
+  '/attendance': typeof AuthenticatedAppAttendanceRoute
   '/audit': typeof AuthenticatedAppAuditRoute
+  '/files': typeof AuthenticatedAppFilesRoute
   '/map': typeof AuthenticatedAppMapRoute
   '/members': typeof AuthenticatedAppMembersRoute
+  '/notes': typeof AuthenticatedAppNotesRoute
   '/notifications': typeof AuthenticatedAppNotificationsRoute
   '/organization': typeof AuthenticatedAppOrganizationRoute
+  '/pictures': typeof AuthenticatedAppPicturesRoute
   '/profile': typeof AuthenticatedAppProfileRoute
   '/reports': typeof AuthenticatedAppReportsRoute
   '/roles': typeof AuthenticatedAppRolesRoute
@@ -193,11 +223,15 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/pending': typeof AuthenticatedPendingRoute
   '/approvals': typeof AuthenticatedAppApprovalsRoute
+  '/attendance': typeof AuthenticatedAppAttendanceRoute
   '/audit': typeof AuthenticatedAppAuditRoute
+  '/files': typeof AuthenticatedAppFilesRoute
   '/map': typeof AuthenticatedAppMapRoute
   '/members': typeof AuthenticatedAppMembersRoute
+  '/notes': typeof AuthenticatedAppNotesRoute
   '/notifications': typeof AuthenticatedAppNotificationsRoute
   '/organization': typeof AuthenticatedAppOrganizationRoute
+  '/pictures': typeof AuthenticatedAppPicturesRoute
   '/profile': typeof AuthenticatedAppProfileRoute
   '/reports': typeof AuthenticatedAppReportsRoute
   '/roles': typeof AuthenticatedAppRolesRoute
@@ -220,11 +254,15 @@ export interface FileRoutesById {
   '/_authenticated/_app': typeof AuthenticatedAppRouteRouteWithChildren
   '/_authenticated/pending': typeof AuthenticatedPendingRoute
   '/_authenticated/_app/approvals': typeof AuthenticatedAppApprovalsRoute
+  '/_authenticated/_app/attendance': typeof AuthenticatedAppAttendanceRoute
   '/_authenticated/_app/audit': typeof AuthenticatedAppAuditRoute
+  '/_authenticated/_app/files': typeof AuthenticatedAppFilesRoute
   '/_authenticated/_app/map': typeof AuthenticatedAppMapRoute
   '/_authenticated/_app/members': typeof AuthenticatedAppMembersRoute
+  '/_authenticated/_app/notes': typeof AuthenticatedAppNotesRoute
   '/_authenticated/_app/notifications': typeof AuthenticatedAppNotificationsRoute
   '/_authenticated/_app/organization': typeof AuthenticatedAppOrganizationRoute
+  '/_authenticated/_app/pictures': typeof AuthenticatedAppPicturesRoute
   '/_authenticated/_app/profile': typeof AuthenticatedAppProfileRoute
   '/_authenticated/_app/reports': typeof AuthenticatedAppReportsRoute
   '/_authenticated/_app/roles': typeof AuthenticatedAppRolesRoute
@@ -246,11 +284,15 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/pending'
     | '/approvals'
+    | '/attendance'
     | '/audit'
+    | '/files'
     | '/map'
     | '/members'
+    | '/notes'
     | '/notifications'
     | '/organization'
+    | '/pictures'
     | '/profile'
     | '/reports'
     | '/roles'
@@ -270,11 +312,15 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/pending'
     | '/approvals'
+    | '/attendance'
     | '/audit'
+    | '/files'
     | '/map'
     | '/members'
+    | '/notes'
     | '/notifications'
     | '/organization'
+    | '/pictures'
     | '/profile'
     | '/reports'
     | '/roles'
@@ -296,11 +342,15 @@ export interface FileRouteTypes {
     | '/_authenticated/_app'
     | '/_authenticated/pending'
     | '/_authenticated/_app/approvals'
+    | '/_authenticated/_app/attendance'
     | '/_authenticated/_app/audit'
+    | '/_authenticated/_app/files'
     | '/_authenticated/_app/map'
     | '/_authenticated/_app/members'
+    | '/_authenticated/_app/notes'
     | '/_authenticated/_app/notifications'
     | '/_authenticated/_app/organization'
+    | '/_authenticated/_app/pictures'
     | '/_authenticated/_app/profile'
     | '/_authenticated/_app/reports'
     | '/_authenticated/_app/roles'
@@ -380,11 +430,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppApprovalsRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
+    '/_authenticated/_app/attendance': {
+      id: '/_authenticated/_app/attendance'
+      path: '/attendance'
+      fullPath: '/attendance'
+      preLoaderRoute: typeof AuthenticatedAppAttendanceRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
     '/_authenticated/_app/audit': {
       id: '/_authenticated/_app/audit'
       path: '/audit'
       fullPath: '/audit'
       preLoaderRoute: typeof AuthenticatedAppAuditRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/files': {
+      id: '/_authenticated/_app/files'
+      path: '/files'
+      fullPath: '/files'
+      preLoaderRoute: typeof AuthenticatedAppFilesRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
     '/_authenticated/_app/map': {
@@ -401,6 +465,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppMembersRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
+    '/_authenticated/_app/notes': {
+      id: '/_authenticated/_app/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof AuthenticatedAppNotesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
     '/_authenticated/_app/notifications': {
       id: '/_authenticated/_app/notifications'
       path: '/notifications'
@@ -413,6 +484,13 @@ declare module '@tanstack/react-router' {
       path: '/organization'
       fullPath: '/organization'
       preLoaderRoute: typeof AuthenticatedAppOrganizationRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/pictures': {
+      id: '/_authenticated/_app/pictures'
+      path: '/pictures'
+      fullPath: '/pictures'
+      preLoaderRoute: typeof AuthenticatedAppPicturesRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
     '/_authenticated/_app/profile': {
@@ -497,11 +575,15 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedAppRouteRouteChildren {
   AuthenticatedAppApprovalsRoute: typeof AuthenticatedAppApprovalsRoute
+  AuthenticatedAppAttendanceRoute: typeof AuthenticatedAppAttendanceRoute
   AuthenticatedAppAuditRoute: typeof AuthenticatedAppAuditRoute
+  AuthenticatedAppFilesRoute: typeof AuthenticatedAppFilesRoute
   AuthenticatedAppMapRoute: typeof AuthenticatedAppMapRoute
   AuthenticatedAppMembersRoute: typeof AuthenticatedAppMembersRoute
+  AuthenticatedAppNotesRoute: typeof AuthenticatedAppNotesRoute
   AuthenticatedAppNotificationsRoute: typeof AuthenticatedAppNotificationsRoute
   AuthenticatedAppOrganizationRoute: typeof AuthenticatedAppOrganizationRoute
+  AuthenticatedAppPicturesRoute: typeof AuthenticatedAppPicturesRoute
   AuthenticatedAppProfileRoute: typeof AuthenticatedAppProfileRoute
   AuthenticatedAppReportsRoute: typeof AuthenticatedAppReportsRoute
   AuthenticatedAppRolesRoute: typeof AuthenticatedAppRolesRoute
@@ -517,11 +599,15 @@ interface AuthenticatedAppRouteRouteChildren {
 
 const AuthenticatedAppRouteRouteChildren: AuthenticatedAppRouteRouteChildren = {
   AuthenticatedAppApprovalsRoute: AuthenticatedAppApprovalsRoute,
+  AuthenticatedAppAttendanceRoute: AuthenticatedAppAttendanceRoute,
   AuthenticatedAppAuditRoute: AuthenticatedAppAuditRoute,
+  AuthenticatedAppFilesRoute: AuthenticatedAppFilesRoute,
   AuthenticatedAppMapRoute: AuthenticatedAppMapRoute,
   AuthenticatedAppMembersRoute: AuthenticatedAppMembersRoute,
+  AuthenticatedAppNotesRoute: AuthenticatedAppNotesRoute,
   AuthenticatedAppNotificationsRoute: AuthenticatedAppNotificationsRoute,
   AuthenticatedAppOrganizationRoute: AuthenticatedAppOrganizationRoute,
+  AuthenticatedAppPicturesRoute: AuthenticatedAppPicturesRoute,
   AuthenticatedAppProfileRoute: AuthenticatedAppProfileRoute,
   AuthenticatedAppReportsRoute: AuthenticatedAppReportsRoute,
   AuthenticatedAppRolesRoute: AuthenticatedAppRolesRoute,

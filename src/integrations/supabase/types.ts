@@ -14,6 +14,70 @@ export type Database = {
   }
   public: {
     Tables: {
+      attendance_sessions: {
+        Row: {
+          check_in_latitude: number | null
+          check_in_longitude: number | null
+          check_out_latitude: number | null
+          check_out_longitude: number | null
+          checked_in_at: string
+          checked_out_at: string | null
+          created_at: string
+          id: string
+          organization_id: string
+          team_id: string | null
+          user_id: string
+        }
+        Insert: {
+          check_in_latitude?: number | null
+          check_in_longitude?: number | null
+          check_out_latitude?: number | null
+          check_out_longitude?: number | null
+          checked_in_at?: string
+          checked_out_at?: string | null
+          created_at?: string
+          id?: string
+          organization_id: string
+          team_id?: string | null
+          user_id: string
+        }
+        Update: {
+          check_in_latitude?: number | null
+          check_in_longitude?: number | null
+          check_out_latitude?: number | null
+          check_out_longitude?: number | null
+          checked_in_at?: string
+          checked_out_at?: string | null
+          created_at?: string
+          id?: string
+          organization_id?: string
+          team_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_sessions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_sessions_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_sessions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -165,6 +229,73 @@ export type Database = {
           {
             foreignKeyName: "lead_activities_user_id_fkey"
             columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_assets: {
+        Row: {
+          category: string
+          created_at: string
+          direction: string
+          id: string
+          lead_id: string
+          mime_type: string
+          name: string
+          organization_id: string
+          ready: boolean
+          size_bytes: number
+          storage_path: string
+          uploaded_by: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          direction: string
+          id?: string
+          lead_id: string
+          mime_type: string
+          name: string
+          organization_id: string
+          ready?: boolean
+          size_bytes: number
+          storage_path: string
+          uploaded_by: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          direction?: string
+          id?: string
+          lead_id?: string
+          mime_type?: string
+          name?: string
+          organization_id?: string
+          ready?: boolean
+          size_bytes?: number
+          storage_path?: string
+          uploaded_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_assets_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assets_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_assets_uploaded_by_fkey"
+            columns: ["uploaded_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -535,6 +666,9 @@ export type Database = {
           phone: string | null
           phone_normalized: string | null
           priority: Database["public"]["Enums"]["lead_priority"]
+          progress: number
+          progress_updated_at: string | null
+          progress_updated_by: string | null
           project_type: string | null
           source: string | null
           status: Database["public"]["Enums"]["lead_status"]
@@ -573,6 +707,9 @@ export type Database = {
           phone?: string | null
           phone_normalized?: string | null
           priority?: Database["public"]["Enums"]["lead_priority"]
+          progress?: number
+          progress_updated_at?: string | null
+          progress_updated_by?: string | null
           project_type?: string | null
           source?: string | null
           status?: Database["public"]["Enums"]["lead_status"]
@@ -611,6 +748,9 @@ export type Database = {
           phone?: string | null
           phone_normalized?: string | null
           priority?: Database["public"]["Enums"]["lead_priority"]
+          progress?: number
+          progress_updated_at?: string | null
+          progress_updated_by?: string | null
           project_type?: string | null
           source?: string | null
           status?: Database["public"]["Enums"]["lead_status"]
@@ -650,6 +790,13 @@ export type Database = {
           {
             foreignKeyName: "leads_owner_id_fkey"
             columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_progress_updated_by_fkey"
+            columns: ["progress_updated_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -730,6 +877,7 @@ export type Database = {
       organization_settings: {
         Row: {
           admins_can_grant_owner: boolean
+          attendance_geofence_enabled: boolean
           location_stale_minutes: number
           location_update_seconds: number
           map_center_lat: number
@@ -737,11 +885,16 @@ export type Database = {
           map_default_zoom: number
           map_tile_attribution: string
           map_tile_url: string
+          office_latitude: number | null
+          office_longitude: number | null
+          office_radius_m: number
           organization_id: string
+          timezone: string
           updated_at: string
         }
         Insert: {
           admins_can_grant_owner?: boolean
+          attendance_geofence_enabled?: boolean
           location_stale_minutes?: number
           location_update_seconds?: number
           map_center_lat?: number
@@ -749,11 +902,16 @@ export type Database = {
           map_default_zoom?: number
           map_tile_attribution?: string
           map_tile_url?: string
+          office_latitude?: number | null
+          office_longitude?: number | null
+          office_radius_m?: number
           organization_id: string
+          timezone?: string
           updated_at?: string
         }
         Update: {
           admins_can_grant_owner?: boolean
+          attendance_geofence_enabled?: boolean
           location_stale_minutes?: number
           location_update_seconds?: number
           map_center_lat?: number
@@ -761,7 +919,11 @@ export type Database = {
           map_default_zoom?: number
           map_tile_attribution?: string
           map_tile_url?: string
+          office_latitude?: number | null
+          office_longitude?: number | null
+          office_radius_m?: number
           organization_id?: string
+          timezone?: string
           updated_at?: string
         }
         Relationships: [
@@ -795,18 +957,67 @@ export type Database = {
         }
         Relationships: []
       }
+      personal_notes: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          organization_id: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content?: string
+          created_at?: string
+          id?: string
+          organization_id: string
+          title: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          organization_id?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "personal_notes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personal_notes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           approved_at: string | null
           approved_by: string | null
+          avatar_path: string | null
           avatar_url: string | null
           created_at: string
           email: string
           email_verified_at: string | null
           full_name: string
+          gender: string | null
           id: string
+          job_title: string | null
           last_active_at: string | null
           location_sharing: boolean
+          onboarding_completed_at: string | null
           organization_id: string
           phone: string | null
           primary_team_id: string | null
@@ -817,14 +1028,18 @@ export type Database = {
         Insert: {
           approved_at?: string | null
           approved_by?: string | null
+          avatar_path?: string | null
           avatar_url?: string | null
           created_at?: string
           email: string
           email_verified_at?: string | null
           full_name?: string
+          gender?: string | null
           id: string
+          job_title?: string | null
           last_active_at?: string | null
           location_sharing?: boolean
+          onboarding_completed_at?: string | null
           organization_id: string
           phone?: string | null
           primary_team_id?: string | null
@@ -835,14 +1050,18 @@ export type Database = {
         Update: {
           approved_at?: string | null
           approved_by?: string | null
+          avatar_path?: string | null
           avatar_url?: string | null
           created_at?: string
           email?: string
           email_verified_at?: string | null
           full_name?: string
+          gender?: string | null
           id?: string
+          job_title?: string | null
           last_active_at?: string | null
           location_sharing?: boolean
+          onboarding_completed_at?: string | null
           organization_id?: string
           phone?: string | null
           primary_team_id?: string | null
@@ -1288,6 +1507,8 @@ export type Database = {
           overlap_sq_km: number
         }[]
       }
+      complete_lead_asset: { Args: { _id: string }; Returns: undefined }
+      delete_lead_asset: { Args: { _id: string }; Returns: undefined }
       delete_territory: { Args: { _id: string }; Returns: undefined }
       find_lead_duplicates: {
         Args: { _email: string; _exclude_id?: string; _phone: string }
@@ -1330,6 +1551,10 @@ export type Database = {
         Args: { _from_user: string; _to_user: string }
         Returns: number
       }
+      record_attendance: {
+        Args: { _action: string; _latitude?: number; _longitude?: number }
+        Returns: string
+      }
       reject_member: {
         Args: { _reason: string; _user_id: string }
         Returns: undefined
@@ -1351,8 +1576,62 @@ export type Database = {
         }
         Returns: string
       }
+      reserve_lead_asset: {
+        Args: {
+          _category: string
+          _direction: string
+          _lead_id: string
+          _mime_type: string
+          _name: string
+          _size: number
+        }
+        Returns: {
+          category: string
+          created_at: string
+          direction: string
+          id: string
+          lead_id: string
+          mime_type: string
+          name: string
+          organization_id: string
+          ready: boolean
+          size_bytes: number
+          storage_path: string
+          uploaded_by: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "lead_assets"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      reset_member_onboarding: {
+        Args: { _user_id: string }
+        Returns: undefined
+      }
       review_lead_transfer: {
         Args: { _approve: boolean; _notes?: string; _request_id: string }
+        Returns: undefined
+      }
+      save_attendance_settings: {
+        Args: {
+          _enabled: boolean
+          _latitude?: number
+          _longitude?: number
+          _radius?: number
+          _timezone: string
+        }
+        Returns: undefined
+      }
+      save_my_profile: {
+        Args: {
+          _avatar_path?: string
+          _gender?: string
+          _job_title?: string
+          _name: string
+          _phone?: string
+        }
         Returns: undefined
       }
       save_territory: {
@@ -1367,6 +1646,10 @@ export type Database = {
           _team_id: string
         }
         Returns: string
+      }
+      set_lead_progress: {
+        Args: { _lead_id: string; _progress: number }
+        Returns: undefined
       }
       set_member_primary_team: {
         Args: { _team_id: string; _user_id: string }
@@ -1417,7 +1700,7 @@ export type Database = {
         | "lead_transfer"
         | "status_change"
         | "collaborator_change"
-      app_role: "owner" | "admin" | "manager" | "employee"
+      app_role: "developer" | "admin" | "manager" | "employee"
       assignment_kind:
         | "assignment"
         | "transfer"
@@ -1603,7 +1886,7 @@ export const Constants = {
         "status_change",
         "collaborator_change",
       ],
-      app_role: ["owner", "admin", "manager", "employee"],
+      app_role: ["developer", "admin", "manager", "employee"],
       assignment_kind: [
         "assignment",
         "transfer",

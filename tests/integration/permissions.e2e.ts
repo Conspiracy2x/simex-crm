@@ -41,7 +41,7 @@ try {
   hq = (await admin.from("teams").select("id").eq("organization_id", org).eq("name", "Head Office").single()).data!.id;
   // bootstrap owner (equivalent of docs/BOOTSTRAP_OWNER.md SQL)
   await admin.from("profiles").update({ status: "active", approved_at: new Date().toISOString() }).eq("id", owner.id);
-  await admin.from("user_roles").insert({ user_id: owner.id, organization_id: org, role: "owner" });
+  await admin.from("user_roles").insert({ user_id: owner.id, organization_id: org, role: "developer" });
   await admin.from("team_memberships").insert({ organization_id: org, team_id: hq, user_id: owner.id, role: "member", is_primary: true });
 
   const O = await client(owner.email);
@@ -55,13 +55,13 @@ try {
   ok((await P.from("profiles").select("id")).data?.length === 1, "pending user sees only own profile");
   ok((await P.from("teams").select("id")).data?.length === 0, "pending user cannot read teams");
   ok(!!(await P.from("leads").insert({ name: "x", organization_id: org })).error, "pending user cannot create leads");
-  const selfApprove = await P.rpc("approve_member", { _user_id: pend.id, _role: "owner", _team_id: hq });
+  const selfApprove = await P.rpc("approve_member", { _user_id: pend.id, _role: "developer", _team_id: hq });
   ok(!!selfApprove.error, "pending user cannot approve self");
 
   const A = await client(adm.email), M = await client(mgr.email), E1 = await client(e1.email), E2 = await client(e2.email), E3 = await client(e3.email);
   ok(!!(await A.rpc("set_member_role", { _user_id: owner.id, _role: "employee" })).error, "admin cannot demote the owner");
   ok(!!(await E1.rpc("approve_member", { _user_id: pend.id, _role: "employee", _team_id: hq })).error, "employee cannot approve registrations");
-  const roleHack = await E1.from("user_roles").update({ role: "owner" }).eq("user_id", e1.id).select();
+  const roleHack = await E1.from("user_roles").update({ role: "developer" }).eq("user_id", e1.id).select();
   ok(!!roleHack.error || (roleHack.data ?? []).length === 0, "employee cannot change own role");
   ok(!!(await E1.from("profiles").update({ status: "active", primary_team_id: hq }).eq("id", e1.id)).error, "employee cannot change own status/team");
 

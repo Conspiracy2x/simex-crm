@@ -75,7 +75,7 @@ function Settings() {
               <p className="flex items-center gap-2 font-semibold"><MapPin className="size-4 text-primary" /> Share my location</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 While this is on and SIMEX CRM is open in this browser, your position is sent about every {org?.settings?.location_update_seconds ?? 60} seconds when you move.
-                Nothing is sent once you close the tab, and browsers don't track location in the background. You, your team managers, and owners/admins can see it.
+                Nothing is sent once you close the tab, and browsers don't track location in the background. You, your team managers, and developers/admins can see it.
               </p>
             </div>
             <Switch checked={me.profile.location_sharing} disabled={busy} onCheckedChange={setSharing} aria-label="Share my location" />

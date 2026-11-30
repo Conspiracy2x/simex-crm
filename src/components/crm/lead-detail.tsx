@@ -1,3 +1,6 @@
+import { LeadProgress } from "./lead-progress";
+import { AssetWorkspace } from "./asset-workspace";
+import { PersonIdentity } from "./person-avatar";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -153,6 +156,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        <LeadProgress lead={lead} editable={canEdit} details/>
         {pending && (
           <div className="mt-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
             <p className="font-medium">Transfer pending {pending.is_cross_team && <Badge variant="outline" className="ml-1">Cross-team</Badge>}</p>
@@ -170,11 +174,13 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
       </div>
 
       <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col gap-0">
-        <TabsList className="mx-3 mt-3 sm:mx-4 grid grid-cols-4 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
+        <TabsList className="mx-3 mt-3 sm:mx-4 grid grid-cols-3 sm:grid-cols-6 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="tasks">Tasks{openTasks.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{openTasks.length}</span>}</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
+          <TabsTrigger value="files">Files</TabsTrigger>
+          <TabsTrigger value="pictures">Pictures</TabsTrigger>
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           <TabsContent value="overview" className="mt-0 space-y-5">
@@ -191,8 +197,8 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
             </Section>
             <Section title="Ownership">
               <dl>
-                <KV label="Assigned to">{owner ? <span className="font-medium text-primary">{personName(owner)}</span> : <span className="text-warning">Not assigned yet</span>}</KV>
-                <KV label="Primary owner">{owner ? personName(owner) : <span className="text-warning">Unassigned</span>}</KV>
+                <KV label="Assigned to">{owner ? <PersonIdentity person={owner}/> : <span className="text-warning">Not assigned yet</span>}</KV>
+                <KV label="Primary owner">{owner ? <PersonIdentity person={owner}/> : <span className="text-warning">Unassigned</span>}</KV>
                 <KV label="Owning team">{teams.get(lead.team_id ?? "")?.name ?? "—"}</KV>
                 <KV label="Created by">{personName(people.get(lead.created_by ?? ""))} · {fmtDate(lead.created_at)}</KV>
                 <KV label="Assigned by">{lead.assigned_by ? `${personName(people.get(lead.assigned_by))} · ${fmtDate(lead.assigned_at)}` : "—"}</KV>
@@ -234,6 +240,8 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
             )}
           </TabsContent>
 
+          <TabsContent value="files"><AssetWorkspace category="file" leadId={lead.id}/></TabsContent>
+          <TabsContent value="pictures"><AssetWorkspace category="picture" leadId={lead.id}/></TabsContent>
           <TabsContent value="activity" className="mt-0">
             {detail.isLoading ? <Loading /> : (
               <ol className="relative space-y-4 border-l pl-5">

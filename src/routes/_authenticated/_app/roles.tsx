@@ -34,7 +34,7 @@ const MATRIX: [string, [boolean | string, boolean | string, boolean | string, bo
   ["Draw & assign territories", [true, true, "Managed teams", false]],
   ["See employee locations", ["All", "All", "Managed teams", "Own only"]],
   ["Approve registrations", [true, true, false, false]],
-  ["Change roles & account status", [true, "Not Owner role*", false, false]],
+  ["Change roles & account status", [true, "Not Developer role*", false, false]],
   ["Manage teams", [true, true, "Edit managed teams", false]],
   ["Reports", ["Organization", "Organization", "Managed teams", "Personal"]],
   ["Audit log & organization settings", [true, true, false, false]],
@@ -66,7 +66,7 @@ function Roles() {
               ))}
             </TableBody>
           </Table>
-          <p className="border-t p-3 text-xs text-muted-foreground">* Admins can grant the Owner role only if the Owner allows it in Organization settings. Nobody can change their own role.</p>
+          <p className="border-t p-3 text-xs text-muted-foreground">* Admins can grant the Developer role only if the Developer allows it in Organization settings. Nobody can change their own role.</p>
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {ROLES.map((r) => (

@@ -1,3 +1,4 @@
+import { PersonIdentity } from "./person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { statusMeta, PRIORITIES, type LeadPriority, type LeadStatus } from "@/lib/crm";
@@ -27,7 +28,7 @@ export function PriorityBadge({ priority }: { priority: LeadPriority }) {
 
 export function RoleBadge({ role }: { role: string | null | undefined }) {
   if (!role) return <Badge variant="outline">No role</Badge>;
-  return <Badge variant={role === "owner" || role === "admin" ? "default" : "secondary"} className="capitalize">{role}</Badge>;
+  return <Badge variant={role === "developer" || role === "admin" ? "default" : "secondary"} className="capitalize">{role}</Badge>;
 }
 
 export function Loading({ label = "Loading…", className }: { label?: string; className?: string }) {
@@ -72,7 +73,7 @@ export function PersonSelect({
         {allowNone && <SelectItem value={NONE}>{noneLabel}</SelectItem>}
         {people.map((p) => (
           <SelectItem key={p.id} value={p.id}>
-            {personName(p)} {p.role && <span className="text-muted-foreground capitalize">· {p.role}</span>}
+            <PersonIdentity person={p}/> {p.role && <span className="text-muted-foreground capitalize">· {p.role}</span>}
           </SelectItem>
         ))}
       </SelectContent>

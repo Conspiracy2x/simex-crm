@@ -45,3 +45,9 @@ use the editor.
 - Enforce location-sharing revocation in table access policies and recent-location reads, and scope overlap lookups inside the privileged SQL function; why: hiding rows only in the UI does not revoke access.
 - Address suggestions use the browser-safe Photon client with debouncing, cancellation, bounded results and OSM attribution; selected coordinates flow through the existing lead save and map layers so territory and ownership logic remain unchanged.
 - Member marker expiry is presentation-only and uses a live clock independent of query polling; why: markers must expire even when cached location rows do not change, without altering historical records.
+
+- Keep administrative role values as developer while leaving lead-owner access labels and legacy private helper names unchanged; why: renaming must not change ownership or permission semantics.
+- Lead assets use private buckets and reserved metadata, with lead-scoped storage policies; signed sharing grants possession-based download access for 15 minutes, never public storage.
+- Attendance and progress writes use authenticated SQL workflows with server timestamps, audit entries and row locks; why: clients cannot forge times or bypass duplicate-session rules.
+- Personal notes are author-only under RLS with no administrative exception; why: personal privacy is independent of role hierarchy.
+- New approved accounts complete profile setup before the app shell shows content; existing active profiles are migrated as complete, and profile writes never accept roles or teams.

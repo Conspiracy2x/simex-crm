@@ -7,7 +7,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState 
 import { z } from "zod";
 import { toast } from "sonner";
 import {
-  Crosshair, Expand, Filter, Layers, Locate, Minus, Plus, RefreshCw, Shrink, MapPinPlus, PanelLeftClose, PanelLeftOpen, ScanSearch, X, Search,
+  Crosshair, Expand, Filter, Layers, Locate, Minus, Plus, RefreshCw, Shrink, MapPinPlus, PanelLeftClose, PanelLeftOpen, ScanSearch, X, Search, Crown, UserRound, CalendarCheck, MapPin, Hexagon,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/hooks/use-me";
@@ -67,7 +67,7 @@ function MapPage() {
   const { data: people = [] } = usePeople();
   const [filters, setFilters] = useState<LeadFilters>({});
   const deferred = useDeferredValue(filters);
-  const [layers, setLayers] = useState<MapLayers>({ leads: true, employees: true, territories: true, activities: false });
+  const [layers, setLayers] = useState<MapLayers>({ leads: true, employees: false, managers: false, tasks: false, territories: true, activities: false });
   const [panel, setPanel] = useState<Panel>(search.lead ? { kind: "lead", id: search.lead } : null);
   const [mode, setMode] = useState<MapMode>("browse");
   const [addOpen, setAddOpen] = useState(false);
@@ -81,7 +81,7 @@ function MapPage() {
 
   const leadsQ = useQuery(mapLeadsQueryOptions(deferred));
   const terrQ = useQuery(territoriesQueryOptions);
-  const locQ = useQuery({ ...latestLocationsQueryOptions, enabled: layers.employees });
+  const locQ = useQuery({ ...latestLocationsQueryOptions, enabled: layers.employees || !!layers.managers });
   const actQ = useQuery({
     queryKey: ["map-activities"],
     enabled: layers.activities,
@@ -94,6 +94,11 @@ function MapPage() {
     },
   });
 
+  const taskQ = useQuery({queryKey:['map-tasks'],enabled:!!layers.tasks,queryFn:async()=>{
+    const {data,error}=await supabase.from('tasks').select('id,title,lead_id,due_at,kind').in('status',['pending','in_progress']).not('lead_id','is',null).order('due_at').limit(1000);
+    if(error)throw error;return data??[];
+  }});
+  const taskMarkers=(taskQ.data??[]).flatMap(t=>{const l=leadsQ.data?.find(l=>l.id===t.lead_id);return l?.latitude!=null&&l.longitude!=null&&t.due_at?[{id:t.id,lat:l.latitude,lng:l.longitude,leadId:l.id,label:`${t.kind==='site_visit'?'Site visit':'Task'}: ${t.title} · ${new Date(t.due_at).toLocaleString()}`,kind:'task' as const}]:[];});
   useEffect(() => {
     if (search.lead) setPanel({ kind: "lead", id: search.lead });
   }, [search.lead]);
@@ -119,13 +124,14 @@ function MapPage() {
     () => (locQ.data ?? []).filter((l) => (l.is_sharing || l.user_id === me.id) && locationNow > 0 && isMemberLocationVisible(l.recorded_at, locationNow)).map((l) => {
       const p = peopleById.get(l.user_id);
       return {
-        id: l.user_id, name: personName(p), initials: initials(p?.full_name), lat: l.latitude, lng: l.longitude,
+        role: p?.role ?? "employee", id: l.user_id, name: personName(p), initials: initials(p?.full_name), lat: l.latitude, lng: l.longitude,
         stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000, accuracy: l.accuracy_m, recordedAt: l.recorded_at,
         zone: memberZone(l.user_id, p?.primary_team_id ? [p.primary_team_id] : [], l.latitude, l.longitude, (terrQ.data ?? []).map((t) => ({ geojson: t.boundary_geojson, status: t.status, assigned_to: t.assigned_to, team_id: t.team_id }))),
       };
     }),
     [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
   );
+  const visibleEmployees = employees.filter(e=>e.role==="manager" ? !!layers.managers : layers.employees);
   const activities = useMemo(
     () => (actQ.data ?? []).flatMap((a) => {
       const pos = (a.metadata as { position?: { lat: number; lng: number } | null } | null)?.position;
@@ -228,6 +234,8 @@ function MapPage() {
             {([
               ["leads", "Leads", `${mapped.length} mapped`],
               ["territories", "Territories", `${territories.length} areas`],
+              ["managers", "Managers", "Within your scope"],
+              ["tasks", "Site visits / tasks", "Scheduled, located leads"],
               ["employees", "Employee locations", me.isAdmin || me.isManager ? "Within your scope" : "Your own location"],
               ["activities", "Visits & check-ins", "Last 30 days"],
             ] as const).map(([k, label, hint]) => (
@@ -236,7 +244,7 @@ function MapPage() {
                   <span className="block text-sm font-medium">{label}</span>
                   <span className="text-xs text-muted-foreground">{hint}</span>
                 </span>
-                <Switch checked={layers[k]} onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))} aria-label={`Show ${label}`} />
+                <Switch checked={!!layers[k]} onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))} aria-label={`Show ${label}`} />
               </label>
             ))}
             <div className="space-y-2 rounded-lg border p-3">
@@ -247,6 +255,7 @@ function MapPage() {
                 ))}
               </div>
             </div>
+            <div className="space-y-2 border-t pt-3"><p className="text-sm font-medium">Marker legend</p><div className="grid grid-cols-2 gap-2 text-xs"><span className="flex gap-2"><MapPin className="size-4"/>Leads</span><span className="flex gap-2"><Crown className="size-4"/>Managers</span><span className="flex gap-2"><UserRound className="size-4"/>Employees</span><span className="flex gap-2"><CalendarCheck className="size-4"/>Tasks / visits</span><span className="flex gap-2"><Hexagon className="size-4"/>Territories</span></div><p className="text-xs text-muted-foreground"><span className="text-success">Inside</span> · <span className="text-destructive">Outside</span> · <span className="text-info">Unassigned territory</span></p></div>
             <div className="rounded-lg border p-3">
               <p className="mb-2 text-sm font-medium">Status legend</p>
               <div className="grid grid-cols-1 gap-1">
@@ -296,7 +305,8 @@ function MapPage() {
               selectedLeadId={panel?.kind === "lead" ? panel.id : null}
               territories={territories}
               highlightedTerritoryId={panel?.kind === "territory" ? panel.id : null}
-              employees={employees}
+              employees={visibleEmployees}
+              tasks={taskMarkers}
               activities={activities}
               layers={layers}
               mode={mode}
@@ -328,7 +338,7 @@ function MapPage() {
             {ctrl(<ScanSearch />, "Fit all leads", () => (mapLeads.length ? mapRef.current?.fitLeads() : toast.info("No leads with a map position to fit")))}
             {ctrl(<RefreshCw className={leadsQ.isFetching ? "animate-spin" : ""} />, "Refresh map", refresh)}
             {ctrl(<MapPinPlus />, mode === "pick" ? "Cancel picking" : "Add lead at a map point", () => setMode((m) => (m === "pick" ? "browse" : "pick")), mode === "pick")}
-            {ctrl(<Layers />, "Layers", () => { setTab("layers"); if (isMobile) setMobileSideOpen(true); else setSideOpen(true); })}
+            {ctrl(<Layers />, "Map layers / filters", () => { setTab("layers"); if (isMobile) setMobileSideOpen(true); else setSideOpen(true); })}
           </div>
         </div>
         {mode === "pick" && (

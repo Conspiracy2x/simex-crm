@@ -18,7 +18,7 @@ export type LeadFilters = {
 };
 
 export const LEAD_COLUMNS =
-  "id, lead_number, name, company_name, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id" as const;
+  "id, lead_number, name, company_name, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id" as const;
 
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 

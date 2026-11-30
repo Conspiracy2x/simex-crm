@@ -126,7 +126,7 @@ function ApproveDialog({ person, onClose }: { person: Person | null; onClose: ()
             <Label className="text-xs">Role</Label>
             <Select value={role} onValueChange={(v) => setRole(v as AppRole)}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{ROLES.filter((r) => r.value !== "owner" || me.isOwner).map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
+              <SelectContent>{ROLES.filter((r) => r.value !== "developer" || me.isOwner).map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">

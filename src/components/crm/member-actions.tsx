@@ -28,7 +28,7 @@ export function MemberActionsMenu({ person }: { person: Person }) {
   const [open, setOpen] = useState<Kind | null>(null);
   const [status, setStatus] = useState<AccountStatus>("active");
   const self = person.id === me.id;
-  const ownerProtected = person.role === "owner" && !me.isOwner;
+  const ownerProtected = person.role === "developer" && !me.isOwner;
   const managesThem = !!person.primary_team_id && me.managedTeamIds.includes(person.primary_team_id);
   const canAdmin = me.isAdmin && !self && !ownerProtected;
   const canMove = (me.isAdmin || (managesThem && person.role === "employee" && !self)) && !ownerProtected;
@@ -41,6 +41,7 @@ export function MemberActionsMenu({ person }: { person: Person }) {
         <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8" aria-label={`Actions for ${personName(person)}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {canEdit && <DropdownMenuItem onClick={() => setOpen("edit")}>Edit details</DropdownMenuItem>}
+          {canAdmin && <DropdownMenuItem onClick={async()=>{ const {error}=await supabase.rpc("reset_member_onboarding",{_user_id:person.id}); if(error)toast.error(error.message); else toast.success("Profile setup reset"); }}>Reset profile setup</DropdownMenuItem>}
           {canAdmin && <DropdownMenuItem onClick={() => setOpen("role")}>Change role</DropdownMenuItem>}
           {canMove && <DropdownMenuItem onClick={() => setOpen("team")}>Change team</DropdownMenuItem>}
           {canReassign && <DropdownMenuItem onClick={() => setOpen("reassign")}>Reassign all leads</DropdownMenuItem>}
@@ -119,7 +120,7 @@ export function MemberDialog({ person, kind, status, onClose }: { person: Person
         {kind === "role" && (
           <Select value={role} onValueChange={(v) => setRole(v as AppRole)}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>{ROLES.filter((r) => r.value !== "owner" || me.isOwner).map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
+            <SelectContent>{ROLES.filter((r) => r.value !== "developer" || me.isOwner).map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
           </Select>
         )}
         {kind === "team" && (

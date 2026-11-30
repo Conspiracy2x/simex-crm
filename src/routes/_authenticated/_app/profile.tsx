@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ProfileSetup } from "@/components/crm/profile-setup";
+import { PersonAvatar } from "@/components/crm/person-avatar";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageBody, PageHeader } from "@/components/crm/app-shell";
@@ -65,7 +67,7 @@ function Profile() {
       <PageBody className="grid max-w-4xl gap-6 lg:grid-cols-2">
         <div className="space-y-4 rounded-xl border bg-card p-5">
           <div className="flex items-center gap-3">
-            <Avatar className="size-14 shrink-0">{me.profile.avatar_url && <AvatarImage src={me.profile.avatar_url} alt="" />}<AvatarFallback>{initials(me.profile.full_name)}</AvatarFallback></Avatar>
+            <PersonAvatar person={me.profile} className="size-14 shrink-0"/>
             <div className="min-w-0 break-words"><p className="font-semibold">{me.profile.full_name || me.email}</p><RoleBadge role={me.role} /></div>
           </div>
           <dl>
@@ -75,9 +77,7 @@ function Profile() {
             <KV label="Joined">{fmtDate(me.profile.approved_at ?? me.profile.created_at)}</KV>
           </dl>
           <p className="text-xs text-muted-foreground">Your role and team are set by an administrator.</p>
-          <div className="space-y-1.5"><Label className="text-xs">Full name</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <div className="space-y-1.5"><Label className="text-xs">Phone</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-          <Button onClick={save} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save profile</Button>
+          <ProfileSetup/>
         </div>
         <div className="h-fit space-y-4 rounded-xl border bg-card p-5">
           <p className="font-semibold">Change password</p>

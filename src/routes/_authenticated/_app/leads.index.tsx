@@ -1,6 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
+import { LeadProgress } from "@/components/crm/lead-progress";
+import { PersonIdentity } from "@/components/crm/person-avatar";
 import Papa from "papaparse";
 import { serializeSafeCsv } from "@/lib/csv";
 import { toast } from "sonner";
@@ -108,7 +110,7 @@ function LeadsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {[["name", "Lead"], ["status", "Status"], ["priority", "Priority"], [null, "Owner"], [null, "Team"], ["estimated_value", "Value"], ["next_follow_up_at", "Follow-up"], ["updated_at", "Updated"]].map(([col, label]) => (
+                  {[["name", "Lead"], ["status", "Status"], ["priority", "Priority"], [null, "Owner"], [null, "Team"], ["estimated_value", "Value"], [null, "Progress"], ["next_follow_up_at", "Follow-up"], ["updated_at", "Updated"]].map(([col, label]) => (
                     <TableHead key={label}>
                       {col ? (
                         <button className="inline-flex items-center gap-1" onClick={() => setSort((s) => ({ col: col, asc: s.col === col ? !s.asc : true }))}>
@@ -120,9 +122,9 @@ function LeadsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {q.isLoading && <TableRow><TableCell colSpan={8}><Loading /></TableCell></TableRow>}
+                {q.isLoading && <TableRow><TableCell colSpan={9}><Loading /></TableCell></TableRow>}
                 {!q.isLoading && q.data?.rows.length === 0 && (
-                  <TableRow><TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">No leads match these filters.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={9} className="py-10 text-center text-sm text-muted-foreground">No leads match these filters.</TableCell></TableRow>
                 )}
                 {q.data?.rows.map((l) => (
                   <TableRow key={l.id} className="cursor-pointer" onClick={() => navigate({ to: "/leads/$leadId", params: { leadId: l.id } })}>
@@ -137,9 +139,10 @@ function LeadsPage() {
                     </TableCell>
                     <TableCell><StatusBadge status={l.status} /></TableCell>
                     <TableCell><PriorityBadge priority={l.priority} /></TableCell>
-                    <TableCell className="text-sm">{l.owner_id ? personName(people.get(l.owner_id)) : <span className="text-warning">Unassigned</span>}</TableCell>
+                    <TableCell className="text-sm">{l.owner_id ? <PersonIdentity person={people.get(l.owner_id)}/> : <span className="text-warning">Unassigned</span>}</TableCell>
                     <TableCell className="text-sm">{teams.get(l.team_id ?? "")?.name ?? "—"}</TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{formatMoney(l.estimated_value)}</TableCell>
+                    <TableCell><LeadProgress lead={l}/></TableCell>
                     <TableCell className="text-sm">{fmtDate(l.next_follow_up_at)}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{fmtDate(l.updated_at)}</TableCell>
                   </TableRow>

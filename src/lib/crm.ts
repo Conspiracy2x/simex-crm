@@ -59,7 +59,7 @@ export const COLLAB_ROLES: { value: CollaboratorRole; label: string; hint: strin
 ];
 
 export const ROLES: { value: AppRole; label: string }[] = [
-  { value: "owner", label: "Owner" },
+  { value: "developer", label: "Developer" },
   { value: "admin", label: "Admin" },
   { value: "manager", label: "Manager" },
   { value: "employee", label: "Employee" },
@@ -129,5 +129,5 @@ export function errMsg(e: unknown) {
 
 /** Role helpers mirrored from the database rules (UI only; the database enforces them). */
 export function isAdminRole(r: AppRole | null | undefined) {
-  return r === "owner" || r === "admin";
+  return r === "developer" || r === "admin";
 }

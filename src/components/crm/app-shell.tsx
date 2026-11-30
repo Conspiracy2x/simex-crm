@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
   Bell, BarChart3, ClipboardList, FileClock, Building2, Map as MapIcon, Menu, Settings, ShieldCheck, Users,
-  UserCheck, Hexagon, ListChecks, LogOut, UserCog, KeyRound,
+  UserCheck, Hexagon, ListChecks, LogOut, UserCog, KeyRound, FolderOpen, Images, Clock, NotebookPen,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe, type Me } from "@/hooks/use-me";
@@ -18,11 +18,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { useLocationSharing } from "@/hooks/use-location-sharing";
 
+import { ProfileSetup } from "./profile-setup";
+import { PersonAvatar } from "./person-avatar";
+
 type NavItem = { to: string; label: string; icon: React.ComponentType<{ className?: string }>; show: (me: Me) => boolean };
 
 const NAV: NavItem[] = [
   { to: "/map", label: "Map", icon: MapIcon, show: () => true },
   { to: "/leads", label: "Leads", icon: ClipboardList, show: () => true },
+  { to: "/files", label: "Files", icon: FolderOpen, show: () => true },
+  { to: "/pictures", label: "Pictures", icon: Images, show: () => true },
+  { to: "/attendance", label: "Attendance", icon: Clock, show: () => true },
+  { to: "/notes", label: "Notes", icon: NotebookPen, show: () => true },
   { to: "/tasks", label: "Tasks", icon: ListChecks, show: () => true },
   { to: "/territories", label: "Territories", icon: Hexagon, show: () => true },
   { to: "/teams", label: "Teams", icon: Building2, show: (m) => m.isAdmin || m.isManager },
@@ -126,12 +133,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const userMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="rounded-full outline-none ring-ring focus-visible:ring-2" aria-label="Account menu">
-          <Avatar className="size-9 border">
-            {me.profile.avatar_url && <AvatarImage src={me.profile.avatar_url} alt="" />}
-            <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">{initials(me.profile.full_name, "U")}</AvatarFallback>
-          </Avatar>
-        </button>
+        <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu"><PersonAvatar person={me.profile} className="size-9 border"/></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" className="w-56">
         <DropdownMenuLabel>
@@ -182,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="min-w-0 truncate text-center text-sm font-bold">SIMEX CRM</span>
             <div className="flex items-center gap-1">{bell}{userMenu}</div>
           </header>
-          <main className="crm-workspace min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
+          <main className="crm-workspace min-h-0 min-w-0 flex-1 overflow-y-auto">{me.profile.onboarding_completed_at ? children : <div className="mx-auto max-w-lg p-4 sm:p-6"><h1 className="mb-6 text-xl font-semibold">Complete your profile</h1><ProfileSetup onboarding/></div>}</main>
         </div>
 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>

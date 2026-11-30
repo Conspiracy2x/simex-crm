@@ -1,3 +1,4 @@
+import { DEFAULT_MAP_LAYERS,isMemberLayerVisible } from "@/lib/map-layer-rules";
 import { memberZone } from "@/lib/territory-zone";
 import { isMemberLocationVisible } from "@/lib/member-location-visibility";
 import { useLocationClock } from "@/hooks/use-location-clock";
@@ -67,7 +68,7 @@ function MapPage() {
   const { data: people = [] } = usePeople();
   const [filters, setFilters] = useState<LeadFilters>({});
   const deferred = useDeferredValue(filters);
-  const [layers, setLayers] = useState<MapLayers>({ leads: true, employees: false, managers: false, tasks: false, territories: true, activities: false });
+  const [layers, setLayers] = useState<MapLayers>(DEFAULT_MAP_LAYERS);
   const [panel, setPanel] = useState<Panel>(search.lead ? { kind: "lead", id: search.lead } : null);
   const [mode, setMode] = useState<MapMode>("browse");
   const [addOpen, setAddOpen] = useState(false);
@@ -131,7 +132,7 @@ function MapPage() {
     }),
     [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
   );
-  const visibleEmployees = employees.filter(e=>e.role==="manager" ? !!layers.managers : layers.employees);
+  const visibleEmployees = employees.filter(e=>isMemberLayerVisible(e.role,layers));
   const activities = useMemo(
     () => (actQ.data ?? []).flatMap((a) => {
       const pos = (a.metadata as { position?: { lat: number; lng: number } | null } | null)?.position;

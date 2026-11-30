@@ -6,6 +6,7 @@
  * Run: SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_PUBLISHABLE_KEY=... bun tests/integration/permissions.e2e.ts
  * Never run it with production credentials you are not allowed to write test data into.
  */
+import { runEnhancementChecks } from "./enhancements.e2e";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 const URL = process.env.SUPABASE_URL!, SR = process.env.SUPABASE_SERVICE_ROLE_KEY!, PK = process.env.SUPABASE_PUBLISHABLE_KEY!;
 const admin = createClient(URL, SR, { auth: { persistSession: false } });
@@ -187,6 +188,7 @@ try {
   const rE = (await E1.rpc("get_report_summary", {})).data as { total: number };
   const rA = (await A.rpc("get_report_summary", {})).data as { total: number };
   ok(rE.total === 1 && rA.total >= 2, `report scope: employee ${rE.total}, admin ${rA.total}`);
+  const enhancements=await runEnhancementChecks();pass+=enhancements.pass;fail+=enhancements.fail;
 } catch (e) {
   fail++; console.error("CRASH", e);
 } finally {

@@ -78,7 +78,12 @@ function Members() {
                     >
                       {personName(p)}
                     </Link>
-                    <p className="break-all text-xs text-muted-foreground">{p.email}</p>
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      title={p.email ?? undefined}
+                    >
+                      {p.email}
+                    </p>
                     {p.job_title && <p className="text-xs text-muted-foreground">{p.job_title}</p>}
                   </div>
                 </div>

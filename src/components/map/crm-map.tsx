@@ -9,6 +9,17 @@ import { getPosition, locationErrorMessage } from "@/lib/geolocation";
 
 const PRIORITY_MARK: Record<string, string> = { low: "", normal: "", high: "!", urgent: "!!" };
 
+type PolygonDraw = {
+  _enabled?: boolean;
+  _markers?: unknown[];
+  _hintMarker?: { _snapped?: boolean };
+  _removeLastVertex?: () => void;
+  _finishShape?: () => void;
+};
+function polygonDraw(m: L.Map | null): PolygonDraw | undefined {
+  return (m?.pm.Draw as unknown as { Polygon?: PolygonDraw } | undefined)?.Polygon;
+}
+
 function leadIcon(
   status: CrmMapProps["leads"][number]["status"],
   priority: string,
@@ -30,7 +41,9 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   const cluster = useRef<L.MarkerClusterGroup | null>(null);
   const leadMarkers = useRef(new Map<string, L.Marker>());
   const terrLayer = useRef<L.LayerGroup | null>(null);
-  const empLayer = useRef<L.LayerGroup | null>(null);
+  const empLayer = useRef<L.MarkerClusterGroup | null>(null);
+  const empMarkers = useRef(new Map<string, L.Marker>());
+  const taskMarkers = useRef(new Map<string, L.Marker>());
   const actLayer = useRef<L.LayerGroup | null>(null);
   const taskLayer = useRef<L.MarkerClusterGroup | null>(null);
   const meLayer = useRef<L.LayerGroup | null>(null);
@@ -38,6 +51,18 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   const previewLayer = useRef<L.GeoJSON | null>(null);
   const cb = useRef(props);
   cb.current = props;
+  // True while React wants polygon drawing; geoman may stop on its own (e.g. undoing the first
+  // point), so drawend restarts it instead of leaving the page in a dead "draw" state.
+  const wantsDraw = useRef(false);
+  const startDraw = (m: L.Map) => {
+    const color = cb.current.editColor ?? "#2563eb";
+    m.pm.enableDraw("Polygon", {
+      templineStyle: { color },
+      hintlineStyle: { color, dashArray: "5 5" },
+      pathOptions: { color },
+    });
+    cb.current.onDrawProgress?.(0);
+  };
 
   // init
   useEffect(() => {
@@ -78,7 +103,19 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       const layer = e.layer as L.Polygon;
       const gj = layer.toGeoJSON();
       m.removeLayer(layer);
+      wantsDraw.current = false;
       cb.current.onDrawn?.(gj.geometry);
+    });
+    m.on("pm:drawstart", (e: { workingLayer?: L.Layer }) => {
+      const report = () => cb.current.onDrawProgress?.(polygonDraw(m)?._markers?.length ?? 0);
+      e.workingLayer?.on("pm:vertexadded pm:vertexremoved", report);
+    });
+    m.on("pm:drawend", () => {
+      if (!wantsDraw.current) return;
+      // Defer so geoman finishes its own teardown before drawing restarts.
+      setTimeout(() => {
+        if (wantsDraw.current && !polygonDraw(m)?._enabled) startDraw(m);
+      }, 0);
     });
     m.pm.setGlobalOptions({ allowSelfIntersection: false, snappable: true });
     map.current = m;
@@ -199,14 +236,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     const g = empLayer.current;
     if (!g) return;
     g.clearLayers();
+    empMarkers.current.clear();
     for (const e of props.employees) {
       const mk = L.marker([e.lat, e.lng], {
-        icon: L.divIcon({
-          className: "",
-          html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${e.role === "manager" ? "♛" : escapeHtml(e.initials)}</div>`,
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
-        }),
+        icon: employeeIcon(e, e.id === cb.current.selectedEmployeeId),
         zIndexOffset: 1000,
       });
       mk.bindTooltip(
@@ -220,6 +253,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(e.id);
       });
       g.addLayer(mk);
+      empMarkers.current.set(e.id, mk);
       if (e.accuracy && e.accuracy < 2000)
         g.addLayer(L.circle([e.lat, e.lng], { radius: e.accuracy, weight: 0, fillOpacity: 0.08 }));
     }
@@ -229,14 +263,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     const g = taskLayer.current;
     if (!g) return;
     g.clearLayers();
+    taskMarkers.current.clear();
     for (const t of props.tasks ?? []) {
       const marker = L.marker([t.lat, t.lng], {
-        icon: L.divIcon({
-          className: "",
-          html: `<div class="simex-task${t.kind === "site_visit" ? " is-visit" : ""}">${t.kind === "site_visit" ? "◉" : "▣"}</div>`,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14],
-        }),
+        icon: taskIcon(t, t.id === cb.current.selectedTaskId),
         title: t.label,
       });
       marker.bindTooltip(textTip(t.label));
@@ -244,8 +274,55 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         if (cb.current.mode === "browse") cb.current.onTaskClick?.(t.id);
       });
       g.addLayer(marker);
+      taskMarkers.current.set(t.id, marker);
     }
   }, [props.tasks]);
+
+  // A record picked from a list must be visible even when it sits inside a cluster:
+  // once the map settles, fan out the cluster that hides it.
+  function reveal(group: L.MarkerClusterGroup | null, mk: L.Marker | null | undefined) {
+    const m = map.current;
+    if (!m || !group || !mk || !m.hasLayer(group)) return;
+    const show = () => {
+      if (!m.hasLayer(group) || !group.hasLayer(mk)) return;
+      const parent = group.getVisibleParent(mk) as unknown;
+      if (parent && parent !== mk && typeof (parent as L.MarkerCluster).spiderfy === "function")
+        (parent as L.MarkerCluster).spiderfy();
+    };
+    // Wait for the fly-to and the cluster re-render after it; spiderfying mid-flight cancels the move.
+    m.once("moveend", () => window.setTimeout(show, 350));
+    window.setTimeout(show, 1600);
+  }
+  // Selection only swaps icons: rebuilding cluster layers would cancel a running fly-to.
+  const prevEmp = useRef<string | null>(null);
+  const prevTask = useRef<string | null>(null);
+  useEffect(() => {
+    const byId = new Map(props.employees.map((e) => [e.id, e]));
+    for (const id of [prevEmp.current, props.selectedEmployeeId ?? null]) {
+      const e = id ? byId.get(id) : undefined;
+      if (e)
+        empMarkers.current.get(e.id)?.setIcon(employeeIcon(e, e.id === props.selectedEmployeeId));
+    }
+    prevEmp.current = props.selectedEmployeeId ?? null;
+  }, [props.selectedEmployeeId, props.employees]);
+  useEffect(() => {
+    const byId = new Map((props.tasks ?? []).map((t) => [t.id, t]));
+    for (const id of [prevTask.current, props.selectedTaskId ?? null]) {
+      const t = id ? byId.get(id) : undefined;
+      if (t) taskMarkers.current.get(t.id)?.setIcon(taskIcon(t, t.id === props.selectedTaskId));
+    }
+    prevTask.current = props.selectedTaskId ?? null;
+  }, [props.selectedTaskId, props.tasks]);
+  useEffect(() => {
+    if (props.selectedEmployeeId)
+      reveal(empLayer.current, empMarkers.current.get(props.selectedEmployeeId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.selectedEmployeeId, props.employees]);
+  useEffect(() => {
+    if (props.selectedTaskId)
+      reveal(taskLayer.current, taskMarkers.current.get(props.selectedTaskId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.selectedTaskId, props.tasks]);
   // activities
   useEffect(() => {
     const g = actLayer.current;
@@ -273,15 +350,9 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     const m = map.current;
     if (!m) return;
     m.getContainer().style.cursor = props.mode === "pick" ? "crosshair" : "";
-    if (props.mode === "draw") {
-      m.pm.enableDraw("Polygon", {
-        templineStyle: { color: props.editColor ?? "#2563eb" },
-        hintlineStyle: { color: props.editColor ?? "#2563eb", dashArray: "5 5" },
-        pathOptions: { color: props.editColor ?? "#2563eb" },
-      });
-    } else {
-      m.pm.disableDraw();
-    }
+    wantsDraw.current = props.mode === "draw";
+    if (props.mode === "draw") startDraw(m);
+    else m.pm.disableDraw();
     if (editLayer.current) {
       editLayer.current.pm.disable();
       m.removeLayer(editLayer.current);
@@ -357,15 +428,33 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         (err) => cb.current.onLocateError?.(locationErrorMessage(err)),
       );
     },
-    finishDraw: () => {
-      const d = map.current?.pm.Draw as unknown as
-        { Polygon?: { _finishShape?: () => void } } | undefined;
-      d?.Polygon?._finishShape?.();
-    },
+    finishDraw: () => polygonDraw(map.current)?._finishShape?.(),
     undoPoint: () => {
-      const d = map.current?.pm.Draw as unknown as
-        { Polygon?: { _removeLastVertex?: () => void } } | undefined;
-      d?.Polygon?._removeLastVertex?.();
+      const m = map.current;
+      const d = polygonDraw(m);
+      if (!m || !d?._enabled) return;
+      const count = d._markers?.length ?? 0;
+      if (count === 0) return;
+      if (count === 1) {
+        // Geoman ends drawing when its only point is removed; restart with an empty shape instead.
+        m.pm.disableDraw();
+        startDraw(m);
+      } else {
+        d._removeLastVertex?.();
+      }
+      // A snap to the removed corner must not capture the next click.
+      const next = polygonDraw(m);
+      if (next?._hintMarker) next._hintMarker._snapped = false;
+      cb.current.onDrawProgress?.(next?._markers?.length ?? 0);
+    },
+    fitGeojson: (geojson) => {
+      try {
+        const bounds = L.geoJSON(geojson as GeoJSON.GeoJsonObject).getBounds();
+        if (bounds.isValid())
+          map.current?.flyToBounds(bounds, { padding: [48, 48], maxZoom: 16, duration: 0.6 });
+      } catch {
+        /* invalid geometry: nothing to focus */
+      }
     },
     getEditGeojson: () => (editLayer.current ? editLayer.current.toGeoJSON().geometry : null),
   }));
@@ -374,6 +463,23 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     <div ref={el} className="isolate size-full" role="application" aria-label="Interactive map" />
   );
 });
+
+function employeeIcon(e: CrmMapProps["employees"][number], selected: boolean) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}">${e.role === "manager" ? "♛" : escapeHtml(e.initials)}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  });
+}
+function taskIcon(t: NonNullable<CrmMapProps["tasks"]>[number], selected: boolean) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="simex-task${t.kind === "site_visit" ? " is-visit" : ""}${selected ? " is-selected" : ""}">${t.kind === "site_visit" ? "◉" : "▣"}</div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  });
+}
 
 function escapeHtml(v: string): string {
   return v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

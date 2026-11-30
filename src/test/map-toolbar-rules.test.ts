@@ -5,6 +5,7 @@ import {
   isMemberLayerVisible,
   isTaskLayerVisible,
   matchesMapPriority,
+  toggleMapCategory,
 } from "@/lib/map-layer-rules";
 import { GENDER_OPTIONS, genderSelection } from "@/lib/profile-options";
 
@@ -59,5 +60,30 @@ describe("profile gender selection", () => {
     expect(genderSelection("other")).toBe("");
     expect(genderSelection(null)).toBe("");
     expect(genderSelection("female")).toBe("female");
+  });
+});
+
+describe("map toolbar category panels", () => {
+  it("opens an inactive category by turning its layer on without touching other layers", () => {
+    const start = { ...DEFAULT_MAP_LAYERS, tasks: true };
+    const r = toggleMapCategory("employees", start, null);
+    expect(r).toEqual({ layers: { ...start, employees: true }, openCategory: "employees" });
+  });
+  it("reopens the panel of an already active layer instead of turning it off", () => {
+    const r = toggleMapCategory("territories", DEFAULT_MAP_LAYERS, null);
+    expect(r.layers.territories).toBe(true);
+    expect(r.openCategory).toBe("territories");
+  });
+  it("clicking the active icon whose panel is open closes the panel and turns the layer off", () => {
+    const layers = { ...DEFAULT_MAP_LAYERS, managers: true, siteVisits: true };
+    const r = toggleMapCategory("managers", layers, "managers");
+    expect(r).toEqual({ layers: { ...layers, managers: false }, openCategory: null });
+  });
+  it("switching to another category keeps the previous layer on", () => {
+    const layers = { ...DEFAULT_MAP_LAYERS, employees: true };
+    const r = toggleMapCategory("tasks", layers, "employees");
+    expect(r.layers.employees).toBe(true);
+    expect(r.layers.tasks).toBe(true);
+    expect(r.openCategory).toBe("tasks");
   });
 });

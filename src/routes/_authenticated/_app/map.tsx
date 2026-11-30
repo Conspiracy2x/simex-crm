@@ -4,8 +4,21 @@ import {
   isMemberLayerVisible,
   isTaskLayerVisible,
   matchesMapPriority,
+  toggleMapCategory,
+  type MapCategory,
 } from "@/lib/map-layer-rules";
-import { MapIconToolbar } from "@/components/crm/map-icon-toolbar";
+import {
+  MAP_CONTROL,
+  MAP_CONTROL_ACTIVE,
+  MapIconToolbar,
+  type MapToolbarKey,
+} from "@/components/crm/map-icon-toolbar";
+import {
+  MapCategoryPanel,
+  type MemberRow,
+  type TaskRow,
+  type TerritoryRow,
+} from "@/components/crm/map-category-panel";
 import { TaskDialog } from "@/components/crm/task-dialog";
 import { memberZone } from "@/lib/territory-zone";
 import { isMemberLocationVisible } from "@/lib/member-location-visibility";
@@ -112,6 +125,13 @@ function MapPage() {
   const [layers, setLayers] = useState<MapLayers>(DEFAULT_MAP_LAYERS);
   const [priorities, setPriorities] = useState(DEFAULT_PRIORITY_FILTERS);
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
+  const [iconsExpanded, setIconsExpanded] = useState(false);
+  const [openCategory, setOpenCategory] = useState<MapCategory | null>(null);
+  const [selectedRecord, setSelectedRecord] = useState<{ kind: MapCategory; id: string } | null>(
+    null,
+  );
+  // Presentation only: hiding a territory here never changes its stored data.
+  const [hiddenTerritories, setHiddenTerritories] = useState<ReadonlySet<string>>(new Set());
   const [panel, setPanel] = useState<Panel>(search.lead ? { kind: "lead", id: search.lead } : null);
   const [mode, setMode] = useState<MapMode>("browse");
   const [addOpen, setAddOpen] = useState(false);
@@ -158,8 +178,7 @@ function MapPage() {
         .from("tasks")
         .select("*")
         .in("status", ["pending", "in_progress"])
-        .not("lead_id", "is", null)
-        .order("due_at")
+        .order("due_at", { nullsFirst: false })
         .limit(1000);
       if (error) throw error;
       return data ?? [];
@@ -220,14 +239,16 @@ function MapPage() {
   );
   const territories = useMemo(
     () =>
-      (terrQ.data ?? []).map((t) => ({
-        id: t.id,
-        name: t.name,
-        color: t.color,
-        geojson: t.boundary_geojson,
-        status: t.status,
-      })),
-    [terrQ.data],
+      (terrQ.data ?? [])
+        .filter((t) => !hiddenTerritories.has(t.id))
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          geojson: t.boundary_geojson,
+          status: t.status,
+        })),
+    [terrQ.data, hiddenTerritories],
   );
   const staleMin = org?.settings?.location_stale_minutes ?? 15;
   const locationNow = useLocationClock(locQ.data ?? EMPTY_LOCATIONS);
@@ -270,6 +291,113 @@ function MapPage() {
     [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
   );
   const visibleEmployees = employees.filter((e) => isMemberLayerVisible(e.role, layers));
+  const teamsById = useTeamsMap();
+
+  // Records behind each toolbar category, built only from data this user can already read.
+  const memberRows = useMemo((): MemberRow[] => {
+    if (openCategory !== "employees" && openCategory !== "managers") return [];
+    const wantManagers = openCategory === "managers";
+    const located = new Map(employees.map((e) => [e.id, e]));
+    const inScope = (p: (typeof people)[number]) =>
+      located.has(p.id) ||
+      p.id === me.id ||
+      me.isAdmin ||
+      (me.isManager && !!p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id));
+    return people
+      .filter(
+        (p) =>
+          p.status === "active" &&
+          (p.role === "manager") === wantManagers &&
+          (wantManagers || p.role === "employee" || located.has(p.id)) &&
+          inScope(p),
+      )
+      .map((p) => ({
+        person: p,
+        teamName: teamsById.get(p.primary_team_id ?? "")?.name ?? null,
+        location: located.get(p.id) ?? null,
+      }))
+      .sort(
+        (a, b) =>
+          Number(!!b.location) - Number(!!a.location) ||
+          personName(a.person).localeCompare(personName(b.person)),
+      );
+  }, [openCategory, employees, people, me, teamsById]);
+  const taskRows = useMemo((): TaskRow[] => {
+    if (openCategory !== "tasks" && openCategory !== "siteVisits") return [];
+    const leadsById = new Map((taskLeadsQ.data ?? []).map((l) => [l.id, l]));
+    return (taskQ.data ?? [])
+      .filter((t) => (openCategory === "siteVisits") === (t.kind === "site_visit"))
+      .map((t) => {
+        const lead = t.lead_id ? leadsById.get(t.lead_id) : undefined;
+        return {
+          task: t,
+          leadName: lead?.name ?? null,
+          position:
+            lead?.latitude != null && lead.longitude != null
+              ? { lat: lead.latitude, lng: lead.longitude }
+              : null,
+          assignee: t.assigned_to ? (peopleById.get(t.assigned_to) ?? null) : null,
+        };
+      });
+  }, [openCategory, taskQ.data, taskLeadsQ.data, peopleById]);
+  const territoryRows = useMemo((): TerritoryRow[] => {
+    if (openCategory !== "territories") return [];
+    const counts = new Map<string, number>();
+    for (const l of leadsQ.data ?? [])
+      if (l.territory_id) counts.set(l.territory_id, (counts.get(l.territory_id) ?? 0) + 1);
+    return (terrQ.data ?? []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      color: t.color,
+      status: t.status,
+      teamName: teamsById.get(t.team_id ?? "")?.name ?? null,
+      leadCount: counts.get(t.id) ?? 0,
+      hidden: hiddenTerritories.has(t.id),
+    }));
+  }, [openCategory, terrQ.data, leadsQ.data, teamsById, hiddenTerritories]);
+
+  function toggleToolbar(key: MapToolbarKey) {
+    if (key === "high" || key === "medium") {
+      setPriorities((p) => ({ ...p, [key]: !p[key] }));
+      return;
+    }
+    const next = toggleMapCategory(key, layers, openCategory);
+    setLayers(next.layers);
+    setOpenCategory(next.openCategory);
+    if (next.openCategory !== openCategory) setSelectedRecord(null);
+  }
+  function selectRecord(id: string) {
+    if (!openCategory) return;
+    const already = selectedRecord?.kind === openCategory && selectedRecord.id === id;
+    setSelectedRecord(already ? null : { kind: openCategory, id });
+    if (already) return;
+    if (openCategory === "employees" || openCategory === "managers") {
+      const loc = employees.find((e) => e.id === id);
+      if (loc) mapRef.current?.flyTo(loc.lat, loc.lng, 16);
+    } else if (openCategory === "territories") {
+      const t = terrQ.data?.find((x) => x.id === id);
+      if (t) {
+        if (hiddenTerritories.has(id)) toggleTerritory(id);
+        mapRef.current?.fitGeojson(t.boundary_geojson);
+      }
+    } else {
+      const row = taskRows.find((r) => r.task.id === id);
+      if (row?.position) mapRef.current?.flyTo(row.position.lat, row.position.lng, 16);
+    }
+  }
+  function toggleTerritory(id: string) {
+    setHiddenTerritories((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  useEffect(() => {
+    // Turning a layer off elsewhere (the Layers tab) also closes its record panel.
+    if (openCategory && !layers[openCategory]) setOpenCategory(null);
+  }, [layers, openCategory]);
+  const selectedId = selectedRecord?.kind === openCategory ? selectedRecord.id : null;
   const activities = useMemo(
     () =>
       (actQ.data ?? []).flatMap((a) => {
@@ -557,8 +685,8 @@ function MapPage() {
       <TooltipTrigger asChild>
         <Button
           size="icon"
-          variant={active ? "default" : "secondary"}
-          className={cn("shrink-0 border shadow-sm", !active && "bg-card hover:bg-accent")}
+          variant="secondary"
+          className={cn(MAP_CONTROL, active && MAP_CONTROL_ACTIVE)}
           onClick={onClick}
           aria-label={label}
           aria-pressed={!!active}
@@ -579,44 +707,6 @@ function MapPage() {
         <aside className="w-64 shrink-0 border-r bg-card xl:w-80">{side}</aside>
       )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="z-20 flex shrink-0 flex-wrap items-start gap-2 border-b bg-card p-2.5">
-          {isMobile ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setTab("results");
-                setMobileSideOpen(true);
-              }}
-            >
-              <Filter /> Leads
-            </Button>
-          ) : (
-            <Button
-              size="icon"
-              variant="outline"
-              onClick={() => setSideOpen((s) => !s)}
-              aria-label={sideOpen ? "Hide side panel" : "Show side panel"}
-            >
-              {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-            </Button>
-          )}
-          <Button
-            onClick={() => {
-              setCoords(null);
-              setAddOpen(true);
-            }}
-            aria-label="Add lead"
-          >
-            <Plus />
-            <span className="hidden sm:inline">Add lead</span>
-          </Button>
-          <MapIconToolbar
-            layers={layers}
-            priorities={priorities}
-            onLayersChange={setLayers}
-            onPrioritiesChange={setPriorities}
-          />
-        </div>
         <div className="relative min-h-0 flex-1">
           <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
             <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
@@ -629,7 +719,25 @@ function MapPage() {
                 leads={mapLeads}
                 selectedLeadId={panel?.kind === "lead" ? panel.id : null}
                 territories={territories}
-                highlightedTerritoryId={panel?.kind === "territory" ? panel.id : null}
+                highlightedTerritoryId={
+                  panel?.kind === "territory"
+                    ? panel.id
+                    : selectedRecord?.kind === "territories"
+                      ? selectedRecord.id
+                      : null
+                }
+                selectedEmployeeId={
+                  selectedRecord?.kind === "employees" || selectedRecord?.kind === "managers"
+                    ? selectedRecord.id
+                    : panel?.kind === "employee"
+                      ? panel.id
+                      : null
+                }
+                selectedTaskId={
+                  selectedRecord?.kind === "tasks" || selectedRecord?.kind === "siteVisits"
+                    ? selectedRecord.id
+                    : null
+                }
                 employees={visibleEmployees}
                 tasks={taskMarkers}
                 activities={activities}
@@ -648,6 +756,106 @@ function MapPage() {
               />
             </Suspense>
           </ClientOnly>
+
+          <div className="pointer-events-none absolute left-3 right-[6.5rem] top-3 z-20 sm:right-16">
+            <div className="flex flex-wrap items-start gap-1.5">
+              <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+                {isMobile ? (
+                  <Button
+                    variant="secondary"
+                    className={cn(MAP_CONTROL, "w-auto px-3")}
+                    onClick={() => {
+                      setTab("results");
+                      setMobileSideOpen(true);
+                    }}
+                  >
+                    <Filter /> Leads
+                  </Button>
+                ) : (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        size="icon"
+                        variant="secondary"
+                        className={MAP_CONTROL}
+                        onClick={() => setSideOpen((s) => !s)}
+                        aria-label={sideOpen ? "Hide side panel" : "Show side panel"}
+                      >
+                        {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {sideOpen ? "Hide side panel" : "Show side panel"}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+                <Button
+                  className="h-10 shrink-0 rounded-lg px-3 shadow-sm [&_svg]:size-[18px]"
+                  onClick={() => {
+                    setCoords(null);
+                    setAddOpen(true);
+                  }}
+                  aria-label="Add lead"
+                >
+                  <Plus />
+                  <span className="hidden sm:inline">Add lead</span>
+                </Button>
+              </div>
+              <div className="pointer-events-auto contents [&>*]:pointer-events-auto">
+                <MapIconToolbar
+                  expanded={iconsExpanded}
+                  onExpandedChange={setIconsExpanded}
+                  layers={layers}
+                  priorities={priorities}
+                  openCategory={openCategory}
+                  onToggle={toggleToolbar}
+                />
+              </div>
+            </div>
+            {(priorities.high || priorities.medium) && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Active priority filters">
+                {(["high", "medium"] as const)
+                  .filter((k) => priorities[k])
+                  .map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setPriorities((p) => ({ ...p, [k]: false }))}
+                      className="pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs font-medium shadow-sm hover:bg-accent"
+                      aria-label={`Remove ${k === "high" ? "High" : "Medium"} priority filter`}
+                    >
+                      <span
+                        className={cn(
+                          "size-2 rounded-full",
+                          k === "high" ? "bg-destructive" : "bg-warning",
+                        )}
+                      />
+                      {k === "high" ? "High priority" : "Medium priority"}
+                      <X className="size-3" />
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+          {openCategory && (
+            <MapCategoryPanel
+              key={openCategory}
+              category={openCategory}
+              mobile={isMobile}
+              lowered={priorities.high || priorities.medium}
+              members={memberRows}
+              tasks={taskRows}
+              territories={territoryRows}
+              selectedId={selectedId}
+              canOpenProfiles={me.isAdmin || me.isManager}
+              onSelect={selectRecord}
+              onClose={() => setOpenCategory(null)}
+              onOpenLead={openLead}
+              onOpenTask={setSelectedTask}
+              onOpenTerritory={(id) => setPanel({ kind: "territory", id })}
+              onToggleTerritory={toggleTerritory}
+            />
+          )}
 
           <div className="pointer-events-none absolute right-3 top-3 z-20">
             <div className="pointer-events-auto grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-1">

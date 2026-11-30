@@ -57,6 +57,7 @@ export type CrmMapHandle = {
   getEditGeojson: () => unknown | null;
   finishDraw: () => void;
   undoPoint: () => void;
+  fitGeojson: (geojson: unknown) => void;
 };
 
 export type CrmMapProps = {
@@ -68,6 +69,8 @@ export type CrmMapProps = {
   selectedLeadId?: string | null;
   territories: MapTerritory[];
   highlightedTerritoryId?: string | null;
+  selectedEmployeeId?: string | null;
+  selectedTaskId?: string | null;
   employees: MapEmployee[];
   activities: MapActivity[];
   tasks?: MapActivity[];
@@ -81,6 +84,8 @@ export type CrmMapProps = {
   onTaskClick?: (id: string) => void;
   onPick?: (lat: number, lng: number) => void;
   onDrawn?: (geojson: unknown) => void;
+  /** Number of corners placed in the polygon currently being drawn. */
+  onDrawProgress?: (points: number) => void;
   onLocated?: (lat: number, lng: number) => void;
   onLocateError?: (msg: string) => void;
 };

@@ -236,11 +236,11 @@ function TeamDialog({ team, onClose }: { team: Team | "new" | null; onClose: () 
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-xs">Name *</Label>
+            <Label>Name *</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Description</Label>
+            <Label>Description</Label>
             <Textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={2} />
           </div>
           <div className="flex flex-wrap gap-1.5">

@@ -81,9 +81,9 @@ function Profile() {
         </div>
         <div className="h-fit space-y-4 rounded-xl border bg-card p-5">
           <p className="font-semibold">Change password</p>
-          <div className="space-y-1.5"><Label className="text-xs">Current password</Label><Input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label className="text-xs">New password</Label><Input type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label className="text-xs">Confirm new password</Label><Input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></div>
+          <div className="space-y-1.5"><Label>Current password</Label><Input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></div>
+          <div className="space-y-1.5"><Label>New password</Label><Input type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
+          <div className="space-y-1.5"><Label>Confirm new password</Label><Input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></div>
           <Button onClick={changePw} disabled={pwBusy}>{pwBusy && <Loader2 className="animate-spin" />} Update password</Button>
         </div>
       </PageBody>

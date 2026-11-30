@@ -76,7 +76,7 @@ function Organization() {
   }
   const field = (k: string, label: string, hint?: string, type = "text") => (
     <div className="space-y-1.5">
-      <Label className="text-xs">{label}</Label>
+      <Label>{label}</Label>
       <Input type={type} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>

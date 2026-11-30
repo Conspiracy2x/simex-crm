@@ -48,3 +48,11 @@ Verified: 66 unit checks and 175 real-database permission checks passed; 18 sect
 - [x] Permission, persistence, regression, and mobile checks
 
 Verification: 58 unit tests; 81 original and 81 new real-database checks passed. Signed-in upload, download, preview, copied-link, progress, attendance, note, profile and map checks completed; 320/390/768 layouts checked. Native messaging delivery and Vercel deployment remain unverified. New feature lint passed; repository-wide lint exceeded the available timeout.
+
+## November 30 UI/UX & map toolbar brief (second pass)
+- [x] Icon-only sidebar on Map, labels elsewhere
+- [x] Floating map controls replace the top toolbar; animated Show/Hide map icons; equal 40px controls
+- [x] Seven icons open real-record panels (employees, managers, site visits, territories, tasks) and High/Medium filters with chips
+- [x] Territory undo fixed at the drawing-state level (desktop and phone), with save and cancel verified
+- [x] Phone lead details hide tabs on scroll down, show on scroll up
+- [x] Consistent form labels, aligned task actions, tidy member emails

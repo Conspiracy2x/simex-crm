@@ -135,7 +135,7 @@ export function TaskDialog({
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label className="text-xs">Assigned to</Label>
+              <Label>Assigned to</Label>
               <PersonSelect people={assignable} value={assignee} onChange={setAssignee} />
             </div>
             <div className="space-y-1.5">
@@ -148,7 +148,7 @@ export function TaskDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Priority</Label>
+              <Label>Priority</Label>
               <Select value={priority} onValueChange={(v) => setPriority(v as LeadPriority)}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
@@ -163,7 +163,7 @@ export function TaskDialog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Status</Label>
+              <Label>Status</Label>
               <Select value={status} onValueChange={(v) => setStatus(v as TaskStatus)}>
                 <SelectTrigger className="w-full">
                   <SelectValue />

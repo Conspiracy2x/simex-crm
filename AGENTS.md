@@ -54,3 +54,6 @@ use the editor.
 - Map toolbar state shares existing layer switches; site visits partition task kinds and priority filters use the existing normal value for Medium, combining with OR; why: independent toggles must not rewrite data or duplicate markers.
 - Team deletion uses an organization-scoped admin-only RPC with a row lock and rejects any current or historical reference; why: deleting a team must never implicitly unassign people or erase relationships.
 - Browser PDF previews use lazy PDF.js canvas rendering and text previews render as plain text; why: mobile viewers need no plugins and uploaded content must not execute as HTML.
+- Map toolbar categories open record panels built from already-scoped queries; a click on an active category with its panel open turns the layer off, while closing the panel or hiding a territory never changes stored data; why: panels must not widen access or reset other filters.
+- Polygon drawing restarts itself on geoman `pm:drawend` while the page is still in draw mode, and selection only swaps marker icons; why: undoing the first point otherwise ends drawing silently, and rebuilding cluster layers cancels fly-to.
+- The desktop sidebar is icon-only on /map and shows labels elsewhere; why: the map needs the room.

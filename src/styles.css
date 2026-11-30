@@ -215,6 +215,11 @@
   background: var(--info, oklch(0.6 0.16 250));
   color: oklch(1 0 0);
 }
+.simex-emp.is-selected,
+.simex-task.is-selected {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
 .simex-emp.is-stale {
   opacity: 0.6;
   border-style: dashed;

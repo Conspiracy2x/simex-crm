@@ -1,82 +1,110 @@
-import { useState } from "react";
-import { CalendarCheck, Crown, Flag, Hexagon, Layers, ListChecks, Users } from "lucide-react";
+import { CalendarCheck, Crown, Eye, EyeOff, Flag, Hexagon, ListChecks, Users } from "lucide-react";
 import type { MapLayers } from "@/components/map/types";
-import type { MapPriorityFilters } from "@/lib/map-layer-rules";
+import type { MapCategory, MapPriorityFilters } from "@/lib/map-layer-rules";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+
+/** One size for every floating map control so the toolbar lines up with zoom, locate and friends. */
+export const MAP_CONTROL =
+  "size-10 shrink-0 rounded-lg border bg-card text-foreground shadow-sm hover:bg-accent [&_svg]:size-[18px]";
+export const MAP_CONTROL_ACTIVE =
+  "border-primary bg-primary text-primary-foreground hover:bg-primary/90";
+
+export type MapToolbarKey = MapCategory | "high" | "medium";
+
+const CONTROLS = [
+  { key: "employees", label: "Employees", icon: Users },
+  { key: "managers", label: "Managers", icon: Crown },
+  { key: "siteVisits", label: "Site visits", icon: CalendarCheck },
+  { key: "territories", label: "Territories", icon: Hexagon },
+  { key: "tasks", label: "Tasks", icon: ListChecks },
+  { key: "high", label: "High priority", icon: Flag },
+  { key: "medium", label: "Medium priority (Normal)", icon: Flag },
+] as const satisfies ReadonlyArray<{ key: MapToolbarKey; label: string; icon: unknown }>;
 
 export function MapIconToolbar({
+  expanded,
+  onExpandedChange,
   layers,
   priorities,
-  onLayersChange,
-  onPrioritiesChange,
+  openCategory,
+  onToggle,
 }: {
+  expanded: boolean;
+  onExpandedChange: (value: boolean) => void;
   layers: MapLayers;
   priorities: MapPriorityFilters;
-  onLayersChange: (value: MapLayers) => void;
-  onPrioritiesChange: (value: MapPriorityFilters) => void;
+  openCategory: MapCategory | null;
+  onToggle: (key: MapToolbarKey) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const controls = [
-    { key: "employees", label: "Employees", icon: Users, active: layers.employees },
-    { key: "managers", label: "Managers", icon: Crown, active: !!layers.managers },
-    { key: "siteVisits", label: "Site visits", icon: CalendarCheck, active: !!layers.siteVisits },
-    { key: "territories", label: "Territories", icon: Hexagon, active: layers.territories },
-    { key: "tasks", label: "Tasks", icon: ListChecks, active: !!layers.tasks },
-    { key: "high", label: "High priority", icon: Flag, active: priorities.high },
-    { key: "medium", label: "Medium priority (Normal)", icon: Flag, active: priorities.medium },
-  ] as const;
+  const isActive = (key: MapToolbarKey) =>
+    key === "high" || key === "medium" ? priorities[key] : !!layers[key];
+  const ToggleIcon = expanded ? EyeOff : Eye;
   return (
-    <div className="contents lg:flex lg:min-w-0 lg:items-start lg:gap-2">
+    <>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
             size="icon"
             variant="secondary"
-            className="border bg-card shadow-sm"
+            className={cn(MAP_CONTROL, expanded && "bg-accent")}
             aria-label={expanded ? "Hide map icons" : "Show map icons"}
             aria-expanded={expanded}
             aria-controls="map-icon-filters"
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => onExpandedChange(!expanded)}
           >
-            <Layers />
+            <ToggleIcon />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Map icons</TooltipContent>
+        <TooltipContent>{expanded ? "Hide map icons" : "Show map icons"}</TooltipContent>
       </Tooltip>
-      {expanded && (
-        <div
-          id="map-icon-filters"
-          role="toolbar"
-          aria-label="Map icon filters"
-          className="grid basis-full grid-cols-4 gap-1 rounded-md border bg-card p-1 shadow-panel min-[390px]:grid-cols-7 lg:flex lg:basis-auto lg:flex-wrap"
-        >
-          {controls.map(({ key, label, icon: Icon, active }) => (
+      <div
+        id="map-icon-filters"
+        role="toolbar"
+        aria-label="Map icon filters"
+        data-state={expanded ? "open" : "closed"}
+        inert={!expanded}
+        className={cn(
+          // Space is always reserved, so revealing the icons never shifts other controls.
+          "grid origin-top-left grid-cols-4 gap-1 rounded-xl border bg-card/95 p-1 shadow-panel backdrop-blur-sm transition-[opacity,transform,visibility] duration-200 ease-out max-sm:basis-full max-sm:w-fit sm:flex",
+          expanded
+            ? "visible translate-y-0 scale-100 opacity-100"
+            : "invisible -translate-y-1 scale-95 opacity-0",
+        )}
+      >
+        {CONTROLS.map(({ key, label, icon: Icon }, i) => {
+          const active = isActive(key);
+          return (
             <Tooltip key={key}>
               <TooltipTrigger asChild>
                 <Button
                   size="icon"
-                  variant={active ? "default" : "ghost"}
+                  variant="ghost"
+                  style={{ transitionDelay: expanded ? `${i * 25}ms` : "0ms" }}
+                  className={cn(
+                    "size-10 rounded-lg transition-[background-color,color,opacity,transform] duration-200 [&_svg]:size-[18px]",
+                    expanded ? "translate-x-0 opacity-100" : "-translate-x-1 opacity-0",
+                    active && MAP_CONTROL_ACTIVE,
+                    openCategory === key && "ring-2 ring-ring ring-offset-1 ring-offset-card",
+                  )}
                   aria-label={label}
                   aria-pressed={active}
-                  onClick={() => {
-                    if (key === "high" || key === "medium")
-                      onPrioritiesChange({ ...priorities, [key]: !priorities[key] });
-                    else onLayersChange({ ...layers, [key]: !layers[key] });
-                  }}
+                  onClick={() => onToggle(key)}
                 >
                   <Icon
-                    className={
-                      key === "high" ? "text-destructive" : key === "medium" ? "text-warning" : ""
-                    }
+                    className={cn(
+                      !active && key === "high" && "text-destructive",
+                      !active && key === "medium" && "text-warning",
+                    )}
                   />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>{label}</TooltipContent>
             </Tooltip>
-          ))}
-        </div>
-      )}
-    </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

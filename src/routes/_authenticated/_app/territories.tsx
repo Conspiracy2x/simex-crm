@@ -104,6 +104,7 @@ function TerritoriesPage() {
   const [confirmDelete, setConfirmDelete] = useState<Territory | null>(null);
   const isMobile = useIsMobile(1024);
   const [boundaryView, setBoundaryView] = useState(false);
+  const [drawPoints, setDrawPoints] = useState(0);
   const detailsReady = !!draft && (mode === "edit" || !!draft.geojson);
 
   const canCreate = me.isAdmin || me.managedTeamIds.length > 0;
@@ -279,14 +280,14 @@ function TerritoriesPage() {
               {mode === "edit" && "Drag the corner handles on the map to reshape the boundary."}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Name *</Label>
+              <Label>Name *</Label>
               <Input
                 value={draft.name}
                 onChange={(e) => setDraft({ ...draft, name: e.target.value })}
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Description</Label>
+              <Label>Description</Label>
               <Textarea
                 rows={2}
                 value={draft.description}
@@ -294,7 +295,7 @@ function TerritoriesPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Owning team{!me.isAdmin && " *"}</Label>
+              <Label>Owning team{!me.isAdmin && " *"}</Label>
               <Select
                 value={draft.team_id ?? NONE}
                 onValueChange={(v) =>
@@ -315,7 +316,7 @@ function TerritoriesPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Assigned employee</Label>
+              <Label>Assigned employee</Label>
               <PersonSelect
                 people={assignable}
                 value={draft.assigned_to}
@@ -326,7 +327,7 @@ function TerritoriesPage() {
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label className="text-xs">Status</Label>
+                <Label>Status</Label>
                 <Select
                   value={draft.status}
                   onValueChange={(v) => setDraft({ ...draft, status: v as Draft["status"] })}
@@ -341,7 +342,7 @@ function TerritoriesPage() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Color</Label>
+                <Label>Color</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {COLORS.map((c) => (
                     <Button
@@ -530,6 +531,7 @@ function TerritoriesPage() {
               editGeojson={draft?.geojson ?? undefined}
               editColor={draft?.color ?? "#2563eb"}
               onTerritoryClick={(id) => !draft && setSelected(id)}
+              onDrawProgress={setDrawPoints}
               onDrawn={(g) => {
                 setDraft((d) => (d ? { ...d, geojson: g } : d));
                 setBoundaryView(false);
@@ -539,11 +541,23 @@ function TerritoriesPage() {
           </Suspense>
         </ClientOnly>
         {draft && mode === "draw" && draft.geojson == null && (
-          <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-2 rounded-lg border bg-card p-2 shadow-panel">
-            <Button size="sm" variant="outline" onClick={() => mapRef.current?.undoPoint()}>
+          <div className="absolute bottom-4 left-1/2 z-20 grid w-[min(22rem,calc(100%-1.5rem))] -translate-x-1/2 grid-cols-[auto_1fr_1fr] items-center gap-2 rounded-lg border bg-card p-2 shadow-panel">
+            <span className="px-1 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+              {drawPoints} {drawPoints === 1 ? "point" : "points"}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={drawPoints === 0}
+              onClick={() => mapRef.current?.undoPoint()}
+            >
               Undo point
             </Button>
-            <Button size="sm" onClick={() => mapRef.current?.finishDraw()}>
+            <Button
+              size="sm"
+              disabled={drawPoints < 3}
+              onClick={() => mapRef.current?.finishDraw()}
+            >
               Finish shape
             </Button>
           </div>

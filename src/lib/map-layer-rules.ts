@@ -25,3 +25,22 @@ export function matchesMapPriority(priority: string, filters: MapPriorityFilters
 export function isTaskLayerVisible(kind: string, layers: MapLayers) {
   return kind === "site_visit" ? !!layers.siteVisits : !!layers.tasks;
 }
+
+/** Toolbar categories that open a record panel; each maps to the layer of the same name. */
+export type MapCategory = "employees" | "managers" | "siteVisits" | "territories" | "tasks";
+
+/**
+ * Toolbar click on a category: an inactive layer turns on and opens its panel; an active layer
+ * whose panel is closed just reopens the panel; clicking it again while its panel is open turns
+ * the layer off and closes the panel. Other layers and filters are never touched.
+ */
+export function toggleMapCategory(
+  key: MapCategory,
+  layers: MapLayers,
+  openCategory: MapCategory | null,
+): { layers: MapLayers; openCategory: MapCategory | null } {
+  const active = !!layers[key];
+  if (active && openCategory === key)
+    return { layers: { ...layers, [key]: false }, openCategory: null };
+  return { layers: { ...layers, [key]: true }, openCategory: key };
+}

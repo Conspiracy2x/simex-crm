@@ -164,7 +164,7 @@ function TasksTab() {
     <div className="space-y-4">
       <div className="grid grid-cols-1 items-end gap-3 min-[360px]:grid-cols-2 lg:flex lg:flex-wrap">
         <div className="min-w-0 space-y-1.5 sm:w-44">
-          <Label className="text-xs">Status</Label>
+          <Label>Status</Label>
           <Select
             value={status}
             onValueChange={(v) => {
@@ -188,7 +188,7 @@ function TasksTab() {
           </Select>
         </div>
         <div className="min-w-0 space-y-1.5 sm:w-56">
-          <Label className="text-xs">Assigned to</Label>
+          <Label>Assigned to</Label>
           <PersonSelect
             people={people.filter((p) => p.status === "active")}
             value={assignee}
@@ -425,12 +425,12 @@ function TasksTab() {
                         {TASK_STATUSES.find((s) => s.value === t.status)?.label}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
+                        <div className="ml-auto grid w-max grid-cols-[repeat(4,2rem)] gap-1">
                           {t.status === "pending" && (
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8"
+                              className="col-start-1 size-8"
                               onClick={() => setTaskStatus(t, "in_progress")}
                               aria-label="Start"
                             >
@@ -441,7 +441,7 @@ function TasksTab() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8 text-success"
+                              className="col-start-2 size-8 text-success"
                               onClick={() => setTaskStatus(t, "completed")}
                               aria-label="Complete"
                             >
@@ -452,7 +452,7 @@ function TasksTab() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8"
+                              className="col-start-3 size-8"
                               onClick={() => setTaskStatus(t, "cancelled")}
                               aria-label="Cancel task"
                             >
@@ -463,7 +463,7 @@ function TasksTab() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8"
+                              className="col-start-2 size-8"
                               onClick={() => setTaskStatus(t, "pending")}
                               aria-label="Reopen"
                             >
@@ -474,7 +474,7 @@ function TasksTab() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-8 text-destructive"
+                              className="col-start-4 size-8 text-destructive"
                               onClick={() => setDel(t)}
                               aria-label="Delete"
                             >

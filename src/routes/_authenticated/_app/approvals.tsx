@@ -123,14 +123,14 @@ function ApproveDialog({ person, onClose }: { person: Person | null; onClose: ()
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-xs">Role</Label>
+            <Label>Role</Label>
             <Select value={role} onValueChange={(v) => setRole(v as AppRole)}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>{ROLES.filter((r) => r.value !== "developer" || me.isOwner).map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Primary team</Label>
+            <Label>Primary team</Label>
             <Select value={team} onValueChange={setTeam}>
               <SelectTrigger className="w-full"><SelectValue placeholder="Select a team" /></SelectTrigger>
               <SelectContent>{teams.filter((t) => t.is_active).map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
@@ -166,7 +166,7 @@ function RejectDialog({ person, onClose }: { person: Person | null; onClose: () 
     <Dialog open={!!person} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>Reject {personName(person)}?</DialogTitle><DialogDescription>They won't be able to access SIMEX CRM.</DialogDescription></DialogHeader>
-        <div className="space-y-1.5"><Label className="text-xs">Reason (shown to the person)</Label><Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} /></div>
+        <div className="space-y-1.5"><Label>Reason (shown to the person)</Label><Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} /></div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="destructive" onClick={submit} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Reject</Button>

@@ -105,31 +105,28 @@ export function useUnreadCount() {
   return q.data ?? 0;
 }
 
-function RailLink({
-  item,
-  active,
-  onNavigate,
-}: {
-  item: NavItem;
-  active: boolean;
-  onNavigate?: () => void;
-}) {
+function RailLink({ item, active, compact }: { item: NavItem; active: boolean; compact: boolean }) {
   const Icon = item.icon;
+  const link = (
+    <Link
+      to={item.to}
+      aria-label={compact ? item.label : undefined}
+      className={cn(
+        "group min-h-10 items-center rounded-md text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        compact
+          ? "mx-auto grid size-10 place-items-center"
+          : "grid grid-cols-[20px_minmax(0,1fr)] gap-3 px-3 py-2",
+        active && "bg-sidebar-accent text-sidebar-accent-foreground",
+      )}
+    >
+      <Icon className="size-[18px] shrink-0" />
+      {!compact && <span className="min-w-0 truncate">{item.label}</span>}
+    </Link>
+  );
+  if (!compact) return link;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Link
-          to={item.to}
-          onClick={onNavigate}
-          className={cn(
-            "group grid min-h-10 grid-cols-[20px_minmax(0,1fr)] items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-            active && "bg-sidebar-accent text-sidebar-accent-foreground",
-          )}
-        >
-          <Icon className="size-[18px] shrink-0" />
-          <span className="min-w-0">{item.label}</span>
-        </Link>
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
       <TooltipContent side="right">{item.label}</TooltipContent>
     </Tooltip>
   );
@@ -180,6 +177,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [me.id, me.profile.last_active_at]);
 
   const isActive = (to: string) => pathname === to || pathname.startsWith(to + "/");
+  // The map gets an icon-only rail for more room; every other section shows names.
+  const compactRail = isActive("/map");
   const main = NAV.filter((n) => n.show(me));
   const admin = ADMIN_NAV.filter((n) => n.show(me));
 
@@ -241,30 +240,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-dvh overflow-hidden bg-background">
-        <aside className="hidden w-48 shrink-0 flex-col border-r bg-sidebar py-4 md:flex xl:w-52">
+        <aside
+          data-compact={compactRail}
+          className={cn(
+            "hidden shrink-0 flex-col border-r bg-sidebar py-4 transition-[width] duration-200 md:flex",
+            compactRail ? "w-16" : "w-52",
+          )}
+        >
           <Link
             to="/map"
-            className="mb-4 flex items-center gap-3 px-5 text-sm font-bold"
+            className={cn(
+              "mb-4 flex items-center gap-3 text-sm font-bold",
+              compactRail ? "justify-center" : "px-5",
+            )}
             aria-label="SIMEX CRM home"
           >
             <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               SX
             </span>
-            <span>SIMEX CRM</span>
+            {!compactRail && <span className="truncate">SIMEX CRM</span>}
           </Link>
           <nav
-            className="flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto px-3"
+            className={cn(
+              "flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto",
+              compactRail ? "px-2" : "px-3",
+            )}
             aria-label="Main"
           >
             {main.map((n) => (
-              <RailLink key={n.to} item={n} active={isActive(n.to)} />
+              <RailLink key={n.to} item={n} active={isActive(n.to)} compact={compactRail} />
             ))}
-            {admin.length > 0 && <div className="mx-3 my-2 border-t" />}
+            {admin.length > 0 && <div className="mx-2 my-2 border-t" />}
             {admin.map((n) => (
-              <RailLink key={n.to} item={n} active={isActive(n.to)} />
+              <RailLink key={n.to} item={n} active={isActive(n.to)} compact={compactRail} />
             ))}
           </nav>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t px-5 pt-3">
+          <div
+            className={cn(
+              "mt-3 flex items-center gap-2 border-t pt-3",
+              compactRail ? "flex-col px-2" : "justify-between px-5",
+            )}
+          >
             {bell}
             {userMenu}
           </div>

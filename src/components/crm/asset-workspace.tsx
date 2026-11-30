@@ -15,7 +15,6 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import {
   assetsOptions,
-  assetUrl,
   assetViewUrl,
   uploadAsset,
   ASSET_MIMES,
@@ -124,11 +123,8 @@ export function AssetWorkspace({
     }
   }
   async function share(a: LeadAsset) {
-    try {
-      setSharing({ asset: a, url: await assetUrl(a, true) });
-    } catch (e) {
-      toast.error((e as { message: string }).message);
-    }
+    // In-app link: opening it requires sign-in and current access to the lead.
+    setSharing({ asset: a, url: `${window.location.origin}/leads/${a.lead_id}` });
   }
   async function nativeShare() {
     if (!sharing) return;
@@ -294,8 +290,8 @@ export function AssetWorkspace({
           <DialogHeader>
             <DialogTitle>Share {sharing?.asset.name}</DialogTitle>
             <DialogDescription>
-              Anyone with this link can download this file for 15 minutes. Share only with trusted
-              recipients.
+              "Share to apps" sends a copy of the file. The link only opens for signed-in
+              members who can still see this lead.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateUpload, SHARE_SECONDS, localDay, workingDuration } from "@/lib/feature-data";
+import { validateUpload, localDay, workingDuration } from "@/lib/feature-data";
 import { DEFAULT_MAP_LAYERS, isMemberLayerVisible } from "@/lib/map-layer-rules";
 import { isAdminRole, ROLES } from "@/lib/crm";
 describe("CRM enhancement rules", () => {
@@ -34,9 +34,6 @@ describe("CRM enhancement rules", () => {
   });
   it("attendance duration uses original exact timestamps", () => {
     expect(workingDuration("2026-11-30T03:00:00Z", "2026-11-30T11:30:00Z")).toBe("8h 30m");
-  });
-  it("external file links expire in 15 minutes", () => {
-    expect(SHARE_SECONDS).toBe(900);
   });
   it("files accept documented types and reject executable content types", () => {
     expect(() =>

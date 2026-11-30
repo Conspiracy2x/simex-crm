@@ -15,7 +15,6 @@ export const ASSET_MIMES = [
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ];
 export const IMAGE_MIMES = ASSET_MIMES.slice(0, 3);
-export const SHARE_SECONDS = 15 * 60;
 export function validateUpload(file: File, picture = false, avatar = false) {
   if (!(picture ? IMAGE_MIMES : ASSET_MIMES).includes(file.type))
     throw new Error("This file type is not supported");
@@ -85,13 +84,6 @@ export function workingDuration(start: string, end: string | null, now = Date.no
     Math.floor(((end ? Date.parse(end) : now) - Date.parse(start)) / 60000),
   );
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-export async function assetUrl(a: LeadAsset, download = false) {
-  const { data, error } = await supabase.storage
-    .from("lead-assets")
-    .createSignedUrl(a.storage_path, SHARE_SECONDS, download ? { download: a.name } : {});
-  if (error) throw error;
-  return data.signedUrl;
 }
 /** In-app viewing: downloads with the signed-in session, so removed access stops working immediately. */
 export async function assetViewUrl(a: LeadAsset) {

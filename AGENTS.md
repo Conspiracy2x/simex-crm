@@ -47,7 +47,7 @@ use the editor.
 - Member marker expiry is presentation-only and uses a live clock independent of query polling; why: markers must expire even when cached location rows do not change, without altering historical records.
 
 - Keep administrative role values as developer while leaving lead-owner access labels and legacy private helper names unchanged; why: renaming must not change ownership or permission semantics.
-- Lead assets use private buckets and reserved metadata, with lead-scoped storage policies; signed sharing grants possession-based download access for 15 minutes, never public storage.
+- Lead assets use private buckets and reserved metadata, with lead-scoped storage policies; sharing sends a file copy or an in-app lead link that needs sign-in and current access; no signed bearer links.
 - Attendance and progress writes use authenticated SQL workflows with server timestamps, audit entries and row locks; why: clients cannot forge times or bypass duplicate-session rules.
 - Personal notes are author-only under RLS with no administrative exception; why: personal privacy is independent of role hierarchy.
 - New approved accounts complete profile setup before the app shell shows content; existing active profiles are migrated as complete, and profile writes never accept roles or teams.
@@ -59,5 +59,5 @@ use the editor.
 - The desktop sidebar is icon-only on /map and shows labels elsewhere; why: the map needs the room.
 - Only an open map panel uses the toolbar's primary selected style; active layers use a secondary indicator and priority clicks reveal shared lead results; why: enabled layers and the current panel are distinct states.
 - Lead tab visibility is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.
-- Profile photos and in-app lead file previews download through the signed-in session; only the explicit Share action issues a signed link; why: removed access must stop working immediately.
+- Profile photos and in-app lead file previews download through the signed-in session; why: removed access must stop working immediately.
 - Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.

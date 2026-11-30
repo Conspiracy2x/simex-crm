@@ -7,10 +7,18 @@ import { NoAccess } from "@/components/crm/no-access";
 import { MemberActionsMenu } from "@/components/crm/member-actions";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useMe } from "@/hooks/use-me";
 import { usePeople, useTeamsMap, personName } from "@/hooks/use-directory";
 import { ACCOUNT_STATUS_LABEL } from "@/lib/crm";
+import { PersonAvatar } from "@/components/crm/person-avatar";
 
 export const Route = createFileRoute("/_authenticated/_app/members")({
   head: () => ({
@@ -37,22 +45,125 @@ function Members() {
     .filter((p) => !q || `${p.full_name} ${p.email}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div>
-      <PageHeader title="Member management" description="Role, team and status changes run through permission-checked actions and are audited." />
+      <PageHeader
+        title="Member management"
+        description="Role, team and status changes run through permission-checked actions and are audited."
+      />
       <PageBody className="space-y-4">
-        <div className="relative max-w-sm"><Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Search members" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="relative max-w-sm">
+          <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
+          <Input
+            className="pl-9"
+            placeholder="Search members"
+            aria-label="Search members"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+        <div className="space-y-3 lg:hidden">
+          {isLoading && <Loading />}
+          {!isLoading && rows.length === 0 && (
+            <p className="py-8 text-center text-sm text-muted-foreground">No members match.</p>
+          )}
+          {rows.map((p) => (
+            <article key={p.id} className="rounded-lg border bg-card p-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                <div className="flex min-w-0 items-center gap-3">
+                  <PersonAvatar person={p} className="size-10 shrink-0" />
+                  <div className="min-w-0">
+                    <Link
+                      to="/employees/$userId"
+                      params={{ userId: p.id }}
+                      className="break-words text-sm font-medium hover:underline"
+                    >
+                      {personName(p)}
+                    </Link>
+                    <p className="break-all text-xs text-muted-foreground">{p.email}</p>
+                    {p.job_title && <p className="text-xs text-muted-foreground">{p.job_title}</p>}
+                  </div>
+                </div>
+                {p.id === me.id ? (
+                  <span className="text-xs text-muted-foreground">You</span>
+                ) : (
+                  <MemberActionsMenu person={p} />
+                )}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <RoleBadge role={p.role} />
+                <Badge variant={p.status === "active" ? "secondary" : "destructive"}>
+                  {ACCOUNT_STATUS_LABEL[p.status]}
+                </Badge>
+              </div>
+              <p className="mt-3 text-sm">
+                {teams.get(p.primary_team_id ?? "")?.name ?? "No team"}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Last active · <TimeAgo date={p.last_active_at} />
+              </p>
+            </article>
+          ))}
+        </div>
+        <div className="hidden overflow-hidden rounded-lg border bg-card lg:block">
           <Table>
-            <TableHeader><TableRow><TableHead>Member</TableHead><TableHead>Role</TableHead><TableHead>Team</TableHead><TableHead>Status</TableHead><TableHead>Last active</TableHead><TableHead /></TableRow></TableHeader>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Member</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Team</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Last active</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={6}><Loading /></TableCell></TableRow>}
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={6}>
+                    <Loading />
+                  </TableCell>
+                </TableRow>
+              )}
               {rows.map((p) => (
                 <TableRow key={p.id}>
-                  <TableCell><Link to="/employees/$userId" params={{ userId: p.id }} className="font-medium hover:underline">{personName(p)}</Link><p className="text-xs text-muted-foreground">{p.email}</p></TableCell>
-                  <TableCell><RoleBadge role={p.role} /></TableCell>
-                  <TableCell className="text-sm">{teams.get(p.primary_team_id ?? "")?.name ?? "—"}</TableCell>
-                  <TableCell><Badge variant={p.status === "active" ? "secondary" : "destructive"}>{ACCOUNT_STATUS_LABEL[p.status]}</Badge></TableCell>
-                  <TableCell className="text-sm text-muted-foreground"><TimeAgo date={p.last_active_at} /></TableCell>
-                  <TableCell className="text-right">{p.id === me.id ? <span className="text-xs text-muted-foreground">You</span> : <MemberActionsMenu person={p} />}</TableCell>
+                  <TableCell>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <PersonAvatar person={p} className="size-9 shrink-0" />
+                      <div className="min-w-0">
+                        <Link
+                          to="/employees/$userId"
+                          params={{ userId: p.id }}
+                          className="font-medium hover:underline"
+                        >
+                          {personName(p)}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">{p.email}</p>
+                        {p.job_title && (
+                          <p className="text-xs text-muted-foreground">{p.job_title}</p>
+                        )}
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <RoleBadge role={p.role} />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {teams.get(p.primary_team_id ?? "")?.name ?? "—"}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={p.status === "active" ? "secondary" : "destructive"}>
+                      {ACCOUNT_STATUS_LABEL[p.status]}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    <TimeAgo date={p.last_active_at} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {p.id === me.id ? (
+                      <span className="text-xs text-muted-foreground">You</span>
+                    ) : (
+                      <MemberActionsMenu person={p} />
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

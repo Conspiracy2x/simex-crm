@@ -9,7 +9,11 @@ import { getPosition, locationErrorMessage } from "@/lib/geolocation";
 
 const PRIORITY_MARK: Record<string, string> = { low: "", normal: "", high: "!", urgent: "!!" };
 
-function leadIcon(status: CrmMapProps["leads"][number]["status"], priority: string, selected: boolean) {
+function leadIcon(
+  status: CrmMapProps["leads"][number]["status"],
+  priority: string,
+  selected: boolean,
+) {
   const color = statusMeta(status).color;
   return L.divIcon({
     className: "",
@@ -38,9 +42,21 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   // init
   useEffect(() => {
     if (!el.current || map.current) return;
-    const m = L.map(el.current, { zoomControl: false, attributionControl: true, preferCanvas: false }).setView(props.center, props.zoom);
-    tiles.current = L.tileLayer(props.tileUrl, { attribution: props.attribution, maxZoom: 19 }).addTo(m);
-    cluster.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, spiderfyOnMaxZoom: false, zoomToBoundsOnClick: false });
+    const m = L.map(el.current, {
+      zoomControl: false,
+      attributionControl: true,
+      preferCanvas: false,
+    }).setView(props.center, props.zoom);
+    tiles.current = L.tileLayer(props.tileUrl, {
+      attribution: props.attribution,
+      maxZoom: 19,
+    }).addTo(m);
+    cluster.current = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 48,
+      spiderfyOnMaxZoom: false,
+      zoomToBoundsOnClick: false,
+    });
     // Clusters: in pick mode a click places the point; otherwise zoom in, or fan out at max zoom.
     cluster.current.on("clusterclick", (ev: L.LeafletEvent) => {
       const e = ev as L.LeafletMouseEvent & { layer: L.MarkerCluster };
@@ -51,8 +67,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       else e.layer.zoomToBounds({ padding: [20, 20] });
     });
     terrLayer.current = L.layerGroup();
-    empLayer.current = L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:35});
-    taskLayer.current = L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:35});
+    empLayer.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 35 });
+    taskLayer.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 35 });
     actLayer.current = L.layerGroup();
     meLayer.current = L.layerGroup().addTo(m);
     m.on("click", (e: L.LeafletMouseEvent) => {
@@ -94,9 +110,17 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     toggle(cluster.current, props.layers.leads);
     toggle(terrLayer.current, props.layers.territories);
     toggle(empLayer.current, props.layers.employees || !!props.layers.managers);
-    toggle(taskLayer.current, !!props.layers.tasks);
+    toggle(taskLayer.current, !!props.layers.tasks || !!props.layers.siteVisits);
     toggle(actLayer.current, props.layers.activities);
-  }, [props.layers.leads, props.layers.territories, props.layers.employees, props.layers.managers, props.layers.tasks, props.layers.activities]);
+  }, [
+    props.layers.leads,
+    props.layers.territories,
+    props.layers.employees,
+    props.layers.managers,
+    props.layers.tasks,
+    props.layers.siteVisits,
+    props.layers.activities,
+  ]);
 
   // leads
   useEffect(() => {
@@ -105,7 +129,11 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     c.clearLayers();
     leadMarkers.current.clear();
     const markers = props.leads.map((l) => {
-      const mk = L.marker([l.lat, l.lng], { icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId), title: l.name, keyboard: true });
+      const mk = L.marker([l.lat, l.lng], {
+        icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId),
+        title: l.name,
+        keyboard: true,
+      });
       mk.bindTooltip(textTip(l.name), { direction: "top", offset: [0, -24] });
       mk.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
@@ -139,13 +167,19 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     for (const t of props.territories) {
       try {
         const hl = t.id === props.highlightedTerritoryId;
-        const layer = L.geoJSON(t.geojson as GeoJSON.GeoJsonObject, {
-          style: {
-            color: t.color, weight: hl ? 3 : 1.5, fillColor: t.color, fillOpacity: hl ? 0.22 : t.status === "active" ? 0.1 : 0.04,
-            dashArray: t.status === "active" ? undefined : "4 4",
-          },
-          pmIgnore: true,
-        } as L.GeoJSONOptions);
+        const layer = L.geoJSON(
+          t.geojson as GeoJSON.GeoJsonObject,
+          {
+            style: {
+              color: t.color,
+              weight: hl ? 3 : 1.5,
+              fillColor: t.color,
+              fillOpacity: hl ? 0.22 : t.status === "active" ? 0.1 : 0.04,
+              dashArray: t.status === "active" ? undefined : "4 4",
+            },
+            pmIgnore: true,
+          } as L.GeoJSONOptions,
+        );
         layer.bindTooltip(textTip(t.name), { sticky: true });
         layer.on("click", (e) => {
           // Only browse mode treats a territory click as "select"; in pick/draw/edit the click must reach the map.
@@ -167,30 +201,64 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     g.clearLayers();
     for (const e of props.employees) {
       const mk = L.marker([e.lat, e.lng], {
-        icon: L.divIcon({ className: "", html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${e.role === "manager" ? "♛" : escapeHtml(e.initials)}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}">${e.role === "manager" ? "♛" : escapeHtml(e.initials)}</div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        }),
         zIndexOffset: 1000,
       });
-      mk.bindTooltip(textTip(`${e.role === "manager" ? "Manager: " : "Employee: "}${e.name}${e.stale ? " (stale)" : ""}`), { direction: "top", offset: [0, -14] });
+      mk.bindTooltip(
+        textTip(
+          `${e.role === "manager" ? "Manager: " : "Employee: "}${e.name}${e.stale ? " (stale)" : ""}`,
+        ),
+        { direction: "top", offset: [0, -14] },
+      );
       mk.on("click", (ev: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(ev.latlng.lat, ev.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(e.id);
       });
       g.addLayer(mk);
-      if (e.accuracy && e.accuracy < 2000) g.addLayer(L.circle([e.lat, e.lng], { radius: e.accuracy, weight: 0, fillOpacity: 0.08 }));
+      if (e.accuracy && e.accuracy < 2000)
+        g.addLayer(L.circle([e.lat, e.lng], { radius: e.accuracy, weight: 0, fillOpacity: 0.08 }));
     }
   }, [props.employees]);
 
-  useEffect(()=>{
-    const g=taskLayer.current;if(!g)return;g.clearLayers();
-    for(const t of props.tasks??[]){const marker=L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',html:'<div class="simex-task">▣</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:t.label});marker.bindTooltip(textTip(t.label));marker.on('click',()=>{if(cb.current.mode==='browse')cb.current.onLeadClick?.(t.leadId);});g.addLayer(marker);}
-  },[props.tasks]);
+  useEffect(() => {
+    const g = taskLayer.current;
+    if (!g) return;
+    g.clearLayers();
+    for (const t of props.tasks ?? []) {
+      const marker = L.marker([t.lat, t.lng], {
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="simex-task${t.kind === "site_visit" ? " is-visit" : ""}">${t.kind === "site_visit" ? "◉" : "▣"}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        }),
+        title: t.label,
+      });
+      marker.bindTooltip(textTip(t.label));
+      marker.on("click", () => {
+        if (cb.current.mode === "browse") cb.current.onTaskClick?.(t.id);
+      });
+      g.addLayer(marker);
+    }
+  }, [props.tasks]);
   // activities
   useEffect(() => {
     const g = actLayer.current;
     if (!g) return;
     g.clearLayers();
     for (const a of props.activities) {
-      const c = L.circleMarker([a.lat, a.lng], { radius: 6, weight: 2, color: "#ffffff", fillColor: "#0ea5e9", fillOpacity: 0.9 });
+      const c = L.circleMarker([a.lat, a.lng], {
+        radius: 6,
+        weight: 2,
+        color: "#ffffff",
+        fillColor: "#0ea5e9",
+        fillOpacity: 0.9,
+      });
       c.bindTooltip(textTip(a.label));
       c.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
@@ -206,7 +274,11 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     if (!m) return;
     m.getContainer().style.cursor = props.mode === "pick" ? "crosshair" : "";
     if (props.mode === "draw") {
-      m.pm.enableDraw("Polygon", { templineStyle: { color: props.editColor ?? "#2563eb" }, hintlineStyle: { color: props.editColor ?? "#2563eb", dashArray: "5 5" }, pathOptions: { color: props.editColor ?? "#2563eb" } });
+      m.pm.enableDraw("Polygon", {
+        templineStyle: { color: props.editColor ?? "#2563eb" },
+        hintlineStyle: { color: props.editColor ?? "#2563eb", dashArray: "5 5" },
+        pathOptions: { color: props.editColor ?? "#2563eb" },
+      });
     } else {
       m.pm.disableDraw();
     }
@@ -222,13 +294,23 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     if (props.mode !== "edit" && props.editGeojson) {
       // Drawn but not yet saved: keep the shape visible until it is saved or discarded.
       const c = props.editColor ?? "#2563eb";
-      previewLayer.current = L.geoJSON(props.editGeojson as GeoJSON.GeoJsonObject, { style: { color: c, weight: 3, fillColor: c, fillOpacity: 0.2, dashArray: "6 4" }, pmIgnore: true } as L.GeoJSONOptions).addTo(m);
+      previewLayer.current = L.geoJSON(
+        props.editGeojson as GeoJSON.GeoJsonObject,
+        {
+          style: { color: c, weight: 3, fillColor: c, fillOpacity: 0.2, dashArray: "6 4" },
+          pmIgnore: true,
+        } as L.GeoJSONOptions,
+      ).addTo(m);
     }
     if (props.mode === "edit" && props.editGeojson) {
       const gj = L.geoJSON(props.editGeojson as GeoJSON.GeoJsonObject);
       const first = gj.getLayers()[0] as L.Polygon | undefined;
       if (first) {
-        const poly = L.polygon(first.getLatLngs() as L.LatLngExpression[][], { color: props.editColor ?? "#2563eb", weight: 3, fillOpacity: 0.15 }).addTo(m);
+        const poly = L.polygon(first.getLatLngs() as L.LatLngExpression[][], {
+          color: props.editColor ?? "#2563eb",
+          weight: 3,
+          fillOpacity: 0.15,
+        }).addTo(m);
         poly.pm.enable({ allowSelfIntersection: false });
         editLayer.current = poly;
         m.fitBounds(poly.getBounds(), { padding: [40, 40], maxZoom: 16 });
@@ -237,22 +319,38 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   }, [props.mode, props.editGeojson, props.editColor]);
 
   useImperativeHandle(ref, () => ({
-    flyTo: (lat, lng, zoom) => map.current?.flyTo([lat, lng], zoom ?? Math.max(map.current.getZoom(), 15), { duration: 0.6 }),
+    flyTo: (lat, lng, zoom) =>
+      map.current?.flyTo([lat, lng], zoom ?? Math.max(map.current.getZoom(), 15), {
+        duration: 0.6,
+      }),
     fitLeads: () => {
       const pts = cb.current.leads.map((l) => [l.lat, l.lng] as [number, number]);
-      if (pts.length) map.current?.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
+      if (pts.length)
+        map.current?.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
     },
     zoomIn: () => map.current?.zoomIn(),
     zoomOut: () => map.current?.zoomOut(),
     invalidate: () => map.current?.invalidateSize(),
     locate: () => {
-      if (!navigator.geolocation) return cb.current.onLocateError?.("Location is not available in this browser");
+      if (!navigator.geolocation)
+        return cb.current.onLocateError?.("Location is not available in this browser");
       getPosition(
         (p) => {
           const { latitude, longitude, accuracy } = p.coords;
           meLayer.current?.clearLayers();
-          meLayer.current?.addLayer(L.circle([latitude, longitude], { radius: accuracy, weight: 1, fillOpacity: 0.08 }));
-          meLayer.current?.addLayer(L.marker([latitude, longitude], { icon: L.divIcon({ className: "", html: '<div class="simex-me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }));
+          meLayer.current?.addLayer(
+            L.circle([latitude, longitude], { radius: accuracy, weight: 1, fillOpacity: 0.08 }),
+          );
+          meLayer.current?.addLayer(
+            L.marker([latitude, longitude], {
+              icon: L.divIcon({
+                className: "",
+                html: '<div class="simex-me"></div>',
+                iconSize: [16, 16],
+                iconAnchor: [8, 8],
+              }),
+            }),
+          );
           map.current?.flyTo([latitude, longitude], 15, { duration: 0.6 });
           cb.current.onLocated?.(latitude, longitude);
         },
@@ -260,19 +358,22 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       );
     },
     finishDraw: () => {
-      const d = map.current?.pm.Draw as unknown as { Polygon?: { _finishShape?: () => void } } | undefined;
+      const d = map.current?.pm.Draw as unknown as
+        { Polygon?: { _finishShape?: () => void } } | undefined;
       d?.Polygon?._finishShape?.();
     },
     undoPoint: () => {
-      const d = map.current?.pm.Draw as unknown as { Polygon?: { _removeLastVertex?: () => void } } | undefined;
+      const d = map.current?.pm.Draw as unknown as
+        { Polygon?: { _removeLastVertex?: () => void } } | undefined;
       d?.Polygon?._removeLastVertex?.();
     },
     getEditGeojson: () => (editLayer.current ? editLayer.current.toGeoJSON().geometry : null),
   }));
 
-  return <div ref={el} className="isolate size-full" role="application" aria-label="Interactive map" />;
+  return (
+    <div ref={el} className="isolate size-full" role="application" aria-label="Interactive map" />
+  );
 });
-
 
 function escapeHtml(v: string): string {
   return v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

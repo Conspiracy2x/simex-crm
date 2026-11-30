@@ -51,3 +51,6 @@ use the editor.
 - Attendance and progress writes use authenticated SQL workflows with server timestamps, audit entries and row locks; why: clients cannot forge times or bypass duplicate-session rules.
 - Personal notes are author-only under RLS with no administrative exception; why: personal privacy is independent of role hierarchy.
 - New approved accounts complete profile setup before the app shell shows content; existing active profiles are migrated as complete, and profile writes never accept roles or teams.
+- Map toolbar state shares existing layer switches; site visits partition task kinds and priority filters use the existing normal value for Medium, combining with OR; why: independent toggles must not rewrite data or duplicate markers.
+- Team deletion uses an organization-scoped admin-only RPC with a row lock and rejects any current or historical reference; why: deleting a team must never implicitly unassign people or erase relationships.
+- Browser PDF previews use lazy PDF.js canvas rendering and text previews render as plain text; why: mobile viewers need no plugins and uploaded content must not execute as HTML.

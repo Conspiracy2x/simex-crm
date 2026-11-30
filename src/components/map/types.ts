@@ -1,11 +1,50 @@
 // Browser-safe shared types for the map (no Leaflet imports here).
 import type { LeadPriority, LeadStatus } from "@/lib/crm";
 
-export type MapLead = { id: string; name: string; lat: number; lng: number; status: LeadStatus; priority: LeadPriority };
-export type MapTerritory = { id: string; name: string; color: string; geojson: unknown; status: string };
-export type MapEmployee = { id: string; name: string; initials: string; lat: number; lng: number; stale: boolean; accuracy: number | null; recordedAt: string; role?: string; zone?: "inside" | "outside" | "none" };
-export type MapActivity = { id: string; lat: number; lng: number; label: string; leadId: string; kind?: "task" | "activity" };
-export type MapLayers = { leads: boolean; employees: boolean; territories: boolean; activities: boolean; managers?: boolean; tasks?: boolean };
+export type MapLead = {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  status: LeadStatus;
+  priority: LeadPriority;
+};
+export type MapTerritory = {
+  id: string;
+  name: string;
+  color: string;
+  geojson: unknown;
+  status: string;
+};
+export type MapEmployee = {
+  id: string;
+  name: string;
+  initials: string;
+  lat: number;
+  lng: number;
+  stale: boolean;
+  accuracy: number | null;
+  recordedAt: string;
+  role?: string;
+  zone?: "inside" | "outside" | "none";
+};
+export type MapActivity = {
+  id: string;
+  lat: number;
+  lng: number;
+  label: string;
+  leadId: string;
+  kind?: "task" | "activity" | "site_visit";
+};
+export type MapLayers = {
+  leads: boolean;
+  employees: boolean;
+  territories: boolean;
+  activities: boolean;
+  managers?: boolean;
+  tasks?: boolean;
+  siteVisits?: boolean;
+};
 export type MapMode = "browse" | "pick" | "draw" | "edit";
 
 export type CrmMapHandle = {
@@ -39,6 +78,7 @@ export type CrmMapProps = {
   onLeadClick?: (id: string) => void;
   onTerritoryClick?: (id: string) => void;
   onEmployeeClick?: (id: string) => void;
+  onTaskClick?: (id: string) => void;
   onPick?: (lat: number, lng: number) => void;
   onDrawn?: (geojson: unknown) => void;
   onLocated?: (lat: number, lng: number) => void;

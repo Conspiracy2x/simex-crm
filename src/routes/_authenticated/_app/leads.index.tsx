@@ -6,7 +6,16 @@ import { PersonIdentity } from "@/components/crm/person-avatar";
 import Papa from "papaparse";
 import { serializeSafeCsv } from "@/lib/csv";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Download, Filter, MapPinOff, Plus, Search, Upload } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  Filter,
+  MapPinOff,
+  Plus,
+  Search,
+  Upload,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageBody, PageHeader } from "@/components/crm/app-shell";
 import { ErrorState, Loading, PriorityBadge, StatusBadge, fmtDate } from "@/components/crm/common";
@@ -15,10 +24,31 @@ import { LeadFilterFields, countActiveFilters } from "@/components/crm/lead-filt
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { applyLeadFilters, leadsPageQueryOptions, territoriesQueryOptions, LEAD_COLUMNS, type Lead, type LeadFilters } from "@/hooks/use-leads";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  applyLeadFilters,
+  leadsPageQueryOptions,
+  territoriesQueryOptions,
+  LEAD_COLUMNS,
+  type Lead,
+  type LeadFilters,
+} from "@/hooks/use-leads";
 import { usePeopleMap, useTeamsMap, personName } from "@/hooks/use-directory";
 import { useMe } from "@/hooks/use-me";
 import { PRIORITIES, leadCode, statusMeta, type LeadPriority, formatMoney } from "@/lib/crm";
@@ -27,9 +57,15 @@ export const Route = createFileRoute("/_authenticated/_app/leads/")({
   head: () => ({
     meta: [
       { title: "Leads · SIMEX CRM" },
-      { name: "description", content: "Search, filter, import and export the leads you can access." },
+      {
+        name: "description",
+        content: "Search, filter, import and export the leads you can access.",
+      },
       { property: "og:title", content: "Leads · SIMEX CRM" },
-      { property: "og:description", content: "Search, filter, import and export the leads you can access." },
+      {
+        property: "og:description",
+        content: "Search, filter, import and export the leads you can access.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -46,7 +82,10 @@ function LeadsPage() {
   const [filters, setFilters] = useState<LeadFilters>({});
   const deferred = useDeferredValue(filters);
   const [page, setPage] = useState(0);
-  const [sort, setSort] = useState<{ col: string; asc: boolean }>({ col: "updated_at", asc: false });
+  const [sort, setSort] = useState<{ col: string; asc: boolean }>({
+    col: "updated_at",
+    asc: false,
+  });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -54,22 +93,44 @@ function LeadsPage() {
   const q = useQuery(leadsPageQueryOptions(deferred, page, PAGE, sort));
   const total = q.data?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
-  const setF = (f: LeadFilters) => { setFilters(f); setPage(0); };
+  const setF = (f: LeadFilters) => {
+    setFilters(f);
+    setPage(0);
+  };
 
   async function exportCsv() {
     const all: Lead[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await applyLeadFilters(supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null), filters)
-        .order("created_at").range(from, from + 999);
+      const { data, error } = await applyLeadFilters(
+        supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
+        filters,
+      )
+        .order("created_at")
+        .range(from, from + 999);
       if (error) return void toast.error(error.message);
       all.push(...((data ?? []) as Lead[]));
       if (!data || data.length < 1000) break;
     }
     const rows = all.map((l) => ({
-      lead_id: leadCode(l.lead_number), name: l.name, company: l.company_name, contact_person: l.contact_person, phone: l.phone, email: l.email,
-      address: l.address, latitude: l.latitude, longitude: l.longitude, source: l.source, status: statusMeta(l.status).label, priority: l.priority,
-      team: teams.get(l.team_id ?? "")?.name ?? "", owner: l.owner_id ? personName(people.get(l.owner_id)) : "", next_follow_up: l.next_follow_up_at,
-      project_type: l.project_type, estimated_value: l.estimated_value, boq_status: l.boq_status, created_at: l.created_at,
+      lead_id: leadCode(l.lead_number),
+      name: l.name,
+      company: l.company_name,
+      contact_person: l.contact_person,
+      phone: l.phone,
+      email: l.email,
+      address: l.address,
+      latitude: l.latitude,
+      longitude: l.longitude,
+      source: l.source,
+      status: statusMeta(l.status).label,
+      priority: l.priority,
+      team: teams.get(l.team_id ?? "")?.name ?? "",
+      owner: l.owner_id ? personName(people.get(l.owner_id)) : "",
+      next_follow_up: l.next_follow_up_at,
+      project_type: l.project_type,
+      estimated_value: l.estimated_value,
+      boq_status: l.boq_status,
+      created_at: l.created_at,
     }));
     const blob = new Blob([serializeSafeCsv(rows)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -88,72 +149,239 @@ function LeadsPage() {
         description="All leads you're allowed to see, by ownership, collaboration or team scope."
         actions={
           <>
-            <Button variant="outline" onClick={() => setImportOpen(true)}><Upload /> Import CSV</Button>
-            <Button variant="outline" onClick={exportCsv}><Download /> Export CSV</Button>
-            <Button onClick={() => setAddOpen(true)}><Plus /> Add lead</Button>
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Upload /> Import CSV
+            </Button>
+            <Button variant="outline" onClick={exportCsv}>
+              <Download /> Export CSV
+            </Button>
+            <Button onClick={() => setAddOpen(true)}>
+              <Plus /> Add lead
+            </Button>
           </>
         }
       />
       <PageBody className="space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Search name, company, phone, address" value={filters.q ?? ""} onChange={(e) => setF({ ...filters, q: e.target.value })} />
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <div className="relative col-span-2 min-w-0 sm:flex-1 sm:basis-64">
+            <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
+            <Input
+              className="pl-8"
+              placeholder="Search name, company, phone, address"
+              value={filters.q ?? ""}
+              onChange={(e) => setF({ ...filters, q: e.target.value })}
+            />
           </div>
-          <Button variant="outline" onClick={() => setFiltersOpen(true)}><Filter /> Filters {n > 0 && <Badge className="ml-1 h-5 px-1.5">{n}</Badge>}</Button>
-          <Button variant={filters.unassigned ? "default" : "outline"} onClick={() => setF({ ...filters, unassigned: filters.unassigned ? undefined : true })}>Unassigned</Button>
-          {n > 0 && <Button variant="ghost" onClick={() => setF({})}>Clear</Button>}
+          <Button variant="outline" onClick={() => setFiltersOpen(true)}>
+            <Filter /> Filters {n > 0 && <Badge className="ml-1 h-5 px-1.5">{n}</Badge>}
+          </Button>
+          <Button
+            variant={filters.unassigned ? "default" : "outline"}
+            onClick={() => setF({ ...filters, unassigned: filters.unassigned ? undefined : true })}
+          >
+            Unassigned
+          </Button>
+          {n > 0 && (
+            <Button variant="ghost" onClick={() => setF({})}>
+              Clear
+            </Button>
+          )}
         </div>
 
-        {q.error ? <ErrorState error={q.error} /> : (
-          <div className="overflow-hidden rounded-xl border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  {[["name", "Lead"], ["status", "Status"], ["priority", "Priority"], [null, "Owner"], [null, "Team"], ["estimated_value", "Value"], [null, "Progress"], ["next_follow_up_at", "Follow-up"], ["updated_at", "Updated"]].map(([col, label]) => (
-                    <TableHead key={label}>
-                      {col ? (
-                        <button className="inline-flex items-center gap-1" onClick={() => setSort((s) => ({ col: col, asc: s.col === col ? !s.asc : true }))}>
-                          {label} {sort.col === col && (sort.asc ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
-                        </button>
-                      ) : label}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {q.isLoading && <TableRow><TableCell colSpan={9}><Loading /></TableCell></TableRow>}
-                {!q.isLoading && q.data?.rows.length === 0 && (
-                  <TableRow><TableCell colSpan={9} className="py-10 text-center text-sm text-muted-foreground">No leads match these filters.</TableCell></TableRow>
-                )}
-                {q.data?.rows.map((l) => (
-                  <TableRow key={l.id} className="cursor-pointer" onClick={() => navigate({ to: "/leads/$leadId", params: { leadId: l.id } })}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <div className="min-w-0 max-w-64">
-                          <p className="truncate font-medium">{l.name}</p>
-                          <p className="truncate text-xs text-muted-foreground"><span className="font-mono">{leadCode(l.lead_number)}</span>{l.company_name ? ` · ${l.company_name}` : ""}</p>
-                        </div>
-                        {l.latitude == null && <MapPinOff className="size-3.5 shrink-0 text-warning" aria-label="Not on map" />}
+        {q.error ? (
+          <ErrorState error={q.error} />
+        ) : (
+          <div>
+            <div className="space-y-3 lg:hidden">
+              {q.isLoading && <Loading />}
+              {!q.isLoading && q.data?.rows.length === 0 && (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  No leads match these filters.
+                </p>
+              )}
+              {q.data?.rows.map((l) => (
+                <article key={l.id} className="rounded-lg border bg-card p-4">
+                  <Button
+                    variant="ghost"
+                    className="block h-auto w-full whitespace-normal p-0 text-left hover:bg-transparent"
+                    onClick={() => navigate({ to: "/leads/$leadId", params: { leadId: l.id } })}
+                  >
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold">{l.name}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {leadCode(l.lead_number)}
+                          {l.company_name ? ` · ${l.company_name}` : ""}
+                        </p>
                       </div>
-                    </TableCell>
-                    <TableCell><StatusBadge status={l.status} /></TableCell>
-                    <TableCell><PriorityBadge priority={l.priority} /></TableCell>
-                    <TableCell className="text-sm">{l.owner_id ? <PersonIdentity person={people.get(l.owner_id)}/> : <span className="text-warning">Unassigned</span>}</TableCell>
-                    <TableCell className="text-sm">{teams.get(l.team_id ?? "")?.name ?? "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap text-sm">{formatMoney(l.estimated_value)}</TableCell>
-                    <TableCell><LeadProgress lead={l}/></TableCell>
-                    <TableCell className="text-sm">{fmtDate(l.next_follow_up_at)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{fmtDate(l.updated_at)}</TableCell>
+                      {l.latitude == null && (
+                        <MapPinOff className="size-4 text-warning" aria-label="Not on map" />
+                      )}
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <StatusBadge status={l.status} />
+                      <PriorityBadge priority={l.priority} />
+                    </div>
+                  </Button>
+                  <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm">
+                    <div>
+                      <p className="mb-1 text-xs text-muted-foreground">Assigned to</p>
+                      {l.owner_id ? (
+                        <PersonIdentity person={people.get(l.owner_id)} />
+                      ) : (
+                        <span className="text-warning">Unassigned</span>
+                      )}
+                    </div>
+                    <div>
+                      <p className="mb-1 text-xs text-muted-foreground">Estimated value</p>
+                      {formatMoney(l.estimated_value)}
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Team</p>
+                      {teams.get(l.team_id ?? "")?.name ?? "—"}
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Follow-up</p>
+                      {fmtDate(l.next_follow_up_at)}
+                    </div>
+                  </div>
+                  <div className="mt-3 border-t pt-2">
+                    <LeadProgress lead={l} />
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-hidden rounded-lg border bg-card lg:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {[
+                      ["name", "Lead"],
+                      ["status", "Status"],
+                      ["priority", "Priority"],
+                      [null, "Owner"],
+                      [null, "Team"],
+                      ["estimated_value", "Value"],
+                      [null, "Progress"],
+                      ["next_follow_up_at", "Follow-up"],
+                      ["updated_at", "Updated"],
+                    ].map(([col, label]) => (
+                      <TableHead key={label}>
+                        {col ? (
+                          <button
+                            className="inline-flex items-center gap-1"
+                            onClick={() =>
+                              setSort((s) => ({ col: col, asc: s.col === col ? !s.asc : true }))
+                            }
+                          >
+                            {label}{" "}
+                            {sort.col === col &&
+                              (sort.asc ? (
+                                <ArrowUp className="size-3" />
+                              ) : (
+                                <ArrowDown className="size-3" />
+                              ))}
+                          </button>
+                        ) : (
+                          label
+                        )}
+                      </TableHead>
+                    ))}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {q.isLoading && (
+                    <TableRow>
+                      <TableCell colSpan={9}>
+                        <Loading />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {!q.isLoading && q.data?.rows.length === 0 && (
+                    <TableRow>
+                      <TableCell
+                        colSpan={9}
+                        className="py-10 text-center text-sm text-muted-foreground"
+                      >
+                        No leads match these filters.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {q.data?.rows.map((l) => (
+                    <TableRow
+                      key={l.id}
+                      className="cursor-pointer"
+                      onClick={() => navigate({ to: "/leads/$leadId", params: { leadId: l.id } })}
+                    >
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 max-w-64">
+                            <p className="truncate font-medium">{l.name}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              <span className="font-mono">{leadCode(l.lead_number)}</span>
+                              {l.company_name ? ` · ${l.company_name}` : ""}
+                            </p>
+                          </div>
+                          {l.latitude == null && (
+                            <MapPinOff
+                              className="size-3.5 shrink-0 text-warning"
+                              aria-label="Not on map"
+                            />
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={l.status} />
+                      </TableCell>
+                      <TableCell>
+                        <PriorityBadge priority={l.priority} />
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {l.owner_id ? (
+                          <PersonIdentity person={people.get(l.owner_id)} />
+                        ) : (
+                          <span className="text-warning">Unassigned</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {teams.get(l.team_id ?? "")?.name ?? "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-sm">
+                        {formatMoney(l.estimated_value)}
+                      </TableCell>
+                      <TableCell>
+                        <LeadProgress lead={l} />
+                      </TableCell>
+                      <TableCell className="text-sm">{fmtDate(l.next_follow_up_at)}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {fmtDate(l.updated_at)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
             <div className="flex flex-col gap-2 border-t px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-muted-foreground">{total} leads · page {page + 1} of {pages}</span>
+              <span className="text-muted-foreground">
+                {total} leads · page {page + 1} of {pages}
+              </span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-                <Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => p - 1)}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page + 1 >= pages}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
               </div>
             </div>
           </div>
@@ -162,11 +390,19 @@ function LeadsPage() {
 
       <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
         <SheetContent className="overflow-y-auto">
-          <SheetHeader><SheetTitle>Filter leads</SheetTitle></SheetHeader>
-          <div className="px-4 pb-6"><LeadFilterFields value={filters} onChange={setF} territories={territories} /></div>
+          <SheetHeader>
+            <SheetTitle>Filter leads</SheetTitle>
+          </SheetHeader>
+          <div className="px-4 pb-6">
+            <LeadFilterFields value={filters} onChange={setF} territories={territories} />
+          </div>
         </SheetContent>
       </Sheet>
-      <LeadFormDialog open={addOpen} onOpenChange={setAddOpen} onSaved={(id) => navigate({ to: "/leads/$leadId", params: { leadId: id } })} />
+      <LeadFormDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onSaved={(id) => navigate({ to: "/leads/$leadId", params: { leadId: id } })}
+      />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );
@@ -175,13 +411,25 @@ function LeadsPage() {
 type ImportRow = Record<string, string>;
 const pick = (r: ImportRow, ...keys: string[]) => {
   for (const k of keys) {
-    const hit = Object.keys(r).find((x) => x.trim().toLowerCase().replace(/[\s-]+/g, "_") === k);
+    const hit = Object.keys(r).find(
+      (x) =>
+        x
+          .trim()
+          .toLowerCase()
+          .replace(/[\s-]+/g, "_") === k,
+    );
     if (hit && r[hit]?.trim()) return r[hit]!.trim();
   }
   return "";
 };
 
-function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function ImportDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
   const me = useMe();
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -193,7 +441,8 @@ function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
     if (!f) return;
     setResult(null);
     Papa.parse<ImportRow>(f, {
-      header: true, skipEmptyLines: true,
+      header: true,
+      skipEmptyLines: true,
       complete: (res) => setRows(res.data.slice(0, 2000)),
       error: (e) => toast.error(e.message),
     });
@@ -205,26 +454,49 @@ function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
     const skipped: string[] = [];
     for (const [i, r] of rows.entries()) {
       const name = pick(r, "name", "lead_name", "lead");
-      if (!name) { skipped.push(`Row ${i + 2}: missing name`); continue; }
+      if (!name) {
+        skipped.push(`Row ${i + 2}: missing name`);
+        continue;
+      }
       const phone = pick(r, "phone", "phone_number", "mobile");
       const email = pick(r, "email");
       if (phone || email) {
-        const { data: d } = await supabase.rpc("find_lead_duplicates", { _phone: phone, _email: email });
-        if (d && d.length) { skipped.push(`Row ${i + 2}: possible duplicate of "${d[0]?.name}"`); continue; }
+        const { data: d } = await supabase.rpc("find_lead_duplicates", {
+          _phone: phone,
+          _email: email,
+        });
+        if (d && d.length) {
+          skipped.push(`Row ${i + 2}: possible duplicate of "${d[0]?.name}"`);
+          continue;
+        }
       }
       const lat = Number(pick(r, "latitude", "lat"));
       const lng = Number(pick(r, "longitude", "lng", "lon"));
-      const hasCoords = pick(r, "latitude", "lat") !== "" && pick(r, "longitude", "lng", "lon") !== "" && !Number.isNaN(lat) && !Number.isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+      const hasCoords =
+        pick(r, "latitude", "lat") !== "" &&
+        pick(r, "longitude", "lng", "lon") !== "" &&
+        !Number.isNaN(lat) &&
+        !Number.isNaN(lng) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lng) <= 180;
       const prio = pick(r, "priority").toLowerCase();
       const value = Number(pick(r, "estimated_value", "value"));
       const { error } = await supabase.from("leads").insert({
-        name, company_name: pick(r, "company", "company_name") || null, contact_person: pick(r, "contact_person", "contact") || null,
-        phone: phone || null, email: email || null, address: pick(r, "address") || null,
-        latitude: hasCoords ? lat : null, longitude: hasCoords ? lng : null, source: pick(r, "source", "lead_source") || "CSV import",
+        name,
+        company_name: pick(r, "company", "company_name") || null,
+        contact_person: pick(r, "contact_person", "contact") || null,
+        phone: phone || null,
+        email: email || null,
+        address: pick(r, "address") || null,
+        latitude: hasCoords ? lat : null,
+        longitude: hasCoords ? lng : null,
+        source: pick(r, "source", "lead_source") || "CSV import",
         priority: (PRIORITIES.some((p) => p.value === prio) ? prio : "normal") as LeadPriority,
-        description: pick(r, "description", "notes") || null, project_type: pick(r, "project_type") || null,
+        description: pick(r, "description", "notes") || null,
+        project_type: pick(r, "project_type") || null,
         estimated_value: pick(r, "estimated_value", "value") && !Number.isNaN(value) ? value : null,
-        organization_id: me.profile.organization_id, created_by: me.id,
+        organization_id: me.profile.organization_id,
+        created_by: me.id,
       });
       if (error) skipped.push(`Row ${i + 2}: ${error.message}`);
       else ok++;
@@ -235,28 +507,60 @@ function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setRows([]); setResult(null); } }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) {
+          setRows([]);
+          setResult(null);
+        }
+      }}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Import leads from CSV</DialogTitle>
           <DialogDescription>
-            Columns: name (required), company, contact_person, phone, email, address, latitude, longitude, source, priority, description, project_type, estimated_value.
-            Rows that look like duplicates (same phone or email) are skipped, never merged.
+            Columns: name (required), company, contact_person, phone, email, address, latitude,
+            longitude, source, priority, description, project_type, estimated_value. Rows that look
+            like duplicates (same phone or email) are skipped, never merged.
           </DialogDescription>
         </DialogHeader>
-        <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
-        <Button variant="outline" onClick={() => fileRef.current?.click()}><Upload /> Choose CSV file</Button>
-        {rows.length > 0 && !result && <p className="text-sm">{rows.length} rows ready to import into your primary team as New, unassigned leads.</p>}
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".csv,text/csv"
+          className="hidden"
+          onChange={(e) => onFile(e.target.files?.[0])}
+        />
+        <Button variant="outline" onClick={() => fileRef.current?.click()}>
+          <Upload /> Choose CSV file
+        </Button>
+        {rows.length > 0 && !result && (
+          <p className="text-sm">
+            {rows.length} rows ready to import into your primary team as New, unassigned leads.
+          </p>
+        )}
         {result && (
           <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-3 text-sm">
             <p className="font-medium text-success">{result.ok} leads imported</p>
-            {result.skipped.length > 0 && <p className="font-medium text-warning">{result.skipped.length} skipped</p>}
-            {result.skipped.map((s) => <p key={s} className="text-xs text-muted-foreground">{s}</p>)}
+            {result.skipped.length > 0 && (
+              <p className="font-medium text-warning">{result.skipped.length} skipped</p>
+            )}
+            {result.skipped.map((s) => (
+              <p key={s} className="text-xs text-muted-foreground">
+                {s}
+              </p>
+            ))}
           </div>
         )}
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
-          <Button onClick={run} disabled={busy || rows.length === 0 || !!result}>{busy ? "Importing…" : "Import"}</Button>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            Close
+          </Button>
+          <Button onClick={run} disabled={busy || rows.length === 0 || !!result}>
+            {busy ? "Importing…" : "Import"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

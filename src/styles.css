@@ -68,7 +68,7 @@
 
 :root {
   --overlay: oklch(0.12 0.01 258);
-  --radius: 0.625rem;
+  --radius: 0.5rem;
   --background: oklch(0.985 0.003 250);
   --foreground: oklch(0.22 0.03 258);
   --card: oklch(1 0 0);
@@ -277,3 +277,7 @@
 }
 
 .simex-task { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); border-radius: 4px; background: var(--warning); color: var(--foreground); font-size: 18px; box-shadow: var(--shadow-panel); }
+.simex-task.is-visit { background: var(--info); color: var(--primary-foreground); border-radius: 50%; }
+body { letter-spacing: 0; }
+.crm-workspace :where(input[type="date"], input[type="datetime-local"]) { display: block; min-width: 0; color-scheme: light; }
+.dark .crm-workspace :where(input[type="date"], input[type="datetime-local"]) { color-scheme: dark; }

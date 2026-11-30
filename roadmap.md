@@ -1,12 +1,14 @@
 # SIMEX CRM roadmap
 
 ## November 30 UI/UX review
-- [ ] Shared navigation, forms, dialogs, lead details and desktop/mobile section layouts
-- [ ] Expandable seven-icon map toolbar, independent layers and priority filters
-- [ ] Browser-supported file and picture previews
-- [ ] Permission-safe team deletion and relationship checks
-- [ ] Male/Female selection without changing stored profiles
-- [ ] Signed-in desktop/mobile verification and regression tests
+- [x] Shared navigation, forms, dialogs, lead details and desktop/mobile section layouts
+- [x] Expandable seven-icon map toolbar, independent layers and priority filters
+- [x] Browser-supported file and picture previews
+- [x] Permission-safe team deletion and relationship checks
+- [x] Male/Female selection without changing stored profiles
+- [x] Signed-in desktop/mobile verification and regression tests
+
+Verified: 66 unit checks and 175 real-database permission checks passed; 18 sections checked at 320/390/768/1440px without page overflow. Isolated signed-in flows verified map toggles, task selection and creation, two-page PDFs, images, team deletion, phone territory drawing/save/reload, attendance and legacy profile saving. Changed-file lint passed and preview build is clean. The authenticated SECURITY DEFINER warning is intentional for the guarded deletion RPC, matching existing workflows. Existing password-protection warnings and live deployment remain unchanged.
 
 - [x] Database: schema, PostGIS (extensions schema), RLS, permission helpers, workflow RPCs, triggers, audit, notifications
 - [x] Hourly reminder job (overdue tasks / upcoming follow-ups) via pg_cron

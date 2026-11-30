@@ -1,4 +1,12 @@
-import { DEFAULT_MAP_LAYERS,isMemberLayerVisible } from "@/lib/map-layer-rules";
+import {
+  DEFAULT_MAP_LAYERS,
+  DEFAULT_PRIORITY_FILTERS,
+  isMemberLayerVisible,
+  isTaskLayerVisible,
+  matchesMapPriority,
+} from "@/lib/map-layer-rules";
+import { MapIconToolbar } from "@/components/crm/map-icon-toolbar";
+import { TaskDialog } from "@/components/crm/task-dialog";
 import { memberZone } from "@/lib/territory-zone";
 import { isMemberLocationVisible } from "@/lib/member-location-visibility";
 import { useLocationClock } from "@/hooks/use-location-clock";
@@ -8,12 +16,36 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState 
 import { z } from "zod";
 import { toast } from "sonner";
 import {
-  Crosshair, Expand, Filter, Layers, Locate, Minus, Plus, RefreshCw, Shrink, MapPinPlus, PanelLeftClose, PanelLeftOpen, ScanSearch, X, Search, Crown, UserRound, CalendarCheck, MapPin, Hexagon,
+  Crosshair,
+  Expand,
+  Filter,
+  Layers,
+  Locate,
+  Minus,
+  Plus,
+  RefreshCw,
+  Shrink,
+  MapPinPlus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ScanSearch,
+  X,
+  Search,
+  Crown,
+  UserRound,
+  CalendarCheck,
+  MapPin,
+  Hexagon,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/hooks/use-me";
 import { useOrgSettings, usePeople, useTeamsMap, personName } from "@/hooks/use-directory";
-import { latestLocationsQueryOptions, mapLeadsQueryOptions, territoriesQueryOptions, type LeadFilters } from "@/hooks/use-leads";
+import {
+  latestLocationsQueryOptions,
+  mapLeadsQueryOptions,
+  territoriesQueryOptions,
+  type LeadFilters,
+} from "@/hooks/use-leads";
 import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadFormDialog } from "@/components/crm/lead-form";
@@ -50,10 +82,19 @@ export const Route = createFileRoute("/_authenticated/_app/map")({
 
 const TILE_STYLES = [
   { id: "org", label: "Standard" },
-  { id: "hot", label: "Humanitarian", url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", attribution: "&copy; OpenStreetMap contributors, tiles by HOT" },
+  {
+    id: "hot",
+    label: "Humanitarian",
+    url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap contributors, tiles by HOT",
+  },
 ] as const;
 
-type Panel = { kind: "lead"; id: string } | { kind: "employee"; id: string } | { kind: "territory"; id: string } | null;
+type Panel =
+  | { kind: "lead"; id: string }
+  | { kind: "employee"; id: string }
+  | { kind: "territory"; id: string }
+  | null;
 
 function MapPage() {
   const me = useMe();
@@ -69,6 +110,8 @@ function MapPage() {
   const [filters, setFilters] = useState<LeadFilters>({});
   const deferred = useDeferredValue(filters);
   const [layers, setLayers] = useState<MapLayers>(DEFAULT_MAP_LAYERS);
+  const [priorities, setPriorities] = useState(DEFAULT_PRIORITY_FILTERS);
+  const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(search.lead ? { kind: "lead", id: search.lead } : null);
   const [mode, setMode] = useState<MapMode>("browse");
   const [addOpen, setAddOpen] = useState(false);
@@ -82,24 +125,62 @@ function MapPage() {
 
   const leadsQ = useQuery(mapLeadsQueryOptions(deferred));
   const terrQ = useQuery(territoriesQueryOptions);
-  const locQ = useQuery({ ...latestLocationsQueryOptions, enabled: layers.employees || !!layers.managers });
+  const locQ = useQuery({
+    ...latestLocationsQueryOptions,
+    enabled: layers.employees || !!layers.managers,
+  });
   const actQ = useQuery({
     queryKey: ["map-activities"],
     enabled: layers.activities,
     queryFn: async () => {
       const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-      const { data, error } = await supabase.from("lead_activities").select("id, lead_id, type, description, occurred_at, metadata")
-        .in("type", ["visit", "check_in"]).gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(500);
+      const { data, error } = await supabase
+        .from("lead_activities")
+        .select("id, lead_id, type, description, occurred_at, metadata")
+        .in("type", ["visit", "check_in"])
+        .gte("occurred_at", since)
+        .order("occurred_at", { ascending: false })
+        .limit(500);
       if (error) throw error;
       return data ?? [];
     },
   });
 
-  const taskQ = useQuery({queryKey:['map-tasks'],enabled:!!layers.tasks,queryFn:async()=>{
-    const {data,error}=await supabase.from('tasks').select('id,title,lead_id,due_at,kind').in('status',['pending','in_progress']).not('lead_id','is',null).order('due_at').limit(1000);
-    if(error)throw error;return data??[];
-  }});
-  const taskMarkers=(taskQ.data??[]).flatMap(t=>{const l=leadsQ.data?.find(l=>l.id===t.lead_id);return l?.latitude!=null&&l.longitude!=null&&t.due_at?[{id:t.id,lat:l.latitude,lng:l.longitude,leadId:l.id,label:`${t.kind==='site_visit'?'Site visit':'Task'}: ${t.title} · ${new Date(t.due_at).toLocaleString()}`,kind:'task' as const}]:[];});
+  const taskLeadsQ = useQuery({
+    ...mapLeadsQueryOptions({}),
+    enabled: !!layers.tasks || !!layers.siteVisits,
+  });
+  const taskQ = useQuery({
+    queryKey: ["map-tasks"],
+    enabled: !!layers.tasks || !!layers.siteVisits,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tasks")
+        .select("*")
+        .in("status", ["pending", "in_progress"])
+        .not("lead_id", "is", null)
+        .order("due_at")
+        .limit(1000);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const taskMarkers = (taskQ.data ?? [])
+    .filter((t) => isTaskLayerVisible(t.kind, layers))
+    .flatMap((t) => {
+      const lead = taskLeadsQ.data?.find((l) => l.id === t.lead_id);
+      if (lead?.latitude == null || lead.longitude == null) return [];
+      return [
+        {
+          id: t.id,
+          lat: lead.latitude,
+          lng: lead.longitude,
+          leadId: lead.id,
+          label: `${t.kind === "site_visit" ? "Site visit" : "Task"}: ${t.title}${t.due_at ? ` · ${new Date(t.due_at).toLocaleString()}` : ""}`,
+          kind: t.kind === "site_visit" ? ("site_visit" as const) : ("task" as const),
+        },
+      ];
+    });
   useEffect(() => {
     if (search.lead) setPanel({ kind: "lead", id: search.lead });
   }, [search.lead]);
@@ -110,41 +191,110 @@ function MapPage() {
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
 
-  const leads = leadsQ.data ?? [];
-  const mapped = useMemo(() => leads.filter((l) => l.latitude != null && l.longitude != null), [leads]);
+  const leads = useMemo(
+    () => (leadsQ.data ?? []).filter((l) => matchesMapPriority(l.priority, priorities)),
+    [leadsQ.data, priorities],
+  );
+  const mapped = useMemo(
+    () => leads.filter((l) => l.latitude != null && l.longitude != null),
+    [leads],
+  );
   const unmapped = useMemo(() => leads.filter((l) => l.latitude == null), [leads]);
-  const mapLeads = useMemo(() => mapped.map((l) => ({ id: l.id, name: l.name, lat: l.latitude!, lng: l.longitude!, status: l.status, priority: l.priority })), [mapped]);
+  const mapLeads = useMemo(
+    () =>
+      mapped.flatMap((l) =>
+        l.latitude != null && l.longitude != null
+          ? [
+              {
+                id: l.id,
+                name: l.name,
+                lat: l.latitude,
+                lng: l.longitude,
+                status: l.status,
+                priority: l.priority,
+              },
+            ]
+          : [],
+      ),
+    [mapped],
+  );
   const territories = useMemo(
-    () => (terrQ.data ?? []).map((t) => ({ id: t.id, name: t.name, color: t.color, geojson: t.boundary_geojson, status: t.status })),
+    () =>
+      (terrQ.data ?? []).map((t) => ({
+        id: t.id,
+        name: t.name,
+        color: t.color,
+        geojson: t.boundary_geojson,
+        status: t.status,
+      })),
     [terrQ.data],
   );
   const staleMin = org?.settings?.location_stale_minutes ?? 15;
   const locationNow = useLocationClock(locQ.data ?? EMPTY_LOCATIONS);
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const employees = useMemo(
-    () => (locQ.data ?? []).filter((l) => (l.is_sharing || l.user_id === me.id) && locationNow > 0 && isMemberLocationVisible(l.recorded_at, locationNow)).map((l) => {
-      const p = peopleById.get(l.user_id);
-      return {
-        role: p?.role ?? "employee", id: l.user_id, name: personName(p), initials: initials(p?.full_name), lat: l.latitude, lng: l.longitude,
-        stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000, accuracy: l.accuracy_m, recordedAt: l.recorded_at,
-        zone: memberZone(l.user_id, p?.primary_team_id ? [p.primary_team_id] : [], l.latitude, l.longitude, (terrQ.data ?? []).map((t) => ({ geojson: t.boundary_geojson, status: t.status, assigned_to: t.assigned_to, team_id: t.team_id }))),
-      };
-    }),
+    () =>
+      (locQ.data ?? [])
+        .filter(
+          (l) =>
+            (l.is_sharing || l.user_id === me.id) &&
+            locationNow > 0 &&
+            isMemberLocationVisible(l.recorded_at, locationNow),
+        )
+        .map((l) => {
+          const p = peopleById.get(l.user_id);
+          return {
+            role: p?.role ?? "employee",
+            id: l.user_id,
+            name: personName(p),
+            initials: initials(p?.full_name),
+            lat: l.latitude,
+            lng: l.longitude,
+            stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000,
+            accuracy: l.accuracy_m,
+            recordedAt: l.recorded_at,
+            zone: memberZone(
+              l.user_id,
+              p?.primary_team_id ? [p.primary_team_id] : [],
+              l.latitude,
+              l.longitude,
+              (terrQ.data ?? []).map((t) => ({
+                geojson: t.boundary_geojson,
+                status: t.status,
+                assigned_to: t.assigned_to,
+                team_id: t.team_id,
+              })),
+            ),
+          };
+        }),
     [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
   );
-  const visibleEmployees = employees.filter(e=>isMemberLayerVisible(e.role,layers));
+  const visibleEmployees = employees.filter((e) => isMemberLayerVisible(e.role, layers));
   const activities = useMemo(
-    () => (actQ.data ?? []).flatMap((a) => {
-      const pos = (a.metadata as { position?: { lat: number; lng: number } | null } | null)?.position;
-      return pos ? [{ id: a.id, lat: pos.lat, lng: pos.lng, label: a.description, leadId: a.lead_id }] : [];
-    }),
+    () =>
+      (actQ.data ?? []).flatMap((a) => {
+        const pos = (a.metadata as { position?: { lat: number; lng: number } | null } | null)
+          ?.position;
+        return pos
+          ? [{ id: a.id, lat: pos.lat, lng: pos.lng, label: a.description, leadId: a.lead_id }]
+          : [];
+      }),
     [actQ.data],
   );
 
-  const tileStyle = TILE_STYLES.find((s) => s.id === style)!;
-  const tileUrl = "url" in tileStyle ? tileStyle.url : (org?.settings?.map_tile_url ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png");
-  const attribution = "attribution" in tileStyle ? tileStyle.attribution : (org?.settings?.map_tile_attribution ?? "&copy; OpenStreetMap contributors");
-  const center: [number, number] = [org?.settings?.map_center_lat ?? 23.8103, org?.settings?.map_center_lng ?? 90.4125];
+  const tileStyle = TILE_STYLES.find((s) => s.id === style) ?? TILE_STYLES[0];
+  const tileUrl =
+    "url" in tileStyle
+      ? tileStyle.url
+      : (org?.settings?.map_tile_url ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+  const attribution =
+    "attribution" in tileStyle
+      ? tileStyle.attribution
+      : (org?.settings?.map_tile_attribution ?? "&copy; OpenStreetMap contributors");
+  const center: [number, number] = [
+    org?.settings?.map_center_lat ?? 23.8103,
+    org?.settings?.map_center_lng ?? 90.4125,
+  ];
 
   function openLead(id: string) {
     setMobileSideOpen(false);
@@ -160,6 +310,7 @@ function MapPage() {
     void qc.invalidateQueries({ queryKey: ["territories"] });
     void qc.invalidateQueries({ queryKey: ["locations"] });
     void qc.invalidateQueries({ queryKey: ["map-activities"] });
+    void qc.invalidateQueries({ queryKey: ["map-tasks"] });
     toast.success("Map refreshed");
   }
   function toggleFullscreen() {
@@ -167,11 +318,13 @@ function MapPage() {
     if (document.fullscreenElement) return void document.exitFullscreen();
     if (cssFull) return setCssFull(false);
     const el = wrapRef.current;
-    if (el?.requestFullscreen && document.fullscreenEnabled) el.requestFullscreen().catch(() => setCssFull(true));
+    if (el?.requestFullscreen && document.fullscreenEnabled)
+      el.requestFullscreen().catch(() => setCssFull(true));
     else setCssFull(true);
   }
 
-  const selectedPosition = panel?.kind === "lead" ? mapped.find((l) => l.id === panel.id) : undefined;
+  const selectedPosition =
+    panel?.kind === "lead" ? mapped.find((l) => l.id === panel.id) : undefined;
   useEffect(() => {
     // Newly saved leads may arrive after the details panel has already opened.
     if (selectedPosition?.latitude != null && selectedPosition.longitude != null) {
@@ -184,84 +337,184 @@ function MapPage() {
   const side = (
     <div className="flex h-full flex-col">
       <div className="space-y-2 border-b p-3">
-        {isMobile && <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center"><h2 className="text-sm font-semibold">Leads & filters</h2><Button size="icon" variant="ghost" onClick={() => setMobileSideOpen(false)} aria-label="Close leads and filters"><X /></Button></div>}
+        {isMobile && (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center">
+            <h2 className="text-sm font-semibold">Leads & filters</h2>
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setMobileSideOpen(false)}
+              aria-label="Close leads and filters"
+            >
+              <X />
+            </Button>
+          </div>
+        )}
         <div className="relative">
-          <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-          <Input className="pl-8" value={filters.q ?? ""} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Search name, company, phone, address" aria-label="Search leads" />
+          <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
+          <Input
+            className="pl-8"
+            value={filters.q ?? ""}
+            onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+            placeholder="Search name, company, phone, address"
+            aria-label="Search leads"
+          />
         </div>
         <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>{leadsQ.isFetching ? "Updating…" : `${mapped.length} on map · ${unmapped.length} unmapped`}</span>
-          {filterCount > 0 && <button className="font-medium text-primary hover:underline" onClick={() => setFilters({})}>Clear filters</button>}
+          <span>
+            {leadsQ.isFetching
+              ? "Updating…"
+              : `${mapped.length} on map · ${unmapped.length} unmapped`}
+          </span>
+          {filterCount > 0 && (
+            <button
+              className="font-medium text-primary hover:underline"
+              onClick={() => setFilters({})}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList className="mx-3 mt-2 grid h-10 grid-cols-3 lg:h-9">
           <TabsTrigger value="results">Results</TabsTrigger>
-          <TabsTrigger value="filters">Filters{filterCount > 0 && <Badge className="ml-1 h-4 px-1 text-[10px]">{filterCount}</Badge>}</TabsTrigger>
+          <TabsTrigger value="filters">
+            Filters
+            {filterCount > 0 && <Badge className="ml-1 h-4 px-1 text-[10px]">{filterCount}</Badge>}
+          </TabsTrigger>
           <TabsTrigger value="layers">Layers</TabsTrigger>
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <TabsContent value="results" className="mt-0 space-y-1.5 lg:space-y-1">
             {leadsQ.isLoading && <Loading />}
-            {!leadsQ.isLoading && leads.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No leads match.</p>}
+            {!leadsQ.isLoading && leads.length === 0 && (
+              <p className="p-4 text-center text-sm text-muted-foreground">No leads match.</p>
+            )}
             {unmapped.length > 0 && (
-              <p className="px-1 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-warning">Unmapped leads ({unmapped.length})</p>
+              <p className="px-1 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-warning">
+                Unmapped leads ({unmapped.length})
+              </p>
             )}
             {[...unmapped, ...mapped].slice(0, 300).map((l, i) => (
               <div key={l.id}>
                 {i === unmapped.length && unmapped.length > 0 && (
-                  <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">On map</p>
+                  <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    On map
+                  </p>
                 )}
                 <button
                   onClick={() => openLead(l.id)}
-                  className={cn("w-full rounded-lg border bg-card px-3 py-2.5 text-left lg:border-transparent lg:bg-transparent lg:px-2.5 lg:py-2 transition-colors hover:bg-accent", panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent")}
+                  className={cn(
+                    "w-full rounded-lg border bg-card px-3 py-2.5 text-left lg:border-transparent lg:bg-transparent lg:px-2.5 lg:py-2 transition-colors hover:bg-accent",
+                    panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent",
+                  )}
                 >
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                     <span className="truncate text-sm font-medium">{l.name}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{leadCode(l.lead_number)}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {leadCode(l.lead_number)}
+                    </span>
                   </div>
                   <div className="mt-1 flex items-center gap-2">
                     <StatusBadge status={l.status} className="py-0 text-[11px]" />
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">{l.company_name ?? l.address ?? ""}</span>
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">
+                      {l.company_name ?? l.address ?? ""}
+                    </span>
                   </div>
                 </button>
               </div>
             ))}
           </TabsContent>
           <TabsContent value="filters" className="mt-0">
-            <LeadFilterFields value={filters} onChange={setFilters} territories={terrQ.data ?? []} showSearch={false} />
+            <LeadFilterFields
+              value={filters}
+              onChange={setFilters}
+              territories={terrQ.data ?? []}
+              showSearch={false}
+            />
           </TabsContent>
           <TabsContent value="layers" className="mt-0 space-y-3">
-            {([
-              ["leads", "Leads", `${mapped.length} mapped`],
-              ["territories", "Territories", `${territories.length} areas`],
-              ["managers", "Managers", "Within your scope"],
-              ["tasks", "Site visits / tasks", "Scheduled, located leads"],
-              ["employees", "Employee locations", me.isAdmin || me.isManager ? "Within your scope" : "Your own location"],
-              ["activities", "Visits & check-ins", "Last 30 days"],
-            ] as const).map(([k, label, hint]) => (
+            {(
+              [
+                ["leads", "Leads", `${mapped.length} mapped`],
+                ["territories", "Territories", `${territories.length} areas`],
+                ["managers", "Managers", "Within your scope"],
+                ["siteVisits", "Site visits", "Scheduled, located leads"],
+                ["tasks", "Tasks", "Located leads"],
+                [
+                  "employees",
+                  "Employee locations",
+                  me.isAdmin || me.isManager ? "Within your scope" : "Your own location",
+                ],
+                ["activities", "Visits & check-ins", "Last 30 days"],
+              ] as const
+            ).map(([k, label, hint]) => (
               <label key={k} className="flex items-center justify-between rounded-lg border p-3">
                 <span>
                   <span className="block text-sm font-medium">{label}</span>
                   <span className="text-xs text-muted-foreground">{hint}</span>
                 </span>
-                <Switch checked={!!layers[k]} onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))} aria-label={`Show ${label}`} />
+                <Switch
+                  checked={!!layers[k]}
+                  onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))}
+                  aria-label={`Show ${label}`}
+                />
               </label>
             ))}
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">Map style</p>
               <div className="grid grid-cols-2 gap-2">
                 {TILE_STYLES.map((s) => (
-                  <Button key={s.id} size="sm" variant={style === s.id ? "default" : "outline"} onClick={() => setStyle(s.id)}>{s.label}</Button>
+                  <Button
+                    key={s.id}
+                    size="sm"
+                    variant={style === s.id ? "default" : "outline"}
+                    onClick={() => setStyle(s.id)}
+                  >
+                    {s.label}
+                  </Button>
                 ))}
               </div>
             </div>
-            <div className="space-y-2 border-t pt-3"><p className="text-sm font-medium">Marker legend</p><div className="grid grid-cols-2 gap-2 text-xs"><span className="flex gap-2"><MapPin className="size-4"/>Leads</span><span className="flex gap-2"><Crown className="size-4"/>Managers</span><span className="flex gap-2"><UserRound className="size-4"/>Employees</span><span className="flex gap-2"><CalendarCheck className="size-4"/>Tasks / visits</span><span className="flex gap-2"><Hexagon className="size-4"/>Territories</span></div><p className="text-xs text-muted-foreground"><span className="text-success">Inside</span> · <span className="text-destructive">Outside</span> · <span className="text-info">Unassigned territory</span></p></div>
+            <div className="space-y-2 border-t pt-3">
+              <p className="text-sm font-medium">Marker legend</p>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <span className="flex gap-2">
+                  <MapPin className="size-4" />
+                  Leads
+                </span>
+                <span className="flex gap-2">
+                  <Crown className="size-4" />
+                  Managers
+                </span>
+                <span className="flex gap-2">
+                  <UserRound className="size-4" />
+                  Employees
+                </span>
+                <span className="flex gap-2">
+                  <CalendarCheck className="size-4" />
+                  Tasks / visits
+                </span>
+                <span className="flex gap-2">
+                  <Hexagon className="size-4" />
+                  Territories
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                <span className="text-success">Inside</span> ·{" "}
+                <span className="text-destructive">Outside</span> ·{" "}
+                <span className="text-info">Unassigned territory</span>
+              </p>
+            </div>
             <div className="rounded-lg border p-3">
               <p className="mb-2 text-sm font-medium">Status legend</p>
               <div className="grid grid-cols-1 gap-1">
                 {LEAD_STATUSES.map((s) => (
-                  <span key={s.value} className="flex items-center gap-2 text-xs"><span className="size-2.5 rounded-full" style={{ background: s.color }} />{s.label}</span>
+                  <span key={s.value} className="flex items-center gap-2 text-xs">
+                    <span className="size-2.5 rounded-full" style={{ background: s.color }} />
+                    {s.label}
+                  </span>
                 ))}
               </div>
             </div>
@@ -271,90 +524,192 @@ function MapPage() {
     </div>
   );
 
-  const panelContent = panel && (
-    panel.kind === "lead" ? (
-      <LeadDetail key={panel.id} leadId={panel.id} compact onClose={closePanel} onShowOnMap={(l) => l.latitude != null && mapRef.current?.flyTo(l.latitude, l.longitude!)} />
+  const panelContent =
+    panel &&
+    (panel.kind === "lead" ? (
+      <LeadDetail
+        key={panel.id}
+        leadId={panel.id}
+        compact
+        onClose={closePanel}
+        onShowOnMap={(l) => {
+          if (l.latitude != null && l.longitude != null)
+            mapRef.current?.flyTo(l.latitude, l.longitude);
+        }}
+      />
     ) : panel.kind === "employee" ? (
-      <EmployeePanel id={panel.id} onClose={closePanel} loc={employees.find((e) => e.id === panel.id)} />
+      <EmployeePanel
+        id={panel.id}
+        onClose={closePanel}
+        loc={employees.find((e) => e.id === panel.id)}
+      />
     ) : (
-      <TerritoryPanel id={panel.id} onClose={closePanel} leadsInside={leads.filter((l) => l.territory_id === panel.id).length} onFilter={() => setFilters({ ...filters, territoryId: panel.id })} />
-    )
-  );
+      <TerritoryPanel
+        id={panel.id}
+        onClose={closePanel}
+        leadsInside={leads.filter((l) => l.territory_id === panel.id).length}
+        onFilter={() => setFilters({ ...filters, territoryId: panel.id })}
+      />
+    ));
 
   const ctrl = (icon: React.ReactNode, label: string, onClick: () => void, active?: boolean) => (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button size="icon" variant={active ? "default" : "secondary"} className="size-10 shrink-0 border bg-card shadow-sm hover:bg-accent data-[active=true]:bg-primary" data-active={active} onClick={onClick} aria-label={label}>{icon}</Button>
+        <Button
+          size="icon"
+          variant={active ? "default" : "secondary"}
+          className={cn("shrink-0 border shadow-sm", !active && "bg-card hover:bg-accent")}
+          onClick={onClick}
+          aria-label={label}
+          aria-pressed={!!active}
+        >
+          {icon}
+        </Button>
       </TooltipTrigger>
       <TooltipContent side="left">{label}</TooltipContent>
     </Tooltip>
   );
 
   return (
-    <div ref={wrapRef} className={cn("isolate flex h-full min-h-0 bg-background", cssFull && "fixed inset-0 z-40")}>
-      {!isMobile && sideOpen && <aside className="w-64 shrink-0 border-r bg-card xl:w-80">{side}</aside>}
-      <div className="relative min-w-0 flex-1">
-        <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
-          <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
-            <CrmMap
-              ref={mapRef}
-              tileUrl={tileUrl}
-              attribution={attribution}
-              center={center}
-              zoom={org?.settings?.map_default_zoom ?? 11}
-              leads={mapLeads}
-              selectedLeadId={panel?.kind === "lead" ? panel.id : null}
-              territories={territories}
-              highlightedTerritoryId={panel?.kind === "territory" ? panel.id : null}
-              employees={visibleEmployees}
-              tasks={taskMarkers}
-              activities={activities}
-              layers={layers}
-              mode={mode}
-              onLeadClick={openLead}
-              onTerritoryClick={(id) => setPanel({ kind: "territory", id })}
-              onEmployeeClick={(id) => setPanel({ kind: "employee", id })}
-              onPick={(lat, lng) => { setCoords({ lat, lng }); setMode("browse"); setAddOpen(true); }}
-              onLocateError={(m) => toast.error(m)}
-            />
-          </Suspense>
-        </ClientOnly>
-
-        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-          <div className="pointer-events-auto flex min-w-0 gap-2">
-            {isMobile ? (
-              <Button variant="secondary" className="border bg-card shadow-sm" onClick={() => { setTab("results"); setMobileSideOpen(true); }}><Filter /> Leads</Button>
-            ) : (
-              <Button size="icon" variant="secondary" className="size-10 shrink-0 border bg-card shadow-sm" onClick={() => setSideOpen((s) => !s)} aria-label={sideOpen ? "Hide side panel" : "Show side panel"}>
-                {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-              </Button>
-            )}
-            <Button onClick={() => { setCoords(null); setAddOpen(true); }} className="shadow-sm" aria-label="Add lead"><Plus /> <span className="hidden lg:inline">Add lead</span></Button>
-          </div>
-          <div className="pointer-events-auto grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-1">
-            {!isMobile && ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
-            {!isMobile && ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
-            {ctrl(fullscreen || cssFull ? <Shrink /> : <Expand />, fullscreen || cssFull ? "Exit fullscreen" : "Fullscreen", toggleFullscreen)}
-            {ctrl(<Locate />, "My location", () => mapRef.current?.locate())}
-            {ctrl(<ScanSearch />, "Fit all leads", () => (mapLeads.length ? mapRef.current?.fitLeads() : toast.info("No leads with a map position to fit")))}
-            {ctrl(<RefreshCw className={leadsQ.isFetching ? "animate-spin" : ""} />, "Refresh map", refresh)}
-            {ctrl(<MapPinPlus />, mode === "pick" ? "Cancel picking" : "Add lead at a map point", () => setMode((m) => (m === "pick" ? "browse" : "pick")), mode === "pick")}
-            {ctrl(<Layers />, "Map layers / filters", () => { setTab("layers"); if (isMobile) setMobileSideOpen(true); else setSideOpen(true); })}
-          </div>
+    <div
+      ref={wrapRef}
+      className={cn("isolate flex h-full min-h-0 bg-background", cssFull && "fixed inset-0 z-40")}
+    >
+      {!isMobile && sideOpen && (
+        <aside className="w-64 shrink-0 border-r bg-card xl:w-80">{side}</aside>
+      )}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="z-20 flex shrink-0 flex-wrap items-start gap-2 border-b bg-card p-2.5">
+          {isMobile ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setTab("results");
+                setMobileSideOpen(true);
+              }}
+            >
+              <Filter /> Leads
+            </Button>
+          ) : (
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={() => setSideOpen((s) => !s)}
+              aria-label={sideOpen ? "Hide side panel" : "Show side panel"}
+            >
+              {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setCoords(null);
+              setAddOpen(true);
+            }}
+            aria-label="Add lead"
+          >
+            <Plus />
+            <span className="hidden sm:inline">Add lead</span>
+          </Button>
+          <MapIconToolbar
+            layers={layers}
+            priorities={priorities}
+            onLayersChange={setLayers}
+            onPrioritiesChange={setPriorities}
+          />
         </div>
-        {mode === "pick" && (
-          <div className="absolute bottom-8 left-3 right-3 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">
-            <Crosshair className="size-4 shrink-0 text-primary" /><span className="min-w-0 text-xs sm:text-sm">Select a lead location</span>
-            <Button size="icon" variant="ghost" className="size-7" onClick={() => setMode("browse")} aria-label="Cancel"><X /></Button>
+        <div className="relative min-h-0 flex-1">
+          <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
+            <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
+              <CrmMap
+                ref={mapRef}
+                tileUrl={tileUrl}
+                attribution={attribution}
+                center={center}
+                zoom={org?.settings?.map_default_zoom ?? 11}
+                leads={mapLeads}
+                selectedLeadId={panel?.kind === "lead" ? panel.id : null}
+                territories={territories}
+                highlightedTerritoryId={panel?.kind === "territory" ? panel.id : null}
+                employees={visibleEmployees}
+                tasks={taskMarkers}
+                activities={activities}
+                layers={layers}
+                mode={mode}
+                onLeadClick={openLead}
+                onTerritoryClick={(id) => setPanel({ kind: "territory", id })}
+                onEmployeeClick={(id) => setPanel({ kind: "employee", id })}
+                onTaskClick={setSelectedTask}
+                onPick={(lat, lng) => {
+                  setCoords({ lat, lng });
+                  setMode("browse");
+                  setAddOpen(true);
+                }}
+                onLocateError={(m) => toast.error(m)}
+              />
+            </Suspense>
+          </ClientOnly>
+
+          <div className="pointer-events-none absolute right-3 top-3 z-20">
+            <div className="pointer-events-auto grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-1">
+              {!isMobile && ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
+              {!isMobile && ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
+              {ctrl(
+                fullscreen || cssFull ? <Shrink /> : <Expand />,
+                fullscreen || cssFull ? "Exit fullscreen" : "Fullscreen",
+                toggleFullscreen,
+              )}
+              {ctrl(<Locate />, "My location", () => mapRef.current?.locate())}
+              {ctrl(<ScanSearch />, "Fit all leads", () =>
+                mapLeads.length
+                  ? mapRef.current?.fitLeads()
+                  : toast.info("No leads with a map position to fit"),
+              )}
+              {ctrl(
+                <RefreshCw className={leadsQ.isFetching ? "animate-spin" : ""} />,
+                "Refresh map",
+                refresh,
+              )}
+              {ctrl(
+                <MapPinPlus />,
+                mode === "pick" ? "Cancel picking" : "Add lead at a map point",
+                () => setMode((m) => (m === "pick" ? "browse" : "pick")),
+                mode === "pick",
+              )}
+              {ctrl(<Layers />, "Map layers / filters", () => {
+                setTab("layers");
+                if (isMobile) setMobileSideOpen(true);
+                else setSideOpen(true);
+              })}
+            </div>
           </div>
-        )}
+          {mode === "pick" && (
+            <div className="absolute bottom-8 left-3 right-3 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">
+              <Crosshair className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0 text-xs sm:text-sm">Select a lead location</span>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7"
+                onClick={() => setMode("browse")}
+                aria-label="Cancel"
+              >
+                <X />
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
 
-      {!sheetDetails && panel && <aside className="w-[420px] shrink-0 border-l bg-card">{panelContent}</aside>}
+      {!sheetDetails && panel && (
+        <aside className="w-[420px] shrink-0 border-l bg-card">{panelContent}</aside>
+      )}
       {sheetDetails && (
         <>
           <Sheet open={!!panel} onOpenChange={(o) => !o && closePanel()}>
-            <SheetContent side="bottom" className="h-[85dvh] overflow-hidden p-0 [&>button]:hidden">
+            <SheetContent
+              side="bottom"
+              className="h-[92dvh] overflow-hidden p-0 sm:ml-auto sm:h-dvh sm:w-[520px] sm:max-w-full [&>button]:hidden"
+            >
               <SheetTitle className="sr-only">Details</SheetTitle>
               {panelContent}
             </SheetContent>
@@ -368,15 +723,37 @@ function MapPage() {
         </>
       )}
 
-      <LeadFormDialog open={addOpen} onOpenChange={setAddOpen} initialCoords={coords} onSaved={(id, position) => {
-        if (position) mapRef.current?.flyTo(position.lat, position.lng);
-        openLead(id);
-      }} />
+      <LeadFormDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        initialCoords={coords}
+        onSaved={(id, position) => {
+          if (position) mapRef.current?.flyTo(position.lat, position.lng);
+          openLead(id);
+        }}
+      />
+      <TaskDialog
+        open={!!selectedTask}
+        task={(taskQ.data ?? []).find((t) => t.id === selectedTask) ?? null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedTask(null);
+        }}
+      />
     </div>
   );
 }
 
-function EmployeePanel({ id, onClose, loc }: { id: string; onClose: () => void; loc: { recordedAt: string; stale: boolean; lat: number; lng: number; accuracy: number | null } | undefined }) {
+function EmployeePanel({
+  id,
+  onClose,
+  loc,
+}: {
+  id: string;
+  onClose: () => void;
+  loc:
+    | { recordedAt: string; stale: boolean; lat: number; lng: number; accuracy: number | null }
+    | undefined;
+}) {
   const { data: people = [] } = usePeople();
   const teams = useTeamsMap();
   const p = people.find((x) => x.id === id);
@@ -386,23 +763,52 @@ function EmployeePanel({ id, onClose, loc }: { id: string; onClose: () => void; 
         <div>
           <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Employee</p>
           <h2 className="text-lg font-semibold">{personName(p)}</h2>
-          <p className="text-sm capitalize text-muted-foreground">{p?.role} · {teams.get(p?.primary_team_id ?? "")?.name ?? "No team"}</p>
+          <p className="text-sm capitalize text-muted-foreground">
+            {p?.role} · {teams.get(p?.primary_team_id ?? "")?.name ?? "No team"}
+          </p>
         </div>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel"><X /></Button>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel">
+          <X />
+        </Button>
       </div>
       {loc && (
         <dl className="mt-4">
-          <KV label="Last update"><TimeAgo date={loc.recordedAt} /> {loc.stale && <Badge variant="outline" className="ml-1">Stale</Badge>}</KV>
-          <KV label="Position"><span className="font-mono text-xs">{loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}</span></KV>
+          <KV label="Last update">
+            <TimeAgo date={loc.recordedAt} />{" "}
+            {loc.stale && (
+              <Badge variant="outline" className="ml-1">
+                Stale
+              </Badge>
+            )}
+          </KV>
+          <KV label="Position">
+            <span className="font-mono text-xs">
+              {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
+            </span>
+          </KV>
           <KV label="Accuracy">{loc.accuracy ? `±${Math.round(loc.accuracy)} m` : "—"}</KV>
         </dl>
       )}
-      <Button asChild variant="outline" className="mt-4 w-full"><Link to="/employees/$userId" params={{ userId: id }}>Open employee profile</Link></Button>
+      <Button asChild variant="outline" className="mt-4 w-full">
+        <Link to="/employees/$userId" params={{ userId: id }}>
+          Open employee profile
+        </Link>
+      </Button>
     </div>
   );
 }
 
-function TerritoryPanel({ id, onClose, leadsInside, onFilter }: { id: string; onClose: () => void; leadsInside: number; onFilter: () => void }) {
+function TerritoryPanel({
+  id,
+  onClose,
+  leadsInside,
+  onFilter,
+}: {
+  id: string;
+  onClose: () => void;
+  leadsInside: number;
+  onFilter: () => void;
+}) {
   const { data: terrs = [] } = useQuery(territoriesQueryOptions);
   const { data: people = [] } = usePeople();
   const teams = useTeamsMap();
@@ -413,22 +819,39 @@ function TerritoryPanel({ id, onClose, leadsInside, onFilter }: { id: string; on
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <div>
           <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Territory</p>
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><span className="size-3 rounded-sm" style={{ background: t.color }} />{t.name}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <span className="size-3 rounded-sm" style={{ background: t.color }} />
+            {t.name}
+          </h2>
         </div>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel"><X /></Button>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel">
+          <X />
+        </Button>
       </div>
       {t.description && <p className="mt-2 text-sm text-muted-foreground">{t.description}</p>}
       <dl className="mt-4">
         <KV label="Team">{teams.get(t.team_id ?? "")?.name ?? "—"}</KV>
-        <KV label="Assigned to">{t.assigned_to ? personName(people.find((p) => p.id === t.assigned_to)) : "—"}</KV>
+        <KV label="Assigned to">
+          {t.assigned_to ? personName(people.find((p) => p.id === t.assigned_to)) : "—"}
+        </KV>
         <KV label="Area">{t.area_sq_km != null ? `${t.area_sq_km.toFixed(2)} km²` : "—"}</KV>
-        <KV label="Status"><span className="capitalize">{t.status}</span></KV>
+        <KV label="Status">
+          <span className="capitalize">{t.status}</span>
+        </KV>
         <KV label="Leads inside">{leadsInside} visible to you</KV>
       </dl>
-      <p className="mt-3 text-xs text-muted-foreground">Territory ownership doesn't change who owns the leads inside it.</p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Territory ownership doesn't change who owns the leads inside it.
+      </p>
       <div className="mt-4 flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onFilter}>Show its leads</Button>
-        <Button asChild variant="outline" className="flex-1"><Link to="/territories" search={{ id }}>Manage</Link></Button>
+        <Button variant="outline" className="flex-1" onClick={onFilter}>
+          Show its leads
+        </Button>
+        <Button asChild variant="outline" className="flex-1">
+          <Link to="/territories" search={{ id }}>
+            Manage
+          </Link>
+        </Button>
       </div>
     </div>
   );

@@ -68,7 +68,7 @@ export function AttendanceWorkspace() {
             </span>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <Button disabled={busy || !!active} onClick={() => void act("in")}>
             <LogIn />
             Check in
@@ -91,7 +91,7 @@ export function AttendanceWorkspace() {
         </label>
         <p className="text-xs text-muted-foreground">{tz}</p>
       </section>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 items-end gap-3 min-[380px]:grid-cols-2 sm:grid-cols-3">
         <div className="min-w-0 space-y-1">
           <Label htmlFor="attendance-from">From</Label>
           <Input
@@ -113,7 +113,7 @@ export function AttendanceWorkspace() {
           />
         </div>
         {(me.isAdmin || me.isManager) && (
-          <div className="space-y-1">
+          <div className="space-y-1 min-[380px]:col-span-2 sm:col-span-1">
             <Label>Employee</Label>
             <Select value={person} onValueChange={setPerson}>
               <SelectTrigger className="w-full">
@@ -138,7 +138,7 @@ export function AttendanceWorkspace() {
           {rows.map((r) => (
             <article
               key={r.id}
-              className="grid gap-3 rounded-lg border bg-card p-4 md:grid-cols-[1fr_1fr_1fr_auto]"
+              className="grid grid-cols-2 items-start gap-4 rounded-lg border bg-card p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] [&>div:first-child]:col-span-2 lg:[&>div:first-child]:col-span-1"
             >
               <div>
                 <PersonIdentity person={people.get(r.user_id)} />

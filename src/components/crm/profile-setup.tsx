@@ -5,6 +5,7 @@ import { Upload, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/hooks/use-me";
 import { validateUpload } from "@/lib/feature-data";
+import { GENDER_OPTIONS, genderSelection } from "@/lib/profile-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -89,36 +90,38 @@ export function ProfileSetup({
         void save();
       }}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <PersonAvatar person={{ ...me.profile, avatar_path: path }} className="size-16" />
-        <input
-          ref={ref}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="hidden"
-          onChange={(e) => void upload(e.target.files?.[0])}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => ref.current?.click()}
-        >
-          <Upload />
-          Profile picture
-        </Button>
-        {path && (
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 border-b pb-5">
+        <PersonAvatar person={{ ...me.profile, avatar_path: path }} className="size-16 shrink-0" />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <input
+            ref={ref}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(e) => void upload(e.target.files?.[0])}
+          />
           <Button
             type="button"
-            size="icon"
-            variant="ghost"
-            aria-label="Remove profile picture"
+            variant="outline"
             disabled={busy}
-            onClick={() => setPath(null)}
+            onClick={() => ref.current?.click()}
           >
-            <Trash2 />
+            <Upload />
+            Profile picture
           </Button>
-        )}
+          {path && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Remove profile picture"
+              disabled={busy}
+              onClick={() => setPath(null)}
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </div>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="setup-name">Full name</Label>
@@ -143,16 +146,16 @@ export function ProfileSetup({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="setup-gender">Gender (optional)</Label>
-        <Select value={gender} onValueChange={setGender}>
+        <Select value={genderSelection(gender)} onValueChange={setGender}>
           <SelectTrigger id="setup-gender" className="w-full">
-            <SelectValue />
+            <SelectValue placeholder="Select gender" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">Not specified</SelectItem>
-            <SelectItem value="female">Female</SelectItem>
-            <SelectItem value="male">Male</SelectItem>
-            <SelectItem value="other">Other</SelectItem>
-            <SelectItem value="prefer_not_to_say">Prefer not to say</SelectItem>
+            {GENDER_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>

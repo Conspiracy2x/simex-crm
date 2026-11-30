@@ -15,6 +15,7 @@ describe("CRM enhancement rules", () => {
       employees: false,
       managers: false,
       tasks: false,
+      siteVisits: false,
       activities: false,
     });
   });

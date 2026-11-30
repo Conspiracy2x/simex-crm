@@ -1509,6 +1509,7 @@ export type Database = {
       }
       complete_lead_asset: { Args: { _id: string }; Returns: undefined }
       delete_lead_asset: { Args: { _id: string }; Returns: undefined }
+      delete_team: { Args: { _team_id: string }; Returns: undefined }
       delete_territory: { Args: { _id: string }; Returns: undefined }
       find_lead_duplicates: {
         Args: { _email: string; _exclude_id?: string; _phone: string }

@@ -33,7 +33,7 @@ export function PersonAvatar({
   });
   const url = q.data ?? person?.avatar_url;
   return (
-    <Avatar className={className}>
+    <Avatar className={`shrink-0 ${className}`}>
       {url && <AvatarImage src={url} alt={personName(person)} />}
       <AvatarFallback className="text-xs">{initials(person?.full_name, "U")}</AvatarFallback>
     </Avatar>
@@ -41,9 +41,9 @@ export function PersonAvatar({
 }
 export function PersonIdentity({ person }: { person: P | null | undefined }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
       <PersonAvatar person={person} />
-      <span className="truncate">{personName(person)}</span>
+      <span className="min-w-0 truncate">{personName(person)}</span>
     </span>
   );
 }

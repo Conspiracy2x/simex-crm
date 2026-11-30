@@ -7,8 +7,22 @@ import { NoAccess } from "@/components/crm/no-access";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { PersonAvatar } from "@/components/crm/person-avatar";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useMe } from "@/hooks/use-me";
 import { usePeople, useTeams, useTeamsMap, personName } from "@/hooks/use-directory";
 import { useMemberStats } from "@/hooks/use-member-stats";
@@ -42,66 +56,187 @@ function Employees() {
   if (!me.isAdmin && !me.isManager) return <NoAccess />;
   const rows = people
     .filter((p) => ["active", "suspended", "deactivated"].includes(p.status))
-    .filter((p) => me.isAdmin || (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id)) || p.id === me.id)
+    .filter(
+      (p) =>
+        me.isAdmin ||
+        (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id)) ||
+        p.id === me.id,
+    )
     .filter((p) => !q || `${p.full_name} ${p.email}`.toLowerCase().includes(q.toLowerCase()))
     .filter((p) => team === NONE || p.primary_team_id === team)
     .filter((p) => role === NONE || p.role === role)
     .filter((p) => status === NONE || p.status === status);
   return (
     <div>
-      <PageHeader title="Employees" description={me.isAdmin ? "Everyone in the organization." : "Members of the teams you manage."} />
+      <PageHeader
+        title="Employees"
+        description={
+          me.isAdmin ? "Everyone in the organization." : "Members of the teams you manage."
+        }
+      />
       <PageBody className="space-y-4">
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <div className="relative col-span-2 min-w-0 sm:w-full sm:max-w-xs"><Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <Select value={team} onValueChange={setTeam}><SelectTrigger className="w-full sm:w-40"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>All teams</SelectItem>{teams.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select>
-          <Select value={role} onValueChange={setRole}><SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>All roles</SelectItem>{ROLES.map((r) => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select>
-          <Select value={status} onValueChange={setStatus}><SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>Any status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="suspended">Suspended</SelectItem><SelectItem value="deactivated">Deactivated</SelectItem></SelectContent></Select>
+          <div className="relative col-span-2 min-w-0 sm:w-full sm:max-w-xs">
+            <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              aria-label="Search employees"
+              placeholder="Search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          <Select value={team} onValueChange={setTeam}>
+            <SelectTrigger className="w-full sm:w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>All teams</SelectItem>
+              {teams.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={role} onValueChange={setRole}>
+            <SelectTrigger className="w-full sm:w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>All roles</SelectItem>
+              {ROLES.map((r) => (
+                <SelectItem key={r.value} value={r.value}>
+                  {r.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger className="w-full sm:w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>Any status</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="suspended">Suspended</SelectItem>
+              <SelectItem value="deactivated">Deactivated</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="space-y-2 md:hidden">
           {isLoading && <Loading />}
-          {!isLoading && rows.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No employees match.</p>}
+          {!isLoading && rows.length === 0 && (
+            <p className="py-10 text-center text-sm text-muted-foreground">No employees match.</p>
+          )}
           {rows.map((p) => {
             const s = stats.data?.get(p.id);
             return (
-              <button key={p.id} onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })} className="w-full rounded-xl border bg-card p-3 text-left">
+              <Button
+                variant="ghost"
+                key={p.id}
+                onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })}
+                className="block h-auto w-full whitespace-normal rounded-lg border bg-card p-4 text-left"
+              >
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-                  <PersonAvatar person={p} className="size-10 shrink-0"/>
-                  <div className="min-w-0"><p className="truncate text-sm font-medium">{personName(p)}</p><p className="truncate text-xs text-muted-foreground">{p.email}</p></div>
+                  <PersonAvatar person={p} className="size-10 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{personName(p)}</p>
+                    <p className="truncate text-xs text-muted-foreground">{p.email}</p>
+                    {p.job_title && (
+                      <p className="truncate text-xs text-muted-foreground">{p.job_title}</p>
+                    )}
+                  </div>
                   <RoleBadge role={p.role} />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <span>{teamsMap.get(p.primary_team_id ?? "")?.name ?? "No team"}</span>
-                  <Badge variant={p.status === "active" ? "secondary" : "destructive"}>{ACCOUNT_STATUS_LABEL[p.status]}</Badge>
+                  <Badge variant={p.status === "active" ? "secondary" : "destructive"}>
+                    {ACCOUNT_STATUS_LABEL[p.status]}
+                  </Badge>
                   <span>{s?.open_leads ?? 0} open leads</span>
-                  <span className={s?.overdue_tasks ? "text-destructive" : ""}>{s?.overdue_tasks ?? 0} overdue</span>
+                  <span className={s?.overdue_tasks ? "text-destructive" : ""}>
+                    {s?.overdue_tasks ?? 0} overdue
+                  </span>
                   <TimeAgo date={p.last_active_at} />
                 </div>
-              </button>
+              </Button>
             );
           })}
         </div>
         <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
           <Table>
-            <TableHeader><TableRow><TableHead>Employee</TableHead><TableHead>Role</TableHead><TableHead>Team</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Open leads</TableHead><TableHead className="text-right">Overdue tasks</TableHead><TableHead>Last active</TableHead></TableRow></TableHeader>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Employee</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Team</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Open leads</TableHead>
+                <TableHead className="text-right">Overdue tasks</TableHead>
+                <TableHead>Last active</TableHead>
+              </TableRow>
+            </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={7}><Loading /></TableCell></TableRow>}
-              {!isLoading && rows.length === 0 && <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No employees match.</TableCell></TableRow>}
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={7}>
+                    <Loading />
+                  </TableCell>
+                </TableRow>
+              )}
+              {!isLoading && rows.length === 0 && (
+                <TableRow>
+                  <TableCell
+                    colSpan={7}
+                    className="py-10 text-center text-sm text-muted-foreground"
+                  >
+                    No employees match.
+                  </TableCell>
+                </TableRow>
+              )}
               {rows.map((p) => {
                 const s = stats.data?.get(p.id);
                 return (
-                  <TableRow key={p.id} className="cursor-pointer" onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })}>
+                  <TableRow
+                    key={p.id}
+                    className="cursor-pointer"
+                    onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })}
+                  >
                     <TableCell>
                       <div className="flex items-center gap-2.5">
-                        <PersonAvatar person={p} className="size-8"/>
-                        <div><p className="font-medium">{personName(p)}</p><p className="text-xs text-muted-foreground">{p.email}</p></div>
+                        <PersonAvatar person={p} className="size-9 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="font-medium">{personName(p)}</p>
+                          <p className="text-xs text-muted-foreground">{p.email}</p>
+                          {p.job_title && (
+                            <p className="text-xs text-muted-foreground">{p.job_title}</p>
+                          )}
+                        </div>
                       </div>
                     </TableCell>
-                    <TableCell><RoleBadge role={p.role} /></TableCell>
-                    <TableCell className="text-sm">{teamsMap.get(p.primary_team_id ?? "")?.name ?? "—"}</TableCell>
-                    <TableCell><Badge variant={p.status === "active" ? "secondary" : "destructive"}>{ACCOUNT_STATUS_LABEL[p.status]}</Badge></TableCell>
+                    <TableCell>
+                      <RoleBadge role={p.role} />
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {teamsMap.get(p.primary_team_id ?? "")?.name ?? "—"}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={p.status === "active" ? "secondary" : "destructive"}>
+                        {ACCOUNT_STATUS_LABEL[p.status]}
+                      </Badge>
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">{s?.open_leads ?? 0}</TableCell>
-                    <TableCell className="text-right tabular-nums">{s?.overdue_tasks ? <span className="text-destructive">{s.overdue_tasks}</span> : 0}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground"><TimeAgo date={p.last_active_at} /></TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {s?.overdue_tasks ? (
+                        <span className="text-destructive">{s.overdue_tasks}</span>
+                      ) : (
+                        0
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      <TimeAgo date={p.last_active_at} />
+                    </TableCell>
                   </TableRow>
                 );
               })}

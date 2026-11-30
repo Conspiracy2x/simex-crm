@@ -51,6 +51,7 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { Empty, Loading, ErrorState, fmtDate } from "./common";
+import { AssetPreview } from "./asset-preview";
 export function AssetWorkspace({
   category,
   leadId,
@@ -167,7 +168,7 @@ export function AssetWorkspace({
   }
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2">
         {!leadId && (
           <div className="space-y-1">
             <Label>Lead / client</Label>
@@ -211,10 +212,10 @@ export function AssetWorkspace({
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
         {canUpload && category === "file" && (
           <Select value={direction} onValueChange={setDirection}>
-            <SelectTrigger className="w-40" aria-label="Upload direction">
+            <SelectTrigger className="w-full sm:w-40" aria-label="Upload direction">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -248,9 +249,7 @@ export function AssetWorkspace({
       ) : (
         <div
           className={
-            category === "picture"
-              ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"
-              : "space-y-2"
+            category === "picture" ? "grid grid-cols-1 gap-3 min-[360px]:grid-cols-2" : "space-y-2"
           }
         >
           {rows.map((a) => (
@@ -268,27 +267,21 @@ export function AssetWorkspace({
         </div>
       )}
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
-        <DialogContent className="flex h-[92dvh] max-w-[96vw] flex-col sm:max-w-[96vw]">
+        <DialogContent className="flex h-[92dvh] max-w-5xl flex-col sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle className="break-all">{preview?.asset.name}</DialogTitle>
+            <DialogDescription>
+              {preview?.asset.mime_type} ·{" "}
+              {preview ? `${(preview.asset.size_bytes / 1024).toFixed(1)} KB` : ""}
+            </DialogDescription>
           </DialogHeader>
-          {preview &&
-            (preview.asset.mime_type.startsWith("image/") ? (
-              <img
-                src={preview.url}
-                alt={preview.asset.name}
-                className="min-h-0 flex-1 object-contain"
-              />
-            ) : preview.asset.mime_type === "application/pdf" ? (
-              <iframe
-                title={preview.asset.name}
-                sandbox=""
-                src={preview.url}
-                className="min-h-0 w-full flex-1"
-              />
-            ) : (
-              <p className="text-muted-foreground">Preview unavailable for this file type.</p>
-            ))}
+          {preview && (
+            <AssetPreview
+              url={preview.url}
+              name={preview.asset.name}
+              mime={preview.asset.mime_type}
+            />
+          )}
           <Button onClick={() => preview && void download(preview.asset)}>
             <Download />
             Download
@@ -400,7 +393,7 @@ function AssetItem({
           </div>
         </Button>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="grid gap-3">
         <div className="min-w-0 flex-1">
           <p className="break-all text-sm font-medium">{a.name}</p>
           <Link
@@ -417,7 +410,7 @@ function AssetItem({
             {uploader} · {fmtDate(a.created_at, true)}
           </p>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="grid grid-cols-4 gap-1 border-t pt-2 [&>button]:w-full [&>button]:min-w-0">
           <Button size="icon" variant="ghost" aria-label={`Preview ${a.name}`} onClick={onOpen}>
             <Eye />
           </Button>

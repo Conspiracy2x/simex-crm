@@ -26,3 +26,13 @@
 - [x] Align and enlarge mobile Created from / Created to controls
 - [x] Add Photon address suggestions with saved coordinates and existing CRM pins (signed-in mobile selection, database readback, pin click and computed territory verified)
 - [x] Hide member map markers after 12 hours without deleting accounts or location history (exact-cutoff timer test and real fresh/13-hour-old markers verified; 33 tests passed)
+
+## November 30 enhancements
+- [ ] Private lead files, sharing, and picture galleries
+- [ ] Independent audited lead progress
+- [ ] Profile pictures, optional employee fields, and first-login setup
+- [ ] Developer role naming without permission changes
+- [ ] Manager and scheduled-task map layers
+- [ ] Scoped attendance with timezone and optional office geofence
+- [ ] Strictly private personal notes
+- [ ] Permission, persistence, regression, and mobile checks

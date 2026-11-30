@@ -161,7 +161,7 @@ export function OwnershipDialog({ lead, open, onOpenChange, mode }: { lead: Lead
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {mode === "request"
-              ? "A manager (same team) or an Owner/Admin (other team) will review the request."
+              ? "A manager (same team) or an Developer/Admin (other team) will review the request."
               : "The previous owner and the full assignment history are preserved."}
           </DialogDescription>
         </DialogHeader>

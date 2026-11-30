@@ -7,23 +7,25 @@ tasks, notifications, reports and an append-only audit trail.
 ## Features
 - **Auth & onboarding:** register → email verification → admin approval (role + team) → active.
   Pending, rejected, suspended and deactivated accounts can't read CRM data (enforced by RLS).
-- **Roles:** Owner, Admin, Manager (scoped to teams they manage), Employee (assigned, shared and own unassigned leads).
+- **Roles:** Developer, Admin, Manager (scoped to teams they manage), Employee (assigned, shared and own unassigned leads).
 - **Map dashboard:** Leaflet + OSM tiles, status-coloured pins with priority marks, clustering,
   layer toggles (leads, territories, employees, visits), search, filters, fit/locate/fullscreen/refresh,
   click-to-add leads, unmapped-leads list, contextual side panel.
 - **Leads:** full record incl. construction fields (project type, value, BOQ), 10-step status workflow,
   Lost reasons, duplicate phone/email detection, CSV import/export, soft delete.
-- **Ownership:** assign/transfer with reasons, transfer requests, cross-team approval by Owner/Admin,
+- **Ownership:** assign/transfer with reasons, transfer requests, cross-team approval by Developer/Admin,
   collaborators (viewer/contributor/editor, same team only), full history.
 - **Territories:** draw/edit polygons stored as PostGIS geometry, overlap detection, automatic
   lead-in-territory labelling — never changes lead ownership.
 - **Tasks & activities:** derived overdue status, automatic site-visit task, a single On-Hold reminder
   that follows the follow-up date and is cancelled when the lead leaves On Hold.
 - **Location sharing:** opt-in, browser-based, only while the tab is open; visible to the employee,
-  their team managers and Owners/Admins.
+  their team managers and Developers/Admins.
 - **Notifications:** in-app, live unread count; hourly database job for overdue tasks and follow-ups due within 24h.
 - **Reports:** KPIs and charts computed in the database under the viewer's permissions.
 - **Audit log:** append-only, written by database functions/triggers.
+
+See [CRM enhancements](docs/ENHANCEMENTS.md) for Files, Pictures, Progress, Attendance, Notes and profile setup.
 
 ## Tech stack
 TanStack Start (React 19, TypeScript, Vite), Tailwind CSS v4, shadcn/ui, Lucide, TanStack Query,
@@ -57,8 +59,8 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/BOOTSTRAP_OWNER.md](docs/
 
 ## Testing
 - `npm test` — unit tests for workflow rules.
-- `bun tests/integration/permissions.e2e.ts` — 74 permission/workflow checks against a real
-  Supabase project with temporary Owner/Admin/Manager/Employee accounts (cleans up after itself).
+- `bun tests/integration/permissions.e2e.ts` — 162 permission/workflow checks against a real
+  Supabase project with temporary Developer/Admin/Manager/Employee accounts (cleans up after itself).
 
 ## Known limitations
 - Browser geolocation stops when the tab is closed or backgrounded; there's no background tracking.

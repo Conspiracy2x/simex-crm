@@ -28,11 +28,13 @@
 - [x] Hide member map markers after 12 hours without deleting accounts or location history (exact-cutoff timer test and real fresh/13-hour-old markers verified; 33 tests passed)
 
 ## November 30 enhancements
-- [ ] Private lead files, sharing, and picture galleries
-- [ ] Independent audited lead progress
-- [ ] Profile pictures, optional employee fields, and first-login setup
-- [ ] Developer role naming without permission changes
-- [ ] Manager and scheduled-task map layers
-- [ ] Scoped attendance with timezone and optional office geofence
-- [ ] Strictly private personal notes
-- [ ] Permission, persistence, regression, and mobile checks
+- [x] Private lead files, sharing, and picture galleries
+- [x] Independent audited lead progress
+- [x] Profile pictures, optional employee fields, and first-login setup
+- [x] Developer role naming without permission changes
+- [x] Manager and scheduled-task map layers
+- [x] Scoped attendance with timezone and optional office geofence
+- [x] Strictly private personal notes
+- [x] Permission, persistence, regression, and mobile checks
+
+Verification: 58 unit tests; 81 original and 81 new real-database checks passed. Signed-in upload, download, preview, copied-link, progress, attendance, note, profile and map checks completed; 320/390/768 layouts checked. Native messaging delivery and Vercel deployment remain unverified. New feature lint passed; repository-wide lint exceeded the available timeout.

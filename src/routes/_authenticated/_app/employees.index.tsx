@@ -6,7 +6,7 @@ import { Loading, NONE, RoleBadge, TimeAgo } from "@/components/crm/common";
 import { NoAccess } from "@/components/crm/no-access";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/crm/person-avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMe } from "@/hooks/use-me";
@@ -65,7 +65,7 @@ function Employees() {
             return (
               <button key={p.id} onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })} className="w-full rounded-xl border bg-card p-3 text-left">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-                  <Avatar className="size-10 shrink-0">{p.avatar_url && <AvatarImage src={p.avatar_url} alt="" />}<AvatarFallback className="text-xs">{initials(p.full_name)}</AvatarFallback></Avatar>
+                  <PersonAvatar person={p} className="size-10 shrink-0"/>
                   <div className="min-w-0"><p className="truncate text-sm font-medium">{personName(p)}</p><p className="truncate text-xs text-muted-foreground">{p.email}</p></div>
                   <RoleBadge role={p.role} />
                 </div>
@@ -92,7 +92,7 @@ function Employees() {
                   <TableRow key={p.id} className="cursor-pointer" onClick={() => navigate({ to: "/employees/$userId", params: { userId: p.id } })}>
                     <TableCell>
                       <div className="flex items-center gap-2.5">
-                        <Avatar className="size-8">{p.avatar_url && <AvatarImage src={p.avatar_url} alt="" />}<AvatarFallback className="text-xs">{initials(p.full_name)}</AvatarFallback></Avatar>
+                        <PersonAvatar person={p} className="size-8"/>
                         <div><p className="font-medium">{personName(p)}</p><p className="text-xs text-muted-foreground">{p.email}</p></div>
                       </div>
                     </TableCell>

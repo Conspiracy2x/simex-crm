@@ -174,7 +174,7 @@ function LeadDetailInner({ lead, access, compact, onClose, onShowOnMap }: { lead
       </div>
 
       <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col gap-0">
-        <TabsList className="mx-3 mt-3 sm:mx-4 grid grid-cols-3 sm:grid-cols-6 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
+        <TabsList className="mx-3 mt-3 h-auto shrink-0 sm:mx-4 grid grid-cols-3 gap-1 sm:grid-cols-6 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:text-sm">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="tasks">Tasks{openTasks.length > 0 && <span className="ml-1 text-xs text-muted-foreground">{openTasks.length}</span>}</TabsTrigger>

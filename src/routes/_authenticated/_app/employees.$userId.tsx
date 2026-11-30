@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageBody } from "@/components/crm/app-shell";
 import { ErrorState, KV, Loading, RoleBadge, Section, StatusBadge, TimeAgo, fmtDate } from "@/components/crm/common";
 import { MemberActionsMenu } from "@/components/crm/member-actions";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/crm/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { usePeople, useMemberships, useTeamsMap, personName } from "@/hooks/use-directory";
 import { useMemberStats } from "@/hooks/use-member-stats";
@@ -65,7 +65,7 @@ function EmployeePage() {
     <PageBody className="mx-auto max-w-5xl space-y-6">
       <Link to="/employees" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /> Employees</Link>
       <div className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:flex-row sm:items-center">
-        <Avatar className="size-16">{p.avatar_url && <AvatarImage src={p.avatar_url} alt="" />}<AvatarFallback className="text-lg">{initials(p.full_name)}</AvatarFallback></Avatar>
+        <PersonAvatar person={p} className="size-16"/>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold">{personName(p)}</h1>
           <p className="text-sm text-muted-foreground">{p.email}{p.phone ? ` · ${p.phone}` : ""}</p>
@@ -85,6 +85,8 @@ function EmployeePage() {
         <div className="space-y-6 rounded-xl border bg-card p-5">
           <Section title="Profile">
             <dl>
+              <KV label="Designation">{p.job_title || "—"}</KV>
+              <KV label="Gender">{p.gender?.replaceAll("_", " ") || "—"}</KV>
               <KV label="Primary team">{teams.get(p.primary_team_id ?? "")?.name ?? "—"}</KV>
               <KV label="Manager">{managers.length ? managers.map((m) => personName(m)).join(", ") : "—"}</KV>
               {managed.length > 0 && <KV label="Manages">{managed.join(", ")}</KV>}

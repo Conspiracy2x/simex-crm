@@ -1,5 +1,13 @@
 # SIMEX CRM roadmap
 
+## November 30 UI/UX review
+- [ ] Shared navigation, forms, dialogs, lead details and desktop/mobile section layouts
+- [ ] Expandable seven-icon map toolbar, independent layers and priority filters
+- [ ] Browser-supported file and picture previews
+- [ ] Permission-safe team deletion and relationship checks
+- [ ] Male/Female selection without changing stored profiles
+- [ ] Signed-in desktop/mobile verification and regression tests
+
 - [x] Database: schema, PostGIS (extensions schema), RLS, permission helpers, workflow RPCs, triggers, audit, notifications
 - [x] Hourly reminder job (overdue tasks / upcoming follow-ups) via pg_cron
 - [x] Auth: register, login, verify email, forgot/reset password, logout, pending approval screen

@@ -5,6 +5,7 @@ import {
   isTaskLayerVisible,
   matchesMapPriority,
   toggleMapCategory,
+  toggleMapPriority,
   type MapCategory,
 } from "@/lib/map-layer-rules";
 import {
@@ -358,9 +359,17 @@ function MapPage() {
 
   function toggleToolbar(key: MapToolbarKey) {
     if (key === "high" || key === "medium") {
-      setPriorities((p) => ({ ...p, [key]: !p[key] }));
+      setPriorities((p) => toggleMapPriority(key, p));
+      setFilters((f) => ({ ...f, priorities: [] }));
+      setOpenCategory(null);
+      setSelectedRecord(null);
+      setTab("results");
+      setLayers((s) => ({ ...s, leads: true }));
+      if (isMobile) setMobileSideOpen(true);
+      else setSideOpen(true);
       return;
     }
+    setMobileSideOpen(false);
     const next = toggleMapCategory(key, layers, openCategory);
     setLayers(next.layers);
     setOpenCategory(next.openCategory);
@@ -461,6 +470,12 @@ function MapPage() {
   }, [selectedPosition?.id, selectedPosition?.latitude, selectedPosition?.longitude]);
 
   const filterCount = countActiveFilters(filters);
+  function changeLeadFilters(next: LeadFilters) {
+    if (JSON.stringify(next.priorities ?? []) !== JSON.stringify(filters.priorities ?? [])) {
+      setPriorities(DEFAULT_PRIORITY_FILTERS);
+    }
+    setFilters(next);
+  }
 
   const side = (
     <div className="flex h-full flex-col">
@@ -557,7 +572,7 @@ function MapPage() {
           <TabsContent value="filters" className="mt-0">
             <LeadFilterFields
               value={filters}
-              onChange={setFilters}
+              onChange={changeLeadFilters}
               territories={terrQ.data ?? []}
               showSearch={false}
             />
@@ -808,6 +823,9 @@ function MapPage() {
                   layers={layers}
                   priorities={priorities}
                   openCategory={openCategory}
+                  priorityPanelOpen={
+                    !openCategory && tab === "results" && (isMobile ? mobileSideOpen : sideOpen)
+                  }
                   onToggle={toggleToolbar}
                 />
               </div>

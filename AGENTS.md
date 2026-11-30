@@ -51,9 +51,11 @@ use the editor.
 - Attendance and progress writes use authenticated SQL workflows with server timestamps, audit entries and row locks; why: clients cannot forge times or bypass duplicate-session rules.
 - Personal notes are author-only under RLS with no administrative exception; why: personal privacy is independent of role hierarchy.
 - New approved accounts complete profile setup before the app shell shows content; existing active profiles are migrated as complete, and profile writes never accept roles or teams.
-- Map toolbar state shares existing layer switches; site visits partition task kinds and priority filters use the existing normal value for Medium, combining with OR; why: independent toggles must not rewrite data or duplicate markers.
+- Map toolbar state shares existing layer switches; site visits partition task kinds and toolbar priorities replace one another using the existing normal value for Medium, while the full priority selector still supports OR; why: switching toolbar priorities must not retain the previous selection or rewrite data.
 - Team deletion uses an organization-scoped admin-only RPC with a row lock and rejects any current or historical reference; why: deleting a team must never implicitly unassign people or erase relationships.
 - Browser PDF previews use lazy PDF.js canvas rendering and text previews render as plain text; why: mobile viewers need no plugins and uploaded content must not execute as HTML.
 - Map toolbar categories open record panels built from already-scoped queries; a click on an active category with its panel open turns the layer off, while closing the panel or hiding a territory never changes stored data; why: panels must not widen access or reset other filters.
 - Polygon drawing restarts itself on geoman `pm:drawend` while the page is still in draw mode, and selection only swaps marker icons; why: undoing the first point otherwise ends drawing silently, and rebuilding cluster layers cancels fly-to.
 - The desktop sidebar is icon-only on /map and shows labels elsewhere; why: the map needs the room.
+- Only an open map panel uses the toolbar's primary selected style; active layers use a secondary indicator and priority clicks reveal shared lead results; why: enabled layers and the current panel are distinct states.
+- Lead tab visibility is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.

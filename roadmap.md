@@ -1,5 +1,17 @@
 # SIMEX CRM roadmap
 
+## November 30 additional UI fixes
+- [x] Align the Map rail logo, navigation and notification controls
+- [x] Separate selected category highlights from active layers
+- [x] Reveal matching lead results and replace the previous High/Medium selection
+- [x] Stabilize mobile lead tab hide/show without overlap or scroll flicker
+- [x] Verify signed-in desktop/mobile interactions and run focused regression tests
+- [x] Check all shared entry points for these UI rules without changing permissions or settled records
+
+Checked rule: only the current open map panel has the main selection highlight; priority lists and pins agree; phone navigation never overlays lead details. Read the shared app shell (desktop rail and mobile header), seven-icon toolbar, five-category panel, map results/filters/layers, shared query filters, marker renderer, map detail sheets, full lead page and shared tabs. Fixed the shared selection and scroll behavior. Read the Leads list/export and Territories map: their independent multi-select/territory filters already use their own matching query data and do not use the affected toolbar or hide/show navigation, so they remain unchanged. These UI interactions do not invoke a background job or database workflow; no schema, permissions or settled records changed.
+
+Verified signed in at 1189×858 and 320/390/768×760: rail center alignment, all five category switches, retained active layers, High→Medium with hidden desktop/phone lists, matching markers, and non-overlapping stable tabs in both map sheets and full lead pages. 78 unit tests and 81 fixture permission checks passed; changed-file lint has no errors; preview build OK. Isolated test organization and records removed.
+
 ## November 30 UI/UX review
 - [x] Shared navigation, forms, dialogs, lead details and desktop/mobile section layouts
 - [x] Expandable seven-icon map toolbar, independent layers and priority filters

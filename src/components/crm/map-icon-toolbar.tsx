@@ -29,6 +29,7 @@ export function MapIconToolbar({
   layers,
   priorities,
   openCategory,
+  priorityPanelOpen,
   onToggle,
 }: {
   expanded: boolean;
@@ -36,6 +37,7 @@ export function MapIconToolbar({
   layers: MapLayers;
   priorities: MapPriorityFilters;
   openCategory: MapCategory | null;
+  priorityPanelOpen: boolean;
   onToggle: (key: MapToolbarKey) => void;
 }) {
   const isActive = (key: MapToolbarKey) =>
@@ -75,6 +77,8 @@ export function MapIconToolbar({
       >
         {CONTROLS.map(({ key, label, icon: Icon }, i) => {
           const active = isActive(key);
+          const selected =
+            key === "high" || key === "medium" ? active && priorityPanelOpen : openCategory === key;
           return (
             <Tooltip key={key}>
               <TooltipTrigger asChild>
@@ -83,13 +87,15 @@ export function MapIconToolbar({
                   variant="ghost"
                   style={{ transitionDelay: expanded ? `${i * 25}ms` : "0ms" }}
                   className={cn(
-                    "size-10 rounded-lg transition-[background-color,color,opacity,transform] duration-200 [&_svg]:size-[18px]",
+                    "relative size-10 rounded-lg transition-[background-color,color,opacity,transform] duration-200 [&_svg]:size-[18px]",
                     expanded ? "translate-x-0 opacity-100" : "-translate-x-1 opacity-0",
-                    active && MAP_CONTROL_ACTIVE,
-                    openCategory === key && "ring-2 ring-ring ring-offset-1 ring-offset-card",
+                    active && !selected && "bg-accent text-primary",
+                    selected && MAP_CONTROL_ACTIVE,
                   )}
                   aria-label={label}
                   aria-pressed={active}
+                  data-selected={selected}
+                  aria-expanded={selected}
                   onClick={() => onToggle(key)}
                 >
                   <Icon
@@ -98,6 +104,12 @@ export function MapIconToolbar({
                       !active && key === "medium" && "text-warning",
                     )}
                   />
+                  {active && !selected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-1 size-1 rounded-full bg-primary"
+                    />
+                  )}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>{label}</TooltipContent>

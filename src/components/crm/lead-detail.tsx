@@ -1,8 +1,9 @@
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
 import { PersonIdentity } from "./person-avatar";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useLeadTabVisibility } from "@/hooks/use-lead-tab-visibility";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -141,9 +142,12 @@ function LeadDetailInner({
   >(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
   const hideTabsOnScroll = useIsMobile(1024);
-  const [tabsHidden, setTabsHidden] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const lastScroll = useRef(0);
+  const {
+    hidden: tabsHidden,
+    scrollRef,
+    onScroll: onDetailScroll,
+    reset: resetTabs,
+  } = useLeadTabVisibility(hideTabsOnScroll, lead.id);
 
   const isMgr = access === "admin" || access === "manager";
   const canEdit = ["admin", "manager", "owner", "creator", "editor"].includes(access ?? "");
@@ -198,17 +202,6 @@ function LeadDetailInner({
 
   const tasks = detail.data?.tasks ?? [];
   const openTasks = tasks.filter((t) => t.status === "pending" || t.status === "in_progress");
-
-  // Phones: hide the tab bar while reading downward, bring it back on any upward scroll or at the top.
-  function onDetailScroll(e: React.UIEvent<HTMLDivElement>) {
-    const top = e.currentTarget.scrollTop;
-    const delta = top - lastScroll.current;
-    lastScroll.current = top;
-    if (!hideTabsOnScroll) return;
-    if (top < 24) setTabsHidden(false);
-    else if (delta > 6) setTabsHidden(true);
-    else if (delta < -6) setTabsHidden(false);
-  }
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -386,46 +379,45 @@ function LeadDetailInner({
       <Tabs
         defaultValue="overview"
         className="flex min-h-0 flex-1 flex-col gap-0"
-        onValueChange={() => {
-          scrollRef.current?.scrollTo({ top: 0 });
-          setTabsHidden(false);
-        }}
+        onValueChange={resetTabs}
       >
         <div
           data-testid="lead-tabs"
           data-hidden={tabsHidden}
           className={cn(
-            "grid shrink-0 transition-[grid-template-rows,opacity] duration-200 ease-out",
-            tabsHidden ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] border-b opacity-100",
+            "grid min-h-0 shrink-0 overflow-hidden bg-card transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+            tabsHidden ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
           )}
           inert={tabsHidden}
         >
           <div className="min-h-0 overflow-hidden">
-            <TabsList
-              className={cn(
-                "mx-3 my-3 grid h-auto w-[calc(100%-1.5rem)] grid-cols-3 gap-1 sm:mx-4 sm:w-[calc(100%-2rem)] [&>button]:min-h-10 [&>button]:px-2 [&>button]:text-sm",
-                !compact && "lg:grid-cols-6",
-              )}
-            >
-              <TabsTrigger value="overview">Overview</TabsTrigger>
-              <TabsTrigger value="activity">Activity</TabsTrigger>
-              <TabsTrigger value="tasks">
-                Tasks
-                {openTasks.length > 0 && (
-                  <span className="ml-1 text-xs text-muted-foreground">{openTasks.length}</span>
+            <div className="border-b">
+              <TabsList
+                className={cn(
+                  "mx-3 my-3 grid h-auto w-[calc(100%-1.5rem)] grid-cols-3 gap-1 sm:mx-4 sm:w-[calc(100%-2rem)] [&>button]:min-h-10 [&>button]:px-2 [&>button]:text-sm",
+                  !compact && "lg:grid-cols-6",
                 )}
-              </TabsTrigger>
-              <TabsTrigger value="history">History</TabsTrigger>
-              <TabsTrigger value="files">Files</TabsTrigger>
-              <TabsTrigger value="pictures">Pictures</TabsTrigger>
-            </TabsList>
+              >
+                <TabsTrigger value="overview">Overview</TabsTrigger>
+                <TabsTrigger value="activity">Activity</TabsTrigger>
+                <TabsTrigger value="tasks">
+                  Tasks
+                  {openTasks.length > 0 && (
+                    <span className="ml-1 text-xs text-muted-foreground">{openTasks.length}</span>
+                  )}
+                </TabsTrigger>
+                <TabsTrigger value="history">History</TabsTrigger>
+                <TabsTrigger value="files">Files</TabsTrigger>
+                <TabsTrigger value="pictures">Pictures</TabsTrigger>
+              </TabsList>
+            </div>
           </div>
         </div>
         <div
           ref={scrollRef}
           onScroll={onDetailScroll}
           data-testid="lead-detail-scroll"
-          className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [overflow-anchor:none] sm:p-4"
         >
           <TabsContent value="overview" className="mt-0 space-y-5">
             <Section title="Contact">

@@ -14,6 +14,10 @@ export function isMemberLayerVisible(role: string, layers: MapLayers) {
 
 export type MapPriorityFilters = { high: boolean; medium: boolean };
 export const DEFAULT_PRIORITY_FILTERS: MapPriorityFilters = { high: false, medium: false };
+/** Toolbar priorities replace one another; clicking the same priority clears it. */
+export function toggleMapPriority(key: keyof MapPriorityFilters, filters: MapPriorityFilters) {
+  return { high: key === "high" && !filters.high, medium: key === "medium" && !filters.medium };
+}
 // The existing CRM stores Medium priority as "normal"; never rewrite stored priorities.
 export function matchesMapPriority(priority: string, filters: MapPriorityFilters) {
   return (

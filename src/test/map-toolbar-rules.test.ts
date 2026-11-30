@@ -6,6 +6,7 @@ import {
   isTaskLayerVisible,
   matchesMapPriority,
   toggleMapCategory,
+  toggleMapPriority,
 } from "@/lib/map-layer-rules";
 import { GENDER_OPTIONS, genderSelection } from "@/lib/profile-options";
 
@@ -85,5 +86,28 @@ describe("map toolbar category panels", () => {
     expect(r.layers.employees).toBe(true);
     expect(r.layers.tasks).toBe(true);
     expect(r.openCategory).toBe("tasks");
+  });
+});
+
+describe("toolbar priority selection", () => {
+  it("switching from High to Medium removes High and matches only Normal leads", () => {
+    const next = toggleMapPriority("medium", { high: true, medium: false });
+    expect(next).toEqual({ high: false, medium: true });
+    expect(["high", "normal", "low"].filter((p) => matchesMapPriority(p, next))).toEqual([
+      "normal",
+    ]);
+  });
+  it("switching from Medium to High removes Medium and matches only High leads", () => {
+    const next = toggleMapPriority("high", { high: false, medium: true });
+    expect(next).toEqual({ high: true, medium: false });
+    expect(["high", "normal", "low"].filter((p) => matchesMapPriority(p, next))).toEqual(["high"]);
+  });
+  it("clicking the same priority again clears it", () => {
+    expect(toggleMapPriority("high", { high: true, medium: false })).toEqual(
+      DEFAULT_PRIORITY_FILTERS,
+    );
+    expect(toggleMapPriority("medium", { high: false, medium: true })).toEqual(
+      DEFAULT_PRIORITY_FILTERS,
+    );
   });
 });

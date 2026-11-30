@@ -225,7 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const bell = (
     <Link
       to="/notifications"
-      className="relative flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/80 hover:bg-sidebar-accent"
+      className="relative flex size-10 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent"
       aria-label={`Notifications (${unread} unread)`}
     >
       <Bell className="size-[18px]" />
@@ -251,11 +251,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             to="/map"
             className={cn(
               "mb-4 flex items-center gap-3 text-sm font-bold",
-              compactRail ? "justify-center" : "px-5",
+              compactRail ? "mx-auto size-10 justify-center" : "px-5",
             )}
             aria-label="SIMEX CRM home"
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+            <span className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               SX
             </span>
             {!compactRail && <span className="truncate">SIMEX CRM</span>}
@@ -263,7 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav
             className={cn(
               "flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto",
-              compactRail ? "px-2" : "px-3",
+              compactRail ? "items-center px-2" : "px-3",
             )}
             aria-label="Main"
           >
@@ -278,7 +278,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             className={cn(
               "mt-3 flex items-center gap-2 border-t pt-3",
-              compactRail ? "flex-col px-2" : "justify-between px-5",
+              compactRail ? "w-full flex-col px-2" : "justify-between px-5",
             )}
           >
             {bell}

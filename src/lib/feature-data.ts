@@ -93,6 +93,12 @@ export async function assetUrl(a: LeadAsset, download = false) {
   if (error) throw error;
   return data.signedUrl;
 }
+/** In-app viewing: downloads with the signed-in session, so removed access stops working immediately. */
+export async function assetViewUrl(a: LeadAsset) {
+  const { data, error } = await supabase.storage.from("lead-assets").download(a.storage_path);
+  if (error) throw error;
+  return URL.createObjectURL(data);
+}
 export async function uploadAsset(
   file: File,
   leadId: string,

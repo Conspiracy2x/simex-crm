@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -21,16 +22,21 @@ export function PersonAvatar({
     queryKey: ["avatar", path],
     enabled: !!path,
     staleTime: 10 * 60000,
-    refetchInterval: 10 * 60000,
-    queryFn: async () => {
+        queryFn: async () => {
       if (!path) return null;
-      const { data, error } = await supabase.storage
-        .from("profile-pictures")
-        .createSignedUrl(path, 900);
+      // Download with the signed-in session (checked by storage rules each time)
+      // instead of issuing a reusable signed link.
+      const { data, error } = await supabase.storage.from("profile-pictures").download(path);
       if (error) throw error;
-      return data.signedUrl;
+      return URL.createObjectURL(data);
     },
   });
+  useEffect(() => {
+    const u = q.data;
+    return () => {
+      if (u) setTimeout(() => URL.revokeObjectURL(u), 60000);
+    };
+  }, [q.data]);
   const url = q.data ?? person?.avatar_url;
   return (
     <Avatar className={`shrink-0 ${className}`}>

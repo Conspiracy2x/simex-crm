@@ -59,3 +59,5 @@ use the editor.
 - The desktop sidebar is icon-only on /map and shows labels elsewhere; why: the map needs the room.
 - Only an open map panel uses the toolbar's primary selected style; active layers use a secondary indicator and priority clicks reveal shared lead results; why: enabled layers and the current panel are distinct states.
 - Lead tab visibility is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.
+- Profile photos and in-app lead file previews download through the signed-in session; only the explicit Share action issues a signed link; why: removed access must stop working immediately.
+- Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.

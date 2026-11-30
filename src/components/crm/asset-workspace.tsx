@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   assetsOptions,
   assetUrl,
+  assetViewUrl,
   uploadAsset,
   ASSET_MIMES,
   IMAGE_MIMES,
@@ -103,7 +104,7 @@ export function AssetWorkspace({
   }
   async function open(a: LeadAsset) {
     try {
-      setPreview({ asset: a, url: await assetUrl(a) });
+      setPreview({ asset: a, url: await assetViewUrl(a) });
     } catch (e) {
       toast.error((e as { message: string }).message);
     }
@@ -371,9 +372,8 @@ function AssetItem({
   const image = useQuery({
     queryKey: ["asset-thumb", a.id],
     enabled: a.category === "picture",
-    queryFn: () => assetUrl(a),
+    queryFn: () => assetViewUrl(a),
     staleTime: 10 * 60000,
-    refetchInterval: 10 * 60000,
   });
   return (
     <article className="min-w-0 rounded-lg border bg-card p-3">

@@ -1,0 +1,210 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Inbox as InboxIcon, Loader2, PenSquare, RefreshCw, Search, Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { useMe } from "@/hooks/use-me";
+import { cn } from "@/lib/utils";
+import { refreshCommunications } from "@/lib/communications.functions";
+import { commAccountsOptions, contactLabel, conversationsOptions, useCommDoorbell, type Conversation } from "@/lib/comm/data";
+import { isUnread } from "@/lib/comm/rules";
+import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
+import { ChannelIcon } from "./parts";
+import { Thread } from "./thread";
+import { InfoPanel } from "./info-panel";
+import { NewConversationDialog } from "./new-conversation";
+
+export type InboxSearch = {
+  c?: string | undefined;
+  channel?: "all" | "whatsapp" | "email" | undefined;
+  q?: string | undefined;
+  unread?: boolean | undefined;
+  mine?: boolean | undefined;
+};
+
+export function Inbox({ search }: { search: InboxSearch }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const navigate = useNavigate({ from: "/communications/" });
+  const accounts = useQuery(commAccountsOptions);
+  const convs = useQuery(conversationsOptions);
+  const refresh = useServerFn(refreshCommunications);
+  const [syncing, setSyncing] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const [q, setQ] = useState(search.q ?? "");
+  useCommDoorbell(me.profile.organization_id);
+
+  const setSearch = (patch: Partial<InboxSearch>) =>
+    navigate({ to: ".", search: (prev: InboxSearch) => ({ ...prev, ...patch }), replace: true });
+
+  async function sync(manual: boolean) {
+    setSyncing(true);
+    try {
+      const r = await refresh({ data: { mail: true } });
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      if (manual) {
+        if (r.errors.length) toast.error(r.errors.join("\n"));
+        else toast.success(r.imported ? `${r.imported} new email${r.imported === 1 ? "" : "s"}` : "Everything is up to date");
+      }
+    } catch (e) {
+      if (manual) toast.error((e as Error).message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+  useEffect(() => {
+    void sync(false);
+    const t = setInterval(() => void sync(false), 120_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => { if ((search.q ?? "") !== q) setSearch({ q: q || undefined }); }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
+  const accountsById = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data]);
+  const list = useMemo(() => {
+    const term = (search.q ?? "").toLowerCase().trim();
+    const reads = convs.data?.reads ?? new Map<string, string>();
+    return (convs.data?.conversations ?? [])
+      .map((c) => ({ c, unread: isUnread(c.last_inbound_at, reads.get(c.id)) }))
+      .filter(({ c, unread }) =>
+        (!search.channel || search.channel === "all" || c.channel === search.channel) &&
+        (!search.unread || unread) &&
+        (!search.mine || c.assigned_to === me.id || accountsById.get(c.account_id)?.owner_id === me.id) &&
+        (!term ||
+          [c.contact_name, c.contact_address, c.subject, c.last_message_preview].some((v) => (v ?? "").toLowerCase().includes(term))),
+      );
+  }, [convs.data, search.channel, search.unread, search.mine, search.q, me.id, accountsById]);
+  const unreadTotal = list.filter((x) => x.unread).length;
+  const selected: Conversation | undefined = convs.data?.conversations.find((c) => c.id === search.c);
+  const noAccounts = accounts.data && accounts.data.filter((a) => a.status !== "disconnected").length === 0;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b bg-card px-4 py-3 sm:px-6">
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-semibold">Communications</h1>
+          <p className="hidden text-sm text-muted-foreground sm:block">WhatsApp and email with clients, linked to your leads.</p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button variant="outline" size="icon" onClick={() => sync(true)} disabled={syncing} aria-label="Check for new messages">
+            {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+          </Button>
+          <Button variant="outline" size="icon" asChild aria-label="Communication settings">
+            <Link to="/communications/settings"><Settings2 /></Link>
+          </Button>
+          <Button onClick={() => setNewOpen(true)}><PenSquare /> <span className="hidden sm:inline">New message</span></Button>
+        </div>
+      </div>
+      {noAccounts && (
+        <div className="shrink-0 border-b bg-accent/40 px-4 py-2 text-sm sm:px-6">
+          No communication accounts are connected yet.{" "}
+          <Link to="/communications/settings" className="font-medium underline">Open settings</Link> to connect WhatsApp or your mailbox.
+        </div>
+      )}
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_20rem]">
+        <aside className={cn("flex min-h-0 flex-col border-r bg-card", selected && "hidden lg:flex")} data-testid="comm-list">
+          <div className="space-y-2 border-b p-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Search conversations" placeholder="Search name, number, email…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
+            </div>
+            <ToggleGroup type="single" variant="outline" size="sm" value={search.channel ?? "all"} onValueChange={(v) => v && setSearch({ channel: v === "all" ? undefined : (v as InboxSearch["channel"]) })} className="grid w-full grid-cols-3">
+              <ToggleGroupItem value="all">All</ToggleGroupItem>
+              <ToggleGroupItem value="whatsapp">WhatsApp</ToggleGroupItem>
+              <ToggleGroupItem value="email">Email</ToggleGroupItem>
+            </ToggleGroup>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <div className="flex items-center gap-2">
+                <Switch id="comm-unread" checked={!!search.unread} onCheckedChange={(v) => setSearch({ unread: v || undefined })} />
+                <Label htmlFor="comm-unread">Unread{unreadTotal ? ` (${unreadTotal})` : ""}</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch id="comm-mine" checked={!!search.mine} onCheckedChange={(v) => setSearch({ mine: v || undefined })} />
+                <Label htmlFor="comm-mine">Mine</Label>
+              </div>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {convs.isLoading && <Loading />}
+            {convs.error && <div className="p-3"><ErrorState error={convs.error} /></div>}
+            {list.length === 0 && !convs.isLoading && (
+              <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
+                <InboxIcon className="size-8" />
+                {convs.data?.conversations.length ? "No conversations match these filters." : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
+              </div>
+            )}
+            <ul>
+              {list.map(({ c, unread }) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSearch({ c: c.id })}
+                    className={cn(
+                      "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 border-b px-3 py-3 text-left transition-colors hover:bg-muted/60",
+                      c.id === search.c && "bg-accent/60",
+                    )}
+                    aria-current={c.id === search.c ? "true" : undefined}
+                  >
+                    <ChannelIcon channel={c.channel} className="mt-0.5 size-4" />
+                    <span className="min-w-0">
+                      <span className={cn("block truncate text-sm", unread ? "font-semibold" : "font-medium")}>{contactLabel(c)}</span>
+                      {c.channel === "email" && c.subject && <span className="block truncate text-xs">{c.subject}</span>}
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {c.last_direction === "outbound" ? "You: " : ""}{c.last_message_preview ?? "No messages yet"}
+                      </span>
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {c.lead_id && <span className="rounded bg-primary/10 px-1.5 text-[10px] font-medium text-primary">Lead</span>}
+                        {!c.lead_id && c.lead_match === "multiple" && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Choose lead</span>}
+                        {c.assigned_to === me.id && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
+                      </span>
+                    </span>
+                    <span className="flex flex-col items-end gap-1 text-[11px] text-muted-foreground">
+                      <TimeAgo date={c.last_message_at} />
+                      {unread && <span className="size-2.5 rounded-full bg-primary" aria-label="Unread" />}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+        <section className={cn("min-h-0 min-w-0", !selected && "hidden lg:block")}>
+          {selected ? (
+            <Thread
+              conversation={selected}
+              account={accountsById.get(selected.account_id)}
+              onBack={() => setSearch({ c: undefined })}
+              onInfo={() => setInfoOpen(true)}
+            />
+          ) : search.c && convs.isSuccess ? (
+            <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">This conversation doesn't exist or you no longer have access to it.</div>
+          ) : (
+            <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">Choose a conversation to read and reply.</div>
+          )}
+        </section>
+        <aside className="hidden min-h-0 overflow-y-auto border-l bg-card xl:block">
+          {selected ? <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} /> : null}
+        </aside>
+      </div>
+      <Sheet open={infoOpen && !!selected} onOpenChange={setInfoOpen}>
+        <SheetContent side="right" className="w-full max-w-sm overflow-y-auto p-0 xl:hidden">
+          <SheetTitle className="px-4 pt-4">Conversation details</SheetTitle>
+          {selected && <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} />}
+        </SheetContent>
+      </Sheet>
+      <NewConversationDialog open={newOpen} onOpenChange={setNewOpen} />
+    </div>
+  );
+}

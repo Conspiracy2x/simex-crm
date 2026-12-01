@@ -1,0 +1,322 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { CheckCircle2, Loader2, Mail, MessageCircle, PlugZap, RefreshCw, TriangleAlert, Unplug } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useMe } from "@/hooks/use-me";
+import { usePeopleMap, personName } from "@/hooks/use-directory";
+import { errMsg } from "@/lib/crm";
+import {
+  connectMailbox, connectWhatsApp, refreshCommunications, requestWhatsAppHistory, updateMailboxSignature,
+} from "@/lib/communications.functions";
+import { commAccountsOptions, type CommAccount } from "@/lib/comm/data";
+import { TimeAgo } from "@/components/crm/common";
+
+export const DEFAULT_MAIL_SERVER = { host: "premium149.web-hosting.com", imapPort: 993, smtpPort: 465 };
+
+function StatusPill({ a }: { a: CommAccount }) {
+  if (a.status === "connected" && a.sync_status !== "error")
+    return <Badge className="gap-1 bg-primary/15 text-primary hover:bg-primary/15"><CheckCircle2 className="size-3" /> Connected</Badge>;
+  if (a.status === "disconnected") return <Badge variant="outline">Disconnected</Badge>;
+  return <Badge variant="destructive" className="gap-1"><TriangleAlert className="size-3" /> Needs attention</Badge>;
+}
+
+function Disconnect({ a, label }: { a: CommAccount; label: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  async function go() {
+    const { error } = await supabase.rpc("comm_disconnect_account", { _account: a.id });
+    if (error) return void toast.error(errMsg(error));
+    await qc.invalidateQueries({ queryKey: ["comm"] });
+    toast.success(`${label} disconnected`);
+  }
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}><Unplug /> Disconnect</Button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Existing conversations stay in the CRM. New messages stop arriving and replies are blocked until it is connected again.
+              {a.channel === "email" && " The stored mailbox password is deleted."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={go}>Disconnect</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+export function CommunicationSettings() {
+  const me = useMe();
+  const people = usePeopleMap();
+  const qc = useQueryClient();
+  const { data: accounts = [], isLoading } = useQuery(commAccountsOptions);
+  const wa = accounts.find((a) => a.channel === "whatsapp");
+  const myBox = accounts.find((a) => a.channel === "email" && a.owner_id === me.id);
+  const others = accounts.filter((a) => a.channel === "email" && a.owner_id !== me.id);
+  const connectWa = useServerFn(connectWhatsApp);
+  const history = useServerFn(requestWhatsAppHistory);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const lastEvent = useQuery({
+    queryKey: ["comm", "webhook-health"],
+    enabled: me.isAdmin,
+    queryFn: async () => {
+      const [{ data: last }, { count: pending }] = await Promise.all([
+        supabase.from("whatsapp_webhook_events").select("received_at, event").order("received_at", { ascending: false }).limit(1).maybeSingle(),
+        supabase.from("whatsapp_webhook_events").select("id", { count: "exact", head: true }).is("processed_at", null),
+      ]);
+      return { last, pending: pending ?? 0 };
+    },
+  });
+
+  async function run(key: string, fn: () => Promise<{ ok: boolean; error?: string; info?: string }>, success: string) {
+    setBusy(key);
+    try {
+      const r = await fn();
+      if (!r.ok) throw new Error(r.error);
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      toast.success(r.info ?? success);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const waSettings = (wa?.settings ?? {}) as Record<string, unknown>;
+  const waConnectedAt = typeof waSettings["connected_at"] === "string" ? waSettings["connected_at"] : null;
+  const historyOpen = waConnectedAt ? Date.now() - Date.parse(waConnectedAt) < 24 * 3600_000 : false;
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5 text-primary" /> WhatsApp Business</CardTitle>
+          <CardDescription>One business number for the organization. Developers and Admins connect it; conversations follow lead access and assignment.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          {isLoading ? <Loader2 className="size-4 animate-spin" /> : wa ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill a={wa} />
+                <span className="font-medium">{wa.display_name}</span>
+                <span className="text-muted-foreground">+{wa.address}</span>
+              </div>
+              {wa.last_error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{wa.last_error}</p>}
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+                <dt className="text-muted-foreground">Also on the phone app</dt><dd>{waSettings["is_on_biz_app"] ? "Yes — messages sent from the phone appear here too" : "No"}</dd>
+                <dt className="text-muted-foreground">Quality rating</dt><dd>{String(waSettings["quality_rating"] ?? "—")}</dd>
+                {me.isAdmin && (
+                  <>
+                    <dt className="text-muted-foreground">Last delivery received</dt>
+                    <dd>{lastEvent.data?.last ? <TimeAgo date={lastEvent.data.last.received_at} /> : "None yet"}</dd>
+                    <dt className="text-muted-foreground">Waiting to retry</dt><dd>{lastEvent.data?.pending ?? 0}</dd>
+                  </>
+                )}
+              </dl>
+              {me.isAdmin && (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={busy === "wa"} onClick={() => run("wa", () => connectWa(), "WhatsApp details refreshed")}>
+                    {busy === "wa" ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh details
+                  </Button>
+                  {!!waSettings["is_on_biz_app"] && (
+                    <Button size="sm" variant="outline" disabled={busy === "hist" || !historyOpen}
+                      title={historyOpen ? undefined : "WhatsApp only allows this within 24 hours of connecting the number"}
+                      onClick={() => run("hist", () => history(), "History import requested")}>
+                      {busy === "hist" && <Loader2 className="animate-spin" />} Import past chats
+                    </Button>
+                  )}
+                  <Disconnect a={wa} label="WhatsApp" />
+                </div>
+              )}
+            </>
+          ) : me.isAdmin ? (
+            <div className="space-y-3">
+              <p>The SIMEX WhatsApp Business number is linked to this app. Connect it to the CRM to start receiving and sending messages.</p>
+              <Button disabled={busy === "wa"} onClick={() => run("wa", () => connectWa(), "WhatsApp connected")}>
+                {busy === "wa" ? <Loader2 className="animate-spin" /> : <PlugZap />} Connect WhatsApp
+              </Button>
+            </div>
+          ) : (
+            <p className="text-muted-foreground">WhatsApp isn't connected yet. Ask a Developer or Admin to connect it.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> My work mailbox</CardTitle>
+          <CardDescription>Your own email account. Only you can read its unlinked threads; linking a thread to a lead shares it with people who can see that lead.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          {myBox && myBox.status !== "disconnected" ? <MailboxStatus a={myBox} /> : <MailboxForm existing={myBox} />}
+        </CardContent>
+      </Card>
+
+      {me.isAdmin && others.length > 0 && (
+        <Card className="xl:col-span-2">
+          <CardHeader>
+            <CardTitle>Employee mailboxes</CardTitle>
+            <CardDescription>Connection status only. Admins can disconnect a mailbox but cannot read its private threads.</CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y text-sm">
+            {others.map((a) => (
+              <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2">
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{a.address}</div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {personName(people.get(a.owner_id ?? ""))} · last sync <TimeAgo date={a.last_synced_at} />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2"><StatusPill a={a} />{a.status !== "disconnected" && <Disconnect a={a} label={a.address} />}</div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <Card className="xl:col-span-2">
+        <CardHeader><CardTitle>Setup notes</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-sm text-muted-foreground">
+          <p><strong className="text-foreground">WhatsApp:</strong> incoming messages reach the CRM through the WhatsApp connector's "Incoming messages" setting in Lovable, which must point at this project. Replies are free within 24 hours of the customer's last message; after that, or for a first message, use a template approved in WhatsApp Manager (approval can take up to 48 hours). Marketing templates are charged by Meta.</p>
+          <p><strong className="text-foreground">Email:</strong> mailboxes on your hosting (for example {DEFAULT_MAIL_SERVER.host}) connect with the mailbox address and password. Incoming mail is checked while Communications is open (every 2 minutes) and when you press refresh; sent mail is also copied to your Sent folder.</p>
+          <p>Passwords and API keys are stored encrypted on the server and are never shown in the browser.</p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function MailboxStatus({ a }: { a: CommAccount }) {
+  const qc = useQueryClient();
+  const refresh = useServerFn(refreshCommunications);
+  const saveSig = useServerFn(updateMailboxSignature);
+  const s = (a.settings ?? {}) as Record<string, unknown>;
+  const [sig, setSig] = useState(String(s["signature"] ?? ""));
+  const [busy, setBusy] = useState(false);
+  async function sync() {
+    setBusy(true);
+    try {
+      const r = await refresh({ data: { mail: true } });
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      if (r.errors.length) toast.error(r.errors.join("\n"));
+      else toast.success(r.imported ? `${r.imported} new emails` : "Mailbox is up to date");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2"><StatusPill a={a} /><span className="font-medium">{a.address}</span></div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+        <dt className="text-muted-foreground">Server</dt><dd className="break-words">{String(s["imap_host"])} (IMAP {String(s["imap_port"])}, SMTP {String(s["smtp_port"])})</dd>
+        <dt className="text-muted-foreground">Last sync</dt><dd><TimeAgo date={a.last_synced_at} />{a.sync_status === "syncing" ? " · syncing…" : ""}</dd>
+        <dt className="text-muted-foreground">Sent folder</dt><dd>{String(s["sent_folder"] ?? "Not found yet")}</dd>
+      </dl>
+      {a.last_error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{a.last_error}</p>}
+      <div className="grid gap-1.5">
+        <Label htmlFor="mb-sig">Signature</Label>
+        <Textarea id="mb-sig" value={sig} onChange={(e) => setSig(e.target.value)} rows={3} maxLength={2000} />
+        <div>
+          <Button size="sm" variant="outline" onClick={async () => {
+            const r = await saveSig({ data: { accountId: a.id, signature: sig } });
+            if (!r.ok) toast.error(r.error); else { toast.success("Signature saved"); await qc.invalidateQueries({ queryKey: ["comm"] }); }
+          }}>Save signature</Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={sync} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync now</Button>
+        <Disconnect a={a} label="this mailbox" />
+      </div>
+    </>
+  );
+}
+
+function MailboxForm({ existing }: { existing: CommAccount | undefined }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const connect = useServerFn(connectMailbox);
+  const prev = (existing?.settings ?? {}) as Record<string, unknown>;
+  const [f, setF] = useState({
+    address: existing?.address ?? me.email ?? "",
+    displayName: existing?.display_name ?? me.profile.full_name ?? "",
+    username: String(prev["username"] ?? existing?.address ?? me.email ?? ""),
+    password: "",
+    imapHost: String(prev["imap_host"] ?? DEFAULT_MAIL_SERVER.host),
+    imapPort: String(prev["imap_port"] ?? DEFAULT_MAIL_SERVER.imapPort),
+    smtpHost: String(prev["smtp_host"] ?? DEFAULT_MAIL_SERVER.host),
+    smtpPort: String(prev["smtp_port"] ?? DEFAULT_MAIL_SERVER.smtpPort),
+    signature: String(prev["signature"] ?? ""),
+  });
+  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!usernameTouched) setF((x) => ({ ...x, username: x.address }));
+  }, [f.address, usernameTouched]);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await connect({
+        data: {
+          address: f.address.trim().toLowerCase(), displayName: f.displayName.trim(), username: f.username.trim(), password: f.password,
+          imapHost: f.imapHost.trim(), imapPort: Number(f.imapPort), smtpHost: f.smtpHost.trim(), smtpPort: Number(f.smtpPort), signature: f.signature,
+        },
+      });
+      if (!r.ok) throw new Error(r.error);
+      setF((x) => ({ ...x, password: "" }));
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      toast.success(r.info ?? "Mailbox connected");
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-3" data-testid="mailbox-form">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-1.5"><Label htmlFor="mb-address">Work email</Label><Input id="mb-address" type="email" required value={f.address} onChange={set("address")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="mb-name">Sender name</Label><Input id="mb-name" required value={f.displayName} onChange={set("displayName")} /></div>
+      </div>
+      <div className="grid gap-1.5"><Label htmlFor="mb-pass">Mailbox password</Label><Input id="mb-pass" type="password" required autoComplete="current-password" value={f.password} onChange={set("password")} /></div>
+      <button type="button" className="justify-self-start text-xs text-muted-foreground underline" onClick={() => setAdvanced((v) => !v)}>
+        {advanced ? "Hide server settings" : `Server settings (${f.imapHost})`}
+      </button>
+      {advanced && (
+        <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
+          <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="mb-user">Sign-in name</Label><Input id="mb-user" value={f.username} onChange={(e) => { setUsernameTouched(true); set("username")(e); }} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="mb-imap">Incoming (IMAP) server</Label><Input id="mb-imap" value={f.imapHost} onChange={set("imapHost")} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="mb-imap-port">IMAP port (SSL)</Label><Input id="mb-imap-port" inputMode="numeric" value={f.imapPort} onChange={set("imapPort")} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="mb-smtp">Outgoing (SMTP) server</Label><Input id="mb-smtp" value={f.smtpHost} onChange={set("smtpHost")} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="mb-smtp-port">SMTP port</Label><Input id="mb-smtp-port" inputMode="numeric" value={f.smtpPort} onChange={set("smtpPort")} /></div>
+        </div>
+      )}
+      <div className="grid gap-1.5"><Label htmlFor="mb-signature">Signature (optional)</Label><Textarea id="mb-signature" rows={3} value={f.signature} onChange={set("signature")} /></div>
+      <div><Button type="submit" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <PlugZap />} Connect mailbox</Button></div>
+      <p className="text-xs text-muted-foreground">The CRM checks the sign-in before saving. The last 30 days of mail are imported first.</p>
+    </form>
+  );
+}

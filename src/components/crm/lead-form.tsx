@@ -40,8 +40,9 @@ function locationFromPoint(point: LocationPoint | null): LeadLocation {
 }
 
 export function LeadFormDialog({
-  open, onOpenChange, lead, initialCoords, onSaved,
+  open, onOpenChange, lead, initialCoords, onSaved, initialValues,
 }: {
+  initialValues?: { name?: string; phone?: string; email?: string };
   open: boolean;
   onOpenChange: (o: boolean) => void;
   lead?: Lead | null;
@@ -65,7 +66,8 @@ export function LeadFormDialog({
 
   function blank() {
     return {
-      name: "", company_name: "", contact_person: "", phone: "", email: "", address: "",
+      name: initialValues?.name ?? "", company_name: "", contact_person: "", phone: initialValues?.phone ?? "",
+      email: initialValues?.email ?? "", address: "",
       source: "",
       priority: "normal" as LeadPriority,
       team_id: me.profile.primary_team_id ?? "", next_follow_up_at: "", description: "",

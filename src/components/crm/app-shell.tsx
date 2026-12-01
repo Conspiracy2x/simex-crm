@@ -22,6 +22,7 @@ import {
   Images,
   Clock,
   NotebookPen,
+  MessagesSquare,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe, type Me } from "@/hooks/use-me";
@@ -54,6 +55,7 @@ type NavItem = {
 const NAV: NavItem[] = [
   { to: "/map", label: "Map", icon: MapIcon, show: () => true },
   { to: "/leads", label: "Leads", icon: ClipboardList, show: () => true },
+  { to: "/communications", label: "Communications", icon: MessagesSquare, show: () => true },
   { to: "/files", label: "Files", icon: FolderOpen, show: () => true },
   { to: "/pictures", label: "Pictures", icon: Images, show: () => true },
   { to: "/attendance", label: "Attendance", icon: Clock, show: () => true },

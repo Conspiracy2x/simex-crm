@@ -1,0 +1,271 @@
+/** Mailbox connection, sync and sending for hosting (IMAP/SMTP) accounts. Server only. */
+import PostalMime from "postal-mime";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { Json } from "@/integrations/supabase/types";
+import { decryptSecret } from "./crypto.server";
+import { ImapClient, imapDate, pickSentFolder } from "./imap.server";
+import { buildMime } from "./mime-build";
+import { MAX_ATTACHMENT_BYTES, MAX_EMAIL_FETCH_BYTES, normalizeMessageId, splitReferences } from "./rules";
+import { smtpSend } from "./smtp.server";
+
+export type MailSettings = {
+  imap_host: string;
+  imap_port: number;
+  smtp_host: string;
+  smtp_port: number;
+  username: string;
+  signature?: string;
+  sent_folder?: string | null;
+};
+
+export function mailSettings(raw: unknown): MailSettings {
+  const s = (raw ?? {}) as Record<string, unknown>;
+  return {
+    imap_host: String(s["imap_host"] ?? ""),
+    imap_port: Number(s["imap_port"] ?? 993),
+    smtp_host: String(s["smtp_host"] ?? ""),
+    smtp_port: Number(s["smtp_port"] ?? 465),
+    username: String(s["username"] ?? ""),
+    signature: typeof s["signature"] === "string" ? s["signature"] : "",
+    sent_folder: typeof s["sent_folder"] === "string" ? s["sent_folder"] : null,
+  };
+}
+
+export async function openMailbox(s: MailSettings, password: string) {
+  const imap = await ImapClient.connect(s.imap_host, s.imap_port);
+  try {
+    await imap.login(s.username, password);
+  } catch (e) {
+    imap.destroy();
+    throw e;
+  }
+  return imap;
+}
+
+async function accountWithPassword(accountId: string) {
+  const { data: a, error } = await supabaseAdmin.from("comm_accounts").select("*").eq("id", accountId).single();
+  if (error || !a) throw new Error("Mailbox not found");
+  const { data: sec } = await supabaseAdmin.from("comm_account_secrets").select("ciphertext").eq("account_id", accountId).maybeSingle();
+  if (!sec) throw new Error("This mailbox needs its password again. Reconnect it in Communication settings.");
+  return { account: a, password: await decryptSecret(sec.ciphertext) };
+}
+
+function htmlToText(html: string) {
+  return html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h\d)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function safeName(name: string) {
+  return name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "attachment";
+}
+
+type Cursor = Record<string, { v: number; last: number }>;
+
+async function importOne(
+  account: { id: string; organization_id: string; address: string },
+  raw: Buffer,
+  folder: "inbox" | "sent",
+  fallbackId: string,
+  notify: boolean,
+  tooLarge: boolean,
+) {
+  const parsed = await PostalMime.parse(raw);
+  const messageId = normalizeMessageId(parsed.messageId) ?? `<${fallbackId}@simex-crm.sync>`;
+  const { data: existing } = await supabaseAdmin
+    .from("comm_messages")
+    .select("id")
+    .eq("account_id", account.id)
+    .eq("provider_message_id", messageId)
+    .maybeSingle();
+  if (existing) return false;
+  const me = account.address.toLowerCase();
+  const fromAddr = parsed.from?.address?.toLowerCase() ?? "";
+  const to = (parsed.to ?? []).map((t) => t.address?.toLowerCase()).filter((x): x is string => !!x);
+  const cc = (parsed.cc ?? []).map((t) => t.address?.toLowerCase()).filter((x): x is string => !!x);
+  const outbound = folder === "sent" || fromAddr === me;
+  const contact = outbound ? (to.find((t) => t !== me) ?? cc[0] ?? to[0]) : fromAddr;
+  if (!contact) return false;
+  const attachments: Record<string, unknown>[] = [];
+  for (const att of parsed.attachments ?? []) {
+    const content = typeof att.content === "string" ? new TextEncoder().encode(att.content) : new Uint8Array(att.content);
+    const name = att.filename ?? "attachment";
+    if (content.byteLength > MAX_ATTACHMENT_BYTES) {
+      attachments.push({ file_name: name, mime_type: att.mimeType, size_bytes: content.byteLength, status: "skipped", last_error: "Larger than 20 MB" });
+      continue;
+    }
+    const path = `mail/${account.organization_id}/${account.id}/${crypto.randomUUID()}/${safeName(name)}`;
+    const up = await supabaseAdmin.storage.from("comm-attachments").upload(path, content, { contentType: att.mimeType, upsert: false });
+    attachments.push(
+      up.error
+        ? { file_name: name, mime_type: att.mimeType, size_bytes: content.byteLength, status: "failed", last_error: up.error.message }
+        : { file_name: name, mime_type: att.mimeType, size_bytes: content.byteLength, storage_path: path, status: "stored" },
+    );
+  }
+  const text = parsed.text?.trim() || (parsed.html ? htmlToText(parsed.html) : "");
+  const body = tooLarge ? `${text}\n\n(This email is larger than 8 MB; only its headers were imported. Open webmail for the full message.)`.trim() : text;
+  const { error } = await supabaseAdmin.rpc("comm_ingest", {
+    _account: account.id,
+    _m: {
+      direction: outbound ? "outbound" : "inbound",
+      provider_message_id: messageId,
+      contact_address: contact,
+      contact_name: outbound ? (parsed.to?.find((t) => t.address?.toLowerCase() === contact)?.name ?? null) : (parsed.from?.name ?? null),
+      from_address: fromAddr,
+      to,
+      cc,
+      subject: parsed.subject ?? "",
+      body,
+      kind: "email",
+      in_reply_to: normalizeMessageId(parsed.inReplyTo),
+      references: splitReferences(parsed.references),
+      provider_timestamp: parsed.date ? new Date(parsed.date).toISOString() : null,
+      attachments,
+      notify,
+      status: "sent",
+    } as unknown as Json,
+  });
+  if (error) throw new Error(`Saving an email failed: ${error.message}`);
+  return true;
+}
+
+/** Imports new mail since the stored cursor. First sync brings in the last 30 days (newest 40 per folder). */
+export async function syncMailbox(accountId: string, deadline = Date.now() + 25000) {
+  const lockCutoff = new Date(Date.now() - 5 * 60000).toISOString();
+  const { data: locked } = await supabaseAdmin
+    .from("comm_accounts")
+    .update({ sync_status: "syncing" })
+    .eq("id", accountId)
+    .eq("status", "connected")
+    .or(`sync_status.is.null,sync_status.neq.syncing,updated_at.lt.${lockCutoff}`)
+    .select("id");
+  if (!locked?.length) return { imported: 0, skipped: true };
+  let imported = 0;
+  try {
+    const { account, password } = await accountWithPassword(accountId);
+    const s = mailSettings(account.settings);
+    const cursor = { ...((account.sync_cursor ?? {}) as Cursor) };
+    const imap = await openMailbox(s, password);
+    try {
+      let sent = s.sent_folder;
+      if (!sent) {
+        sent = pickSentFolder(await imap.listFolders());
+        if (sent) await supabaseAdmin.from("comm_accounts").update({ settings: { ...s, sent_folder: sent } as unknown as Json }).eq("id", accountId);
+      }
+      const folders: [string, "inbox" | "sent"][] = [["INBOX", "inbox"], ...(sent ? [[sent, "sent"] as [string, "sent"]] : [])];
+      for (const [name, kind] of folders) {
+        if (Date.now() > deadline) break;
+        const box = await imap.select(name);
+        const prev = cursor[name];
+        const fresh = !prev || prev.v !== box.uidValidity;
+        const uids = fresh
+          ? (await imap.search(`SINCE ${imapDate(new Date(Date.now() - 30 * 86400000))}`)).slice(-40)
+          : (await imap.search(`UID ${prev.last + 1}:*`)).filter((u) => u > prev.last).slice(0, 40);
+        const sizes = await imap.sizes(uids);
+        let last = fresh ? 0 : prev.last;
+        for (const uid of uids) {
+          if (Date.now() > deadline) break;
+          const big = (sizes.get(uid) ?? 0) > MAX_EMAIL_FETCH_BYTES;
+          const raw = await imap.fetchRaw(uid, big);
+          if (raw && (await importOne(account, raw, kind, `${name}-${box.uidValidity}-${uid}`, !fresh && kind === "inbox", big))) imported++;
+          last = Math.max(last, uid);
+        }
+        if (fresh && uids.length === 0) last = Math.max(0, box.uidNext - 1);
+        cursor[name] = { v: box.uidValidity, last: Math.max(last, fresh ? (uids.at(-1) ?? last) : last) };
+        await supabaseAdmin.from("comm_accounts").update({ sync_cursor: cursor as unknown as Json }).eq("id", accountId);
+      }
+    } finally {
+      await imap.logout();
+    }
+    await supabaseAdmin
+      .from("comm_accounts")
+      .update({ sync_status: "idle", last_synced_at: new Date().toISOString(), last_error: null, status: "connected" })
+      .eq("id", accountId);
+    return { imported, skipped: false };
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 300);
+    await supabaseAdmin.from("comm_accounts").update({ sync_status: "error", last_error: msg }).eq("id", accountId);
+    throw new Error(msg);
+  }
+}
+
+/** Sends a prepared email by SMTP, then files a copy in the Sent folder. */
+export async function sendPreparedEmail(messageId: string, domainHint: string) {
+  const { data: msg, error } = await supabaseAdmin
+    .from("comm_messages")
+    .select("*, comm_attachments(bucket, storage_path, file_name, mime_type)")
+    .eq("id", messageId)
+    .single();
+  if (error || !msg) throw new Error("Prepared email missing");
+  const fail = async (m: string) => {
+    await supabaseAdmin.rpc("comm_mark_outbound", { _message: messageId, _provider_id: null as unknown as string, _ok: false, _error: { message: m } });
+    return { ok: false as const, error: m };
+  };
+  try {
+    const { account, password } = await accountWithPassword(msg.account_id);
+    const s = mailSettings(account.settings);
+    const { data: conv } = await supabaseAdmin.from("comm_conversations").select("thread_key, id").eq("id", msg.conversation_id).single();
+    const { count } = await supabaseAdmin
+      .from("comm_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("conversation_id", msg.conversation_id)
+      .neq("id", messageId);
+    const domain = account.address.split("@")[1] ?? domainHint;
+    const id = count === 0 && conv?.thread_key.startsWith("<") ? conv.thread_key : `<${crypto.randomUUID()}@${domain}>`;
+    const files = [];
+    for (const a of msg.comm_attachments ?? []) {
+      if (!a.storage_path) continue;
+      const { data, error: dl } = await supabaseAdmin.storage.from(a.bucket).download(a.storage_path);
+      if (dl || !data) return fail(`Attachment ${a.file_name} could not be read`);
+      if (data.size > MAX_ATTACHMENT_BYTES) return fail("Attachments must be 20 MB or smaller");
+      files.push({ filename: a.file_name, mimeType: a.mime_type, content: new Uint8Array(await data.arrayBuffer()) });
+    }
+    const text = s.signature ? `${msg.body}\n\n-- \n${s.signature}` : msg.body;
+    const mime = buildMime(
+      {
+        from: { name: account.display_name, address: account.address },
+        to: msg.to_addresses,
+        cc: msg.cc_addresses,
+        subject: msg.subject ?? "(no subject)",
+        text,
+        messageId: id,
+        inReplyTo: msg.in_reply_to,
+        references: msg.email_references,
+        attachments: files,
+      },
+      crypto.randomUUID(),
+    );
+    await smtpSend(
+      { host: s.smtp_host, port: s.smtp_port, secure: s.smtp_port === 465, user: s.username, pass: password },
+      { from: account.address, to: [...msg.to_addresses, ...msg.cc_addresses, ...msg.bcc_addresses] },
+      mime,
+    );
+    await supabaseAdmin.rpc("comm_mark_outbound", { _message: messageId, _provider_id: id, _ok: true, _error: null as unknown as Json });
+    await supabaseAdmin.from("comm_messages").update({ status: "sent", status_times: { accepted: new Date().toISOString(), sent: new Date().toISOString() } }).eq("id", messageId);
+    if (s.sent_folder) {
+      try {
+        const imap = await openMailbox(s, password);
+        try {
+          await imap.append(s.sent_folder, Buffer.from(mime, "utf8"));
+        } finally {
+          await imap.logout();
+        }
+      } catch (e) {
+        console.error("Saving to Sent failed", (e as Error).message);
+      }
+    }
+    return { ok: true as const };
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+}

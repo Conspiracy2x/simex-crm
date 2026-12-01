@@ -41,12 +41,16 @@ export function TaskDialog({
   task,
   leadId,
   leadTeamId,
+  defaultTitle,
+  defaultDescription,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   task?: Task | null;
   leadId?: string | null;
   leadTeamId?: string | null;
+  defaultTitle?: string;
+  defaultDescription?: string;
 }) {
   const me = useMe();
   const qc = useQueryClient();
@@ -61,13 +65,13 @@ export function TaskDialog({
 
   useEffect(() => {
     if (!open) return;
-    setTitle(task?.title ?? "");
-    setDesc(task?.description ?? "");
+    setTitle(task?.title ?? defaultTitle ?? "");
+    setDesc(task?.description ?? defaultDescription ?? "");
     setAssignee(task?.assigned_to ?? me.id);
     setPriority(task?.priority ?? "normal");
     setDue(toLocalInput(task?.due_at));
     setStatus(task?.status ?? "pending");
-  }, [open, task, me.id]);
+  }, [open, task, me.id, defaultTitle, defaultDescription]);
 
   // UI hint of who can receive the task; the database enforces the real rule.
   const assignable = people.filter(

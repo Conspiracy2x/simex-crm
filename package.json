@@ -20,6 +20,7 @@
   "dependencies": {
     "@geoman-io/leaflet-geoman-free": "^2.20.8",
     "@hookform/resolvers": "^5.2.2",
+    "@lovable.dev/webhooks-js": "^0.0.3",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.8",
@@ -64,6 +65,7 @@
     "open-location-code": "1.0.3",
     "papaparse": "^5.7.1",
     "pdfjs-dist": "^6.5.438",
+    "postal-mime": "^4.2.1",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.2.0",

@@ -120,4 +120,5 @@ export async function uploadAsset(
     await supabase.rpc("delete_lead_asset", { _id: a.id });
     throw completeError;
   }
+  return a.id as string;
 }

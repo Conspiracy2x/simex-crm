@@ -1,7 +1,9 @@
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
+import { LeadCommunications } from "@/components/comm/lead-communications";
+import { leadCommEventsOptions } from "@/lib/comm/data";
 import { PersonIdentity } from "./person-avatar";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useLeadTabVisibility } from "@/hooks/use-lead-tab-visibility";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -136,6 +138,16 @@ function LeadDetailInner({
   const navigate = useNavigate();
   const invalidate = useInvalidateLead();
   const detail = useQuery(leadDetailQueryOptions(lead.id));
+  const commEvents = useQuery(leadCommEventsOptions(lead.id));
+  const timeline = useMemo(() => {
+    type Activity = NonNullable<typeof detail.data>["activities"][number];
+    type CommEvent = NonNullable<typeof commEvents.data>[number];
+    const items: ({ kind: "activity"; at: string; a: Activity } | { kind: "comm"; at: string; m: CommEvent })[] = [
+      ...(detail.data?.activities ?? []).map((a) => ({ kind: "activity" as const, at: a.occurred_at, a })),
+      ...(commEvents.data ?? []).map((m) => ({ kind: "comm" as const, at: m.provider_timestamp ?? m.created_at, m })),
+    ];
+    return items.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  }, [detail.data, commEvents.data]);
   const { data: territories = [] } = useQuery(territoriesQueryOptions);
   const [dlg, setDlg] = useState<
     null | "edit" | "status" | "assign" | "request" | "collab" | "activity" | "task" | "delete"
@@ -390,11 +402,11 @@ function LeadDetailInner({
             <div className="border-b">
               <TabsList
                 className={cn(
-                  "mx-3 grid h-auto w-[calc(100%-1.5rem)] grid-cols-3 gap-1 transition-all duration-200 motion-reduce:transition-none sm:mx-4 sm:w-[calc(100%-2rem)] [&>button]:px-2 [&>button]:transition-all",
+                  "mx-3 grid h-auto w-[calc(100%-1.5rem)] grid-cols-4 gap-1 transition-all duration-200 motion-reduce:transition-none sm:mx-4 sm:w-[calc(100%-2rem)] [&>button]:px-2 [&>button]:transition-all",
                   tabsHidden
                     ? "my-1.5 [&>button]:min-h-7 [&>button]:py-0.5 [&>button]:text-xs"
                     : "my-3 [&>button]:min-h-10 [&>button]:text-sm",
-                  !compact && "lg:grid-cols-6",
+                  !compact && "lg:grid-cols-7",
                 )}
               >
                 <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -408,6 +420,7 @@ function LeadDetailInner({
                 <TabsTrigger value="history">History</TabsTrigger>
                 <TabsTrigger value="files">Files</TabsTrigger>
                 <TabsTrigger value="pictures">Pictures</TabsTrigger>
+                <TabsTrigger value="messages">Messages</TabsTrigger>
               </TabsList>
             </div>
           </div>
@@ -574,12 +587,27 @@ function LeadDetailInner({
           <TabsContent value="pictures" className="mt-0">
             <AssetWorkspace category="picture" leadId={lead.id} />
           </TabsContent>
+          <TabsContent value="messages" className="mt-0">
+            <LeadCommunications lead={lead} />
+          </TabsContent>
           <TabsContent value="activity" className="mt-0">
             {detail.isLoading ? (
               <Loading />
             ) : (
               <ol className="relative space-y-4 border-l pl-5">
-                {(detail.data?.activities ?? []).map((a) => (
+                {timeline.map((entry) => entry.kind === "comm" ? (
+                  <li key={`comm-${entry.m.id}`} className="relative" data-testid="timeline-communication">
+                    <span className="absolute -left-[26px] top-1 size-3 rounded-full border-2 border-card bg-accent-foreground" />
+                    <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                      <Link to="/communications" search={{ c: entry.m.conversation_id }} className="font-semibold text-foreground underline-offset-2 hover:underline">
+                        {entry.m.comm_conversations.channel === "whatsapp" ? "WhatsApp" : "Email"} {entry.m.direction === "inbound" ? "received" : "sent"}
+                      </Link>
+                      <span>{entry.m.direction === "outbound" && entry.m.sender_id ? personName(people.get(entry.m.sender_id)) : (entry.m.comm_conversations.contact_name ?? entry.m.comm_conversations.contact_address)}</span>
+                      <span>· {fmtDate(entry.at, true)}</span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap text-sm">{entry.m.subject ? `${entry.m.subject} — ` : ""}{entry.m.body || `[${entry.m.kind}]`}</p>
+                  </li>
+                ) : (() => { const a = entry.a; return (
                   <li key={a.id} className="relative">
                     <span
                       className={cn(
@@ -604,8 +632,8 @@ function LeadDetailInner({
                     </div>
                     <p className="mt-0.5 whitespace-pre-wrap text-sm">{a.description}</p>
                   </li>
-                ))}
-                {(detail.data?.activities ?? []).length === 0 && (
+                ); })())}
+                {timeline.length === 0 && (
                   <p className="text-sm text-muted-foreground">No activity yet.</p>
                 )}
               </ol>

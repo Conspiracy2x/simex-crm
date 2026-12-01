@@ -3,7 +3,8 @@
 ## December 1 connection errors
 - [x] Check mobile helper, linked WhatsApp credentials, durable inbox and hosting TLS; repair confirmed connection-check and error-handling gaps
 - [x] Verify 26 communications regression checks; live WhatsApp lookup succeeds and hosting returns the expected sign-in rejection for dummy credentials
-- [ ] Reproduce the user's exact connection failure — waits on the displayed error; signed-in testing is unavailable for this user-managed Supabase project
+- [x] Reported error "COMM_CREDENTIALS_KEY is not configured": hosted app servers did not receive that key, so mailbox passwords could not be saved; passwords now use a key every server has (connect, reconnect, sync and send all share it)
+- [ ] Re-enter the mailbox password once and press Connect WhatsApp — waits on you; signed-in testing is unavailable for this user-managed Supabase project
 
 The mobile hook imports React and the preview builds cleanly. WhatsApp responds through both the connector tool and the app's server helper; verified deliveries are in the inbox, but the CRM has no registered WhatsApp account. The mailbox server accepts encrypted connections. SMTP checks now use the same PLAIN/LOGIN and STARTTLS path as sending, reject dropped connections immediately and never include an encoded password in their command labels. WhatsApp preserves upstream errors and successful connection is not misreported when later recovery fails. Mailbox encryption is checked before registration. Real mailbox login, signed-in connection buttons and recipient delivery remain unverified.
 

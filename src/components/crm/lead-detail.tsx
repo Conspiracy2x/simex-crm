@@ -703,7 +703,7 @@ function LeadDetailInner({
                             {t.title}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {personName(people.get(t.assigned_to ?? ""))} ·{" "}
+                            {personName(people.get(t.assigned_to ?? ""))} ��{" "}
                             {t.due_at ? fmtDate(t.due_at, true) : "No due date"}
                             {overdue && (
                               <span className="ml-1 font-medium text-destructive">· Overdue</span>

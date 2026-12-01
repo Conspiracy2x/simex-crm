@@ -37,7 +37,7 @@
    (called with `supabase.rpc`) under row-level security.
 
 ## 4. Vercel
-1. **Add New → Project → Import** the GitHub repository.
+1. **Add New �� Project → Import** the GitHub repository.
 2. Framework preset: *Other* (the repo's `vercel.json` sets `npm install` / `npm run build`).
 3. Node.js version: 22.x (Project Settings → General).
 4. Environment variables (Production + Preview):

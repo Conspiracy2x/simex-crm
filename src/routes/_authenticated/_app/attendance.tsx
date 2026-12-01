@@ -7,7 +7,7 @@ export const Route = createFileRoute("/_authenticated/_app/attendance")({
     meta: [
       { title: "Attendance · SIMEX CRM" },
       { name: "description", content: "Attendance in your SIMEX CRM workspace." },
-      { property: "og:title", content: "Attendance · SIMEX CRM" },
+      { property: "og:title", content: "Attendance �� SIMEX CRM" },
       { property: "og:description", content: "Attendance in your SIMEX CRM workspace." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

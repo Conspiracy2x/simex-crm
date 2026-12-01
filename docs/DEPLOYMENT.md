@@ -13,7 +13,7 @@
   Geoman for polygon drawing. No paid map or geocoding APIs.
 
 ## 2. GitHub
-1. In Lovable: **Connectors �� GitHub → Connect project** and pick the account/repo name.
+1. In Lovable: **Connectors → GitHub → Connect project** and pick the account/repo name.
 2. Lovable pushes every change to the default branch; edits you push to GitHub sync back.
 
 ## 3. Supabase

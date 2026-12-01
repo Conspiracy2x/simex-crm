@@ -129,6 +129,466 @@ export type Database = {
           },
         ]
       }
+      comm_account_secrets: {
+        Row: {
+          account_id: string
+          ciphertext: string
+          updated_at: string
+        }
+        Insert: {
+          account_id: string
+          ciphertext: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          ciphertext?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_account_secrets_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "comm_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_accounts: {
+        Row: {
+          address: string
+          channel: Database["public"]["Enums"]["comm_channel"]
+          created_at: string
+          created_by: string | null
+          display_name: string
+          id: string
+          last_error: string | null
+          last_synced_at: string | null
+          organization_id: string
+          owner_id: string | null
+          settings: Json
+          status: string
+          sync_cursor: Json
+          sync_status: string | null
+          updated_at: string
+        }
+        Insert: {
+          address: string
+          channel: Database["public"]["Enums"]["comm_channel"]
+          created_at?: string
+          created_by?: string | null
+          display_name: string
+          id?: string
+          last_error?: string | null
+          last_synced_at?: string | null
+          organization_id: string
+          owner_id?: string | null
+          settings?: Json
+          status?: string
+          sync_cursor?: Json
+          sync_status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string
+          channel?: Database["public"]["Enums"]["comm_channel"]
+          created_at?: string
+          created_by?: string | null
+          display_name?: string
+          id?: string
+          last_error?: string | null
+          last_synced_at?: string | null
+          organization_id?: string
+          owner_id?: string | null
+          settings?: Json
+          status?: string
+          sync_cursor?: Json
+          sync_status?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_accounts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_accounts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_accounts_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_attachments: {
+        Row: {
+          attempts: number
+          bucket: string
+          created_at: string
+          file_name: string
+          id: string
+          last_error: string | null
+          message_id: string
+          mime_type: string
+          next_attempt_at: string
+          organization_id: string
+          provider_media_id: string | null
+          saved_asset_id: string | null
+          size_bytes: number | null
+          source_asset_id: string | null
+          status: string
+          storage_path: string | null
+        }
+        Insert: {
+          attempts?: number
+          bucket?: string
+          created_at?: string
+          file_name?: string
+          id?: string
+          last_error?: string | null
+          message_id: string
+          mime_type?: string
+          next_attempt_at?: string
+          organization_id: string
+          provider_media_id?: string | null
+          saved_asset_id?: string | null
+          size_bytes?: number | null
+          source_asset_id?: string | null
+          status?: string
+          storage_path?: string | null
+        }
+        Update: {
+          attempts?: number
+          bucket?: string
+          created_at?: string
+          file_name?: string
+          id?: string
+          last_error?: string | null
+          message_id?: string
+          mime_type?: string
+          next_attempt_at?: string
+          organization_id?: string
+          provider_media_id?: string | null
+          saved_asset_id?: string | null
+          size_bytes?: number | null
+          source_asset_id?: string | null
+          status?: string
+          storage_path?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_attachments_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "comm_messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_attachments_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_attachments_saved_asset_id_fkey"
+            columns: ["saved_asset_id"]
+            isOneToOne: false
+            referencedRelation: "lead_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_attachments_source_asset_id_fkey"
+            columns: ["source_asset_id"]
+            isOneToOne: false
+            referencedRelation: "lead_assets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_conversations: {
+        Row: {
+          account_id: string
+          assigned_to: string | null
+          channel: Database["public"]["Enums"]["comm_channel"]
+          contact_address: string
+          contact_name: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          last_direction: Database["public"]["Enums"]["comm_direction"] | null
+          last_inbound_at: string | null
+          last_message_at: string | null
+          last_message_preview: string | null
+          lead_id: string | null
+          lead_match: string
+          organization_id: string
+          subject: string | null
+          thread_key: string
+          updated_at: string
+        }
+        Insert: {
+          account_id: string
+          assigned_to?: string | null
+          channel: Database["public"]["Enums"]["comm_channel"]
+          contact_address: string
+          contact_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          last_direction?: Database["public"]["Enums"]["comm_direction"] | null
+          last_inbound_at?: string | null
+          last_message_at?: string | null
+          last_message_preview?: string | null
+          lead_id?: string | null
+          lead_match?: string
+          organization_id: string
+          subject?: string | null
+          thread_key: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          assigned_to?: string | null
+          channel?: Database["public"]["Enums"]["comm_channel"]
+          contact_address?: string
+          contact_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          last_direction?: Database["public"]["Enums"]["comm_direction"] | null
+          last_inbound_at?: string | null
+          last_message_at?: string | null
+          last_message_preview?: string | null
+          lead_id?: string | null
+          lead_match?: string
+          organization_id?: string
+          subject?: string | null
+          thread_key?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_conversations_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "comm_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_conversations_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_conversations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_conversations_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_conversations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_messages: {
+        Row: {
+          account_id: string
+          bcc_addresses: string[]
+          body: string
+          cc_addresses: string[]
+          conversation_id: string
+          created_at: string
+          direction: Database["public"]["Enums"]["comm_direction"]
+          email_references: string[]
+          error: Json | null
+          from_address: string | null
+          id: string
+          in_reply_to: string | null
+          kind: string
+          organization_id: string
+          provider_message_id: string | null
+          provider_timestamp: string | null
+          sender_id: string | null
+          status: string
+          status_times: Json
+          subject: string | null
+          template_name: string | null
+          to_addresses: string[]
+        }
+        Insert: {
+          account_id: string
+          bcc_addresses?: string[]
+          body?: string
+          cc_addresses?: string[]
+          conversation_id: string
+          created_at?: string
+          direction: Database["public"]["Enums"]["comm_direction"]
+          email_references?: string[]
+          error?: Json | null
+          from_address?: string | null
+          id?: string
+          in_reply_to?: string | null
+          kind?: string
+          organization_id: string
+          provider_message_id?: string | null
+          provider_timestamp?: string | null
+          sender_id?: string | null
+          status: string
+          status_times?: Json
+          subject?: string | null
+          template_name?: string | null
+          to_addresses?: string[]
+        }
+        Update: {
+          account_id?: string
+          bcc_addresses?: string[]
+          body?: string
+          cc_addresses?: string[]
+          conversation_id?: string
+          created_at?: string
+          direction?: Database["public"]["Enums"]["comm_direction"]
+          email_references?: string[]
+          error?: Json | null
+          from_address?: string | null
+          id?: string
+          in_reply_to?: string | null
+          kind?: string
+          organization_id?: string
+          provider_message_id?: string | null
+          provider_timestamp?: string | null
+          sender_id?: string | null
+          status?: string
+          status_times?: Json
+          subject?: string | null
+          template_name?: string | null
+          to_addresses?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_messages_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "comm_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_messages_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "comm_conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_messages_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_messages_sender_id_fkey"
+            columns: ["sender_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_reads: {
+        Row: {
+          conversation_id: string
+          last_read_at: string
+          user_id: string
+        }
+        Insert: {
+          conversation_id: string
+          last_read_at?: string
+          user_id: string
+        }
+        Update: {
+          conversation_id?: string
+          last_read_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_reads_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "comm_conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_reads_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_status_updates: {
+        Row: {
+          created_at: string
+          delivery_id: string
+          errors: Json | null
+          id: string
+          item_index: number
+          provider_message_id: string
+          provider_timestamp: string | null
+          recipient: string | null
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          delivery_id: string
+          errors?: Json | null
+          id?: string
+          item_index: number
+          provider_message_id: string
+          provider_timestamp?: string | null
+          recipient?: string | null
+          status: string
+        }
+        Update: {
+          created_at?: string
+          delivery_id?: string
+          errors?: Json | null
+          id?: string
+          item_index?: number
+          provider_message_id?: string
+          provider_timestamp?: string | null
+          recipient?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       employee_locations: {
         Row: {
           accuracy_m: number | null
@@ -1460,6 +1920,53 @@ export type Database = {
           },
         ]
       }
+      whatsapp_webhook_events: {
+        Row: {
+          attempts: number
+          delivery_id: string
+          event: string
+          id: string
+          next_attempt_at: string
+          organization_id: string | null
+          payload: Json
+          processed_at: string | null
+          processing_error: string | null
+          received_at: string
+        }
+        Insert: {
+          attempts?: number
+          delivery_id: string
+          event: string
+          id?: string
+          next_attempt_at?: string
+          organization_id?: string | null
+          payload: Json
+          processed_at?: string | null
+          processing_error?: string | null
+          received_at?: string
+        }
+        Update: {
+          attempts?: number
+          delivery_id?: string
+          event?: string
+          id?: string
+          next_attempt_at?: string
+          organization_id?: string | null
+          payload?: Json
+          processed_at?: string | null
+          processing_error?: string | null
+          received_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_webhook_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1506,6 +2013,82 @@ export type Database = {
           name: string
           overlap_sq_km: number
         }[]
+      }
+      comm_assign: {
+        Args: { _conversation: string; _user: string }
+        Returns: undefined
+      }
+      comm_disconnect_account: {
+        Args: { _account: string }
+        Returns: undefined
+      }
+      comm_ingest: { Args: { _account: string; _m: Json }; Returns: Json }
+      comm_link_lead: {
+        Args: { _conversation: string; _lead: string }
+        Returns: undefined
+      }
+      comm_mark_attachment_saved: {
+        Args: { _asset: string; _attachment: string }
+        Returns: undefined
+      }
+      comm_mark_outbound: {
+        Args: {
+          _error: Json
+          _message: string
+          _ok: boolean
+          _provider_id: string
+        }
+        Returns: undefined
+      }
+      comm_mark_read: { Args: { _conversation: string }; Returns: undefined }
+      comm_prepare_outbound: {
+        Args: {
+          _asset_ids: string[]
+          _bcc: string[]
+          _body: string
+          _cc: string[]
+          _conversation: string
+          _in_reply_to: string
+          _kind: string
+          _references: string[]
+          _subject: string
+          _template_name: string
+          _to: string[]
+          _uploads: Json
+        }
+        Returns: string
+      }
+      comm_record_status: {
+        Args: {
+          _delivery: string
+          _errors: Json
+          _idx: number
+          _pid: string
+          _recipient: string
+          _status: string
+          _ts: string
+        }
+        Returns: undefined
+      }
+      comm_register_account: {
+        Args: {
+          _address: string
+          _channel: Database["public"]["Enums"]["comm_channel"]
+          _display_name: string
+          _settings: Json
+        }
+        Returns: string
+      }
+      comm_start_conversation: {
+        Args: {
+          _account: string
+          _contact: string
+          _lead: string
+          _name: string
+          _subject: string
+          _thread_key: string
+        }
+        Returns: string
       }
       complete_lead_asset: { Args: { _id: string }; Returns: undefined }
       delete_lead_asset: { Args: { _id: string }; Returns: undefined }
@@ -1708,6 +2291,8 @@ export type Database = {
         | "cross_team_transfer"
         | "offboarding"
       collaborator_role: "viewer" | "contributor" | "editor"
+      comm_channel: "whatsapp" | "email"
+      comm_direction: "inbound" | "outbound"
       lead_priority: "low" | "normal" | "high" | "urgent"
       lead_status:
         | "new"
@@ -1895,6 +2480,8 @@ export const Constants = {
         "offboarding",
       ],
       collaborator_role: ["viewer", "contributor", "editor"],
+      comm_channel: ["whatsapp", "email"],
+      comm_direction: ["inbound", "outbound"],
       lead_priority: ["low", "normal", "high", "urgent"],
       lead_status: [
         "new",

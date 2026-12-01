@@ -1,5 +1,14 @@
 # SIMEX CRM roadmap
 
+## Communications module
+- [ ] Unified inbox, channel/search/unread filters and responsive conversation workspace
+- [ ] Organization-scoped accounts, conversations, messages and audited authorization workflows
+- [ ] WhatsApp Business connection, verified durable webhook inbox, delivery reconciliation and attachments
+- [ ] Employee corporate email consent, threads, sending and reliable synchronization — email provider answer and client configuration required
+- [ ] Lead linking, activity references, follow-up tasks, files and notifications
+- [ ] Account settings, setup instructions and permission/end-to-end verification
+- [ ] Check reported mobile helper error against actual source and preview diagnostics
+
 ## November 30 additional UI fixes
 - [x] Align the Map rail logo, navigation and notification controls
 - [x] Separate selected category highlights from active layers

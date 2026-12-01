@@ -61,7 +61,7 @@ Verified: 66 unit checks and 175 real-database permission checks passed; 18 sect
 - [x] Review and update mobile map and all section layouts (signed-in browser verification unavailable)
 - [x] Add search-exclusion directives throughout the app and deployment
 - [x] Review old warnings and fix spreadsheet export, location revocation, and territory scope findings (20 unit tests, 81 real permission checks passed)
-- [ ] Enable leaked password protection �� requires the user’s Supabase dashboard setting on Pro or above
+- [ ] Enable leaked password protection — requires the user’s Supabase dashboard setting on Pro or above
 - [x] Confirm SIMEX CRM naming throughout the app and rename the project
 
 ## Mobile review 2

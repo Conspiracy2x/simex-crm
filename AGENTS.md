@@ -61,3 +61,5 @@ use the editor.
 - Lead tabs on phones shrink (never hide) while scrolling; tab compaction is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.
 - Profile photos and in-app lead file previews download through the signed-in session; why: removed access must stop working immediately.
 - Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.
+- Communications: provider credentials are encrypted server-side (COMM_CREDENTIALS_KEY) in a no-access table; unlinked email threads are visible only to the mailbox owner; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail and no delivery may be lost.
+- WhatsApp outgoing files use a 10-minute signed link passed only to Meta in the send request; why: the connector has no media upload path, and the link is never shown to users.

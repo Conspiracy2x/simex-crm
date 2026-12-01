@@ -8,6 +8,7 @@
  */
 import { runEnhancementChecks } from "./enhancements.e2e";
 import { runTeamDeletionChecks } from "./team-deletion.e2e";
+import { runCommunicationChecks } from "./communications.e2e";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 const URL = process.env.SUPABASE_URL!,
   SR = process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -600,6 +601,10 @@ try {
     organizationId: org,
     occupiedTeamId: teamNorth,
     check: ok,
+  });
+  await runCommunicationChecks({
+    privileged: admin, admin: A, manager: M, emp1: E1, emp2: E2, emp3: E3,
+    emp1Id: e1.id, emp2Id: e2.id, organizationId: org, tag, check: ok,
   });
   const rE = (await E1.rpc("get_report_summary", {})).data as { total: number };
   const rA = (await A.rpc("get_report_summary", {})).data as { total: number };

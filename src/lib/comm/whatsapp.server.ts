@@ -47,14 +47,6 @@ export async function sendWhatsApp(payload: Record<string, unknown>) {
   });
 }
 
-export async function uploadWhatsAppMedia(bytes: Uint8Array, mimeType: string, filename: string) {
-  const form = new FormData();
-  form.append("messaging_product", "whatsapp");
-  form.append("type", mimeType);
-  form.append("file", new Blob([new Uint8Array(bytes)], { type: mimeType }), filename);
-  return waRequest("/media", { method: "POST", body: form, signal: AbortSignal.timeout(30000) });
-}
-
 /** Reads a response body with a hard byte limit, cancelling as soon as it is exceeded. */
 export async function readBounded(res: Response, maxBytes: number) {
   if (!res.body) return new Uint8Array();

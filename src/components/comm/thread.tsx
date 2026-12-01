@@ -137,7 +137,7 @@ function MessageBubble({
         {isEmail && (
           <div className="space-y-0.5 border-b pb-1.5 text-xs text-muted-foreground">
             {m.subject && <div className="font-semibold text-foreground">{m.subject}</div>}
-            <div className="break-words">From: {m.from_address}</div>
+            {m.from_address && <div className="break-words">From: {m.from_address}</div>}
             <div className="break-words">To: {m.to_addresses.join(", ")}</div>
             {m.cc_addresses.length > 0 && <div className="break-words">Cc: {m.cc_addresses.join(", ")}</div>}
             {m.bcc_addresses.length > 0 && <div className="break-words">Bcc: {m.bcc_addresses.join(", ")}</div>}

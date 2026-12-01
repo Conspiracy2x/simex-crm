@@ -212,6 +212,7 @@ function MailboxStatus({ a }: { a: CommAccount }) {
   const s = (a.settings ?? {}) as Record<string, unknown>;
   const [sig, setSig] = useState(String(s["signature"] ?? ""));
   const [busy, setBusy] = useState(false);
+  const [reconnect, setReconnect] = useState(false);
   async function sync() {
     setBusy(true);
     try {
@@ -232,6 +233,10 @@ function MailboxStatus({ a }: { a: CommAccount }) {
         <dt className="text-muted-foreground">Sent folder</dt><dd>{String(s["sent_folder"] ?? "Not found yet")}</dd>
       </dl>
       {a.last_error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{a.last_error}</p>}
+      {(a.status === "error" || a.sync_status === "error") && (
+        reconnect ? <div className="rounded-md border p-3"><MailboxForm existing={a} /></div>
+          : <Button size="sm" onClick={() => setReconnect(true)}>Re-enter mailbox password</Button>
+      )}
       <div className="grid gap-1.5">
         <Label htmlFor="mb-sig">Signature</Label>
         <Textarea id="mb-sig" value={sig} onChange={(e) => setSig(e.target.value)} rows={3} maxLength={2000} />

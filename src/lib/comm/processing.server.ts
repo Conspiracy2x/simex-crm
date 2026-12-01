@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
 import { MAX_ATTACHMENT_BYTES, toWhatsappRecipient } from "./rules";
 import { parseWhatsAppChange } from "./whatsapp-payload";
-import { downloadWhatsAppMedia, sendWhatsApp, uploadWhatsAppMedia, waErrorMessage } from "./whatsapp.server";
+import { downloadWhatsAppMedia, sendWhatsApp, waErrorMessage } from "./whatsapp.server";
 
 type EventRow = { id: string; delivery_id: string; event: string; payload: Json; processed_at: string | null; attempts: number };
 
@@ -23,8 +23,8 @@ async function whatsappAccount(phoneNumberId: string | null) {
     .neq("status", "disconnected");
   if (error) throw new Error(`Account lookup failed: ${error.message}`);
   const rows = data ?? [];
-  const exact = rows.find((a) => (a.settings as Record<string, unknown> | null)?.["phone_number_id"] === phoneNumberId);
-  return exact ?? (rows.length === 1 ? rows[0]! : null);
+  if (phoneNumberId) return rows.find((a) => (a.settings as Record<string, unknown> | null)?.["phone_number_id"] === phoneNumberId) ?? null;
+  return rows.length === 1 ? rows[0]! : null;
 }
 
 /** Applies one stored delivery. Throws when it must be retried. */
@@ -171,12 +171,11 @@ async function markOutbound(messageId: string, providerId: string | null, ok: bo
   if (e) console.error("Could not record send result", messageId, e.message);
 }
 
-async function attachmentBytes(a: { bucket: string; storage_path: string | null }) {
+async function mediaLink(a: { bucket: string; storage_path: string | null }) {
   if (!a.storage_path) throw new Error("Attachment is not stored yet");
-  const { data, error } = await supabaseAdmin.storage.from(a.bucket).download(a.storage_path);
-  if (error || !data) throw new Error(`Attachment could not be read: ${error?.message ?? "missing"}`);
-  if (data.size > MAX_ATTACHMENT_BYTES) throw new Error("Attachments must be 20 MB or smaller");
-  return new Uint8Array(await data.arrayBuffer());
+  const { data, error } = await supabaseAdmin.storage.from(a.bucket).createSignedUrl(a.storage_path, 600);
+  if (error || !data?.signedUrl) throw new Error(`Attachment could not be prepared: ${error?.message ?? "missing"}`);
+  return data.signedUrl;
 }
 
 export type TemplateSend = { name: string; language: string; params: string[] };
@@ -206,16 +205,13 @@ export async function sendPreparedWhatsApp(messageId: string, template: Template
         },
       };
     } else if (att) {
-      const bytes = await attachmentBytes(att);
-      const up = await uploadWhatsAppMedia(bytes, att.mime_type, att.file_name);
-      if (!up.ok) throw new Error(waErrorMessage(up));
-      const mediaId = (up.body as { id?: string } | null)?.id;
-      if (!mediaId) throw new Error("WhatsApp did not return a media id");
+      // The connector offers no media upload, so Meta fetches the file once from a 10-minute link that only goes into this send request.
+      const link = await mediaLink(att);
       const kind = att.mime_type.startsWith("image/") ? "image" : att.mime_type.startsWith("video/") ? "video" : "document";
       payload = {
         to,
         type: kind,
-        [kind]: { id: mediaId, ...(msg.body ? { caption: msg.body.slice(0, 1024) } : {}), ...(kind === "document" ? { filename: att.file_name } : {}) },
+        [kind]: { link, ...(msg.body ? { caption: msg.body.slice(0, 1024) } : {}), ...(kind === "document" ? { filename: att.file_name } : {}) },
       };
       await supabaseAdmin.from("comm_messages").update({ kind }).eq("id", messageId);
     } else {

@@ -49,7 +49,7 @@ export function RoleBadge({ role }: { role: string | null | undefined }) {
   );
 }
 
-export function Loading({ label = "Loading���", className }: { label?: string; className?: string }) {
+export function Loading({ label = "Loading…", className }: { label?: string; className?: string }) {
   return (
     <div
       className={cn(

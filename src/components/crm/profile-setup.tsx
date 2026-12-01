@@ -169,7 +169,7 @@ export function ProfileSetup({
         />
       </div>
       <Button type="submit" className="w-full sm:w-auto" disabled={busy}>
-        {busy ? "Saving…" : onboarding ? "Complete setup" : "Save profile"}
+        {busy ? "Saving���" : onboarding ? "Complete setup" : "Save profile"}
       </Button>
     </form>
   );

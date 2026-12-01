@@ -42,11 +42,21 @@ function StatusPill({ a }: { a: CommAccount }) {
 function Disconnect({ a, label }: { a: CommAccount; label: string }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   async function go() {
-    const { error } = await supabase.rpc("comm_disconnect_account", { _account: a.id });
-    if (error) return void toast.error(errMsg(error));
-    await qc.invalidateQueries({ queryKey: ["comm"] });
-    toast.success(`${label} disconnected`);
+    if (disconnecting) return;
+    setDisconnecting(true);
+    try {
+      const { error } = await supabase.rpc("comm_disconnect_account", { _account: a.id });
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      setOpen(false);
+      toast.success(`${label} disconnected from the CRM`);
+    } catch (error) {
+      toast.error(errMsg(error));
+    } finally {
+      setDisconnecting(false);
+    }
   }
   return (
     <>
@@ -56,13 +66,16 @@ function Disconnect({ a, label }: { a: CommAccount; label: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Existing conversations stay in the CRM. New messages stop arriving and replies are blocked until it is connected again.
+              Existing conversations stay in the CRM. Replies are blocked until it is connected again.
+              {a.channel === "whatsapp" && " This disconnects the CRM only; the WhatsApp connection in Lovable remains linked and incoming deliveries remain stored for reconnection."}
               {a.channel === "email" && " The stored mailbox password is deleted."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={go}>Disconnect</AlertDialogAction>
+            <AlertDialogCancel disabled={disconnecting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={disconnecting} onClick={(event) => { event.preventDefault(); void go(); }}>
+              {disconnecting && <Loader2 className="animate-spin" />} Disconnect
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -141,17 +154,17 @@ export function CommunicationSettings() {
               </dl>
               {me.isAdmin && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" disabled={busy === "wa"} onClick={() => run("wa", () => connectWa(), "WhatsApp details refreshed")}>
-                    {busy === "wa" ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh details
+                  <Button size="sm" variant={wa.status === "disconnected" ? "default" : "outline"} disabled={busy !== null} onClick={() => run("wa", () => connectWa(), wa.status === "disconnected" ? "WhatsApp reconnected" : "WhatsApp details refreshed")}>
+                    {busy === "wa" ? <Loader2 className="animate-spin" /> : wa.status === "disconnected" ? <PlugZap /> : <RefreshCw />} {wa.status === "disconnected" ? "Reconnect WhatsApp" : "Refresh details"}
                   </Button>
-                  {!!waSettings["is_on_biz_app"] && (
+                  {wa.status !== "disconnected" && !!waSettings["is_on_biz_app"] && (
                     <Button size="sm" variant="outline" disabled={busy === "hist" || !historyOpen}
                       title={historyOpen ? undefined : "WhatsApp only allows this within 24 hours of connecting the number"}
                       onClick={() => run("hist", () => history(), "History import requested")}>
                       {busy === "hist" && <Loader2 className="animate-spin" />} Import past chats
                     </Button>
                   )}
-                  <Disconnect a={wa} label="WhatsApp" />
+                  {wa.status !== "disconnected" && <Disconnect a={wa} label="WhatsApp" />}
                 </div>
               )}
             </>

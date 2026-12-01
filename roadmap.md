@@ -1,5 +1,10 @@
 # SIMEX CRM roadmap
 
+## WhatsApp disconnect and missing key
+- [x] Check linked connection and key registration; both exist in Lovable
+- [x] Put WhatsApp credential reads inside an explicit server-only boundary; repair disconnected-account controls and wait for successful disconnect
+- [ ] Verify the user's hosted Connect WhatsApp action — requires a signed-in session unavailable to the agent
+
 ## December 1 connection errors
 - [x] Check mobile helper, linked WhatsApp credentials, durable inbox and hosting TLS; repair confirmed connection-check and error-handling gaps
 - [x] Verify 26 communications regression checks; live WhatsApp lookup succeeds and hosting returns the expected sign-in rejection for dummy credentials

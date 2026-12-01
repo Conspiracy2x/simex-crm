@@ -1,13 +1,15 @@
 /** WhatsApp Business calls through the Lovable connector gateway (server only). */
+import { createServerOnlyFn } from "@tanstack/react-start";
+
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/whatsapp";
 
-function credentials() {
+const credentials = createServerOnlyFn(() => {
   const lovable = process.env["LOVABLE_API_KEY"];
   const whatsapp = process.env["WHATSAPP_API_KEY"];
   if (!lovable) throw new Error("LOVABLE_API_KEY is not configured");
   if (!whatsapp) throw new Error("WHATSAPP_API_KEY is not configured");
   return { lovable, whatsapp };
-}
+});
 
 export function waHeaders(extra?: Record<string, string>) {
   const c = credentials();
@@ -96,8 +98,7 @@ export async function downloadWhatsAppMedia(mediaId: string, maxBytes: number) {
     tooLarge: false as const,
     bytes,
     mimeType: (res.headers.get("content-type") ?? info.mime_type ?? "application/octet-stream")
-      .split(";")[0]!
-      .trim(),
+      .split(";")[0]?.trim() ?? "application/octet-stream",
     size: bytes.byteLength,
   };
 }

@@ -119,6 +119,23 @@ describe("mailbox connection checks", () => {
 });
 
 describe("WhatsApp connection results", () => {
+  it("reads credentials at call time, including after the server module was imported", async () => {
+    vi.stubEnv("LOVABLE_API_KEY", "");
+    vi.stubEnv("WHATSAPP_API_KEY", "test-only-connection");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "test-number" })));
+    vi.stubGlobal("fetch", request);
+    await expect(waRequest("/phone_number")).rejects.toThrow("LOVABLE_API_KEY is not configured");
+    expect(request).not.toHaveBeenCalled();
+    vi.stubEnv("LOVABLE_API_KEY", "test-only-runtime-key");
+    expect((await waRequest("/phone_number")).ok).toBe(true);
+    expect(request).toHaveBeenCalledWith(
+      "https://connector-gateway.lovable.dev/whatsapp/phone_number",
+      expect.objectContaining({ headers: expect.objectContaining({
+        Authorization: "Bearer test-only-runtime-key",
+        "X-Connection-Api-Key": "test-only-connection",
+      }) }),
+    );
+  });
   it("retains the provider's status and reason on failure", async () => {
     vi.stubEnv("LOVABLE_API_KEY", "test-only-key");
     vi.stubEnv("WHATSAPP_API_KEY", "test-only-connection");

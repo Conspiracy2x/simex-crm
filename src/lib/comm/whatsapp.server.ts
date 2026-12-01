@@ -29,14 +29,18 @@ export async function waRequest(path: string, init: RequestInit = {}): Promise<W
   } catch {
     body = null;
   }
-  if (!res.ok) console.error(`WhatsApp gateway request failed [${res.status}] ${path}: ${text.slice(0, 500)}`);
-  return { ok: res.ok, status: res.status, body, text };
+  const provider = body as { error?: unknown; ok?: boolean } | null;
+  const ok = res.ok && !provider?.error && provider?.ok !== false;
+  if (!ok) console.error(`WhatsApp gateway request failed [${res.status}] ${path}: ${text}`);
+  return { ok, status: res.status, body, text };
 }
 
-export function waErrorMessage(r: WaResult) {
-  const err = (r.body as { error?: { message?: string; error_user_msg?: string; code?: number } } | null)?.error;
+export function waErrorMessage(r: WaResult, action = "rejected the message") {
+  const err = (
+    r.body as { error?: { message?: string; error_user_msg?: string; code?: number } } | null
+  )?.error;
   const msg = err?.error_user_msg ?? err?.message ?? r.text.slice(0, 200);
-  return `WhatsApp rejected the message (${r.status}${err?.code ? `, code ${err.code}` : ""}): ${msg || "no details"}`;
+  return `WhatsApp ${action} (${r.status}${err?.code ? `, code ${err.code}` : ""}): ${msg || "no details"}`;
 }
 
 export async function sendWhatsApp(payload: Record<string, unknown>) {
@@ -77,7 +81,8 @@ export async function downloadWhatsAppMedia(mediaId: string, maxBytes: number) {
   if (!meta.ok) throw new Error(`Media lookup failed (${meta.status})`);
   const info = meta.body as { url?: string; mime_type?: string; file_size?: number } | null;
   if (!info?.url) throw new Error("Media URL missing");
-  if (info.file_size && info.file_size > maxBytes) return { tooLarge: true as const, size: info.file_size };
+  if (info.file_size && info.file_size > maxBytes)
+    return { tooLarge: true as const, size: info.file_size };
   const res = await fetch(`${GATEWAY_URL}/media_download`, {
     headers: waHeaders({ "X-WhatsApp-Media-URL": info.url }),
     signal: AbortSignal.timeout(30000),
@@ -90,7 +95,9 @@ export async function downloadWhatsAppMedia(mediaId: string, maxBytes: number) {
   return {
     tooLarge: false as const,
     bytes,
-    mimeType: (res.headers.get("content-type") ?? info.mime_type ?? "application/octet-stream").split(";")[0]!.trim(),
+    mimeType: (res.headers.get("content-type") ?? info.mime_type ?? "application/octet-stream")
+      .split(";")[0]!
+      .trim(),
     size: bytes.byteLength,
   };
 }

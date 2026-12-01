@@ -101,3 +101,40 @@ describe("WhatsApp webhook parsing", () => {
     expect(p.accountEvent?.disables).toBe(true);
   });
 });
+
+import { inFolder, isArchived, replyRecipients, templateBodyProblem } from "@/lib/comm/rules";
+
+describe("inbox folders", () => {
+  const c = { last_inbound_at: "2026-12-01T10:00:00Z", last_outbound_at: null };
+  it("keeps an archived conversation out of the inbox until the customer writes again", () => {
+    expect(inFolder("inbox", c, { archivedAt: "2026-12-01T11:00:00Z", hasDraft: false })).toBe(false);
+    expect(inFolder("archived", c, { archivedAt: "2026-12-01T11:00:00Z", hasDraft: false })).toBe(true);
+    expect(isArchived("2026-12-01T09:00:00Z", c.last_inbound_at)).toBe(false);
+  });
+  it("lists conversations the team replied in under Sent and personal drafts under Drafts", () => {
+    expect(inFolder("sent", c, { hasDraft: false })).toBe(false);
+    expect(inFolder("sent", { ...c, last_outbound_at: "2026-12-01T10:05:00Z" }, { hasDraft: false })).toBe(true);
+    expect(inFolder("drafts", c, { hasDraft: true })).toBe(true);
+  });
+});
+
+describe("reply recipients", () => {
+  const m = { direction: "inbound" as const, from_address: "Client@x.com", to_addresses: ["me@simex.com", "boss@x.com"], cc_addresses: ["me@simex.com", "pa@x.com", "client@x.com"] };
+  it("Reply goes to the sender only", () => {
+    expect(replyRecipients(m, "me@simex.com", false)).toEqual({ to: ["client@x.com"], cc: [] });
+  });
+  it("Reply all keeps everyone except the mailbox itself, without duplicates", () => {
+    expect(replyRecipients(m, "ME@simex.com", true)).toEqual({ to: ["client@x.com", "boss@x.com"], cc: ["pa@x.com"] });
+  });
+});
+
+describe("new WhatsApp templates", () => {
+  it("accepts a full sentence with numbered fields", () => {
+    expect(templateBodyProblem("Hello {{1}}, your site visit with SIMEX is planned for {{2}}. Reply here to change it.")).toBeNull();
+  });
+  it("rejects fields out of order, at the edges, or with too few words", () => {
+    expect(templateBodyProblem("Hello {{2}} and welcome to SIMEX today.")).not.toBeNull();
+    expect(templateBodyProblem("{{1}} thanks for contacting SIMEX today.")).not.toBeNull();
+    expect(templateBodyProblem("Hi {{1}} {{2}} ok")).not.toBeNull();
+  });
+});

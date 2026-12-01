@@ -31,11 +31,66 @@ export const conversationsOptions = queryOptions({
         .select("*")
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(500),
-      supabase.from("comm_reads").select("conversation_id, last_read_at"),
+      supabase.from("comm_reads").select("conversation_id, last_read_at, archived_at"),
     ]);
     if (error) throw error;
     if (e2) throw e2;
-    return { conversations: data ?? [], reads: new Map((reads ?? []).map((r) => [r.conversation_id, r.last_read_at])) };
+    return {
+      conversations: data ?? [],
+      reads: new Map((reads ?? []).map((r) => [r.conversation_id, r.last_read_at])),
+      archived: new Map((reads ?? []).filter((r) => r.archived_at).map((r) => [r.conversation_id, r.archived_at as string])),
+    };
+  },
+});
+
+/** The signed-in person's own drafts (author-only under RLS). */
+export const myDraftsOptions = queryOptions({
+  queryKey: ["comm", "drafts"],
+  queryFn: async () => {
+    const { data, error } = await supabase.from("comm_drafts").select("conversation_id, updated_at").limit(500);
+    if (error) throw error;
+    return new Map((data ?? []).map((d) => [d.conversation_id, d.updated_at]));
+  },
+});
+
+export type CommDraft = Tables<"comm_drafts">;
+export const draftOptions = (conversationId: string) =>
+  queryOptions({
+    queryKey: ["comm", "draft", conversationId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("comm_drafts").select("*").eq("conversation_id", conversationId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    staleTime: Infinity,
+  });
+
+export type CommNote = Tables<"comm_notes">;
+export const notesOptions = (conversationId: string) =>
+  queryOptions({
+    queryKey: ["comm", "notes", conversationId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("comm_notes")
+        .select("*")
+        .eq("conversation_id", conversationId)
+        .order("created_at", { ascending: true })
+        .limit(200);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+export type CommPreferences = Pick<Tables<"comm_preferences">, "notify_whatsapp" | "notify_email" | "notify_assigned">;
+export const commPrefsOptions = queryOptions({
+  queryKey: ["comm", "prefs"],
+  queryFn: async (): Promise<CommPreferences> => {
+    const { data, error } = await supabase
+      .from("comm_preferences")
+      .select("notify_whatsapp, notify_email, notify_assigned")
+      .maybeSingle();
+    if (error) throw error;
+    return data ?? { notify_whatsapp: true, notify_email: true, notify_assigned: true };
   },
 });
 

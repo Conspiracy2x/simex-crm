@@ -1,20 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Forward, Info, Loader2, Save } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Forward, Info, Loader2, MailOpen, MoreVertical, Reply, ReplyAll, Save } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useMe } from "@/hooks/use-me";
 import { usePeopleMap, personName } from "@/hooks/use-directory";
 import { cn } from "@/lib/utils";
 import { errMsg } from "@/lib/crm";
 import { ASSET_MIMES, uploadAsset } from "@/lib/feature-data";
 import { contactLabel, messagesOptions, type CommAccount, type CommAttachment, type CommMessage, type Conversation } from "@/lib/comm/data";
-import { forwardSubject } from "@/lib/comm/rules";
+import { forwardSubject, replyRecipients, replySubject } from "@/lib/comm/rules";
 import { ErrorState, Loading, fmtDate } from "@/components/crm/common";
 import { AttachmentChip, ChannelIcon, DeliveryStatus } from "./parts";
-import { Composer } from "./composer";
+import { Composer, type ComposerPreset } from "./composer";
 
 export function canReplyHint(c: Conversation, account: CommAccount | undefined, meId: string, isAdmin: boolean, isManager: boolean) {
   if (!account) return false;
@@ -27,18 +28,22 @@ export function Thread({
   account,
   onBack,
   onInfo,
+  archived = false,
+  onLeave,
 }: {
   conversation: Conversation;
   account: CommAccount | undefined;
   onBack?: () => void;
   onInfo?: () => void;
+  archived?: boolean;
+  onLeave?: () => void;
 }) {
   const me = useMe();
   const people = usePeopleMap();
   const qc = useQueryClient();
   const q = useQuery(messagesOptions(conversation.id));
   const scroller = useRef<HTMLDivElement>(null);
-  const [forward, setForward] = useState<{ subject: string; body: string } | null>(null);
+  const [preset, setPreset] = useState<ComposerPreset | null>(null);
   const count = q.data?.length ?? 0;
 
   useLayoutEffect(() => {
@@ -53,6 +58,30 @@ export function Thread({
   }, [conversation.id, conversation.last_inbound_at, qc]);
 
   const canReply = canReplyHint(conversation, account, me.id, me.isAdmin, me.isManager);
+
+  async function act(kind: "unread" | "archive" | "restore") {
+    const { error } = kind === "unread"
+      ? await supabase.rpc("comm_mark_unread", { _conversation: conversation.id })
+      : await supabase.rpc("comm_set_archived", { _conversation: conversation.id, _archived: kind === "archive" });
+    if (error) return void toast.error(errMsg(error));
+    await qc.invalidateQueries({ queryKey: ["comm", "conversations"] });
+    toast.success(kind === "unread" ? "Marked as unread" : kind === "archive" ? "Conversation archived" : "Moved back to the inbox");
+    if (kind !== "restore") onLeave?.();
+  }
+  const emailPreset = (m: CommMessage, how: "reply" | "all" | "forward"): ComposerPreset => {
+    if (how === "forward")
+      return {
+        subject: forwardSubject(m.subject ?? conversation.subject), to: "", cc: "", forward: true,
+        body: `\n\n---------- Forwarded message ----------\nFrom: ${m.from_address ?? ""}\nDate: ${fmtDate(m.provider_timestamp ?? m.created_at, true)}\nSubject: ${m.subject ?? ""}\nTo: ${m.to_addresses.join(", ")}\n\n${m.body}`,
+      };
+    const r = replyRecipients(
+      m.direction === "inbound" && !m.from_address ? { ...m, from_address: conversation.contact_address } : m,
+      account?.address ?? "",
+      how === "all",
+    );
+    if (!r.to.length) r.to.push(conversation.contact_address);
+    return { subject: replySubject(m.subject ?? conversation.subject), to: r.to.join(", "), cc: r.cc.join(", "), body: "", forward: false };
+  };
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col" data-testid="comm-thread">
@@ -73,11 +102,28 @@ export function Thread({
             {account ? ` · via ${account.display_name}` : ""}
           </p>
         </div>
-        {onInfo && (
-          <Button variant="outline" size="sm" onClick={onInfo} aria-label="Conversation details" className="xl:hidden">
-            <Info /> <span className="hidden sm:inline">Details</span>
-          </Button>
-        )}
+        <div className="flex items-center gap-1">
+          {onInfo && (
+            <Button variant="outline" size="sm" onClick={onInfo} aria-label="Conversation details" className="xl:hidden">
+              <Info /> <span className="hidden sm:inline">Details</span>
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Conversation actions"><MoreVertical /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {conversation.last_inbound_at && (
+                <DropdownMenuItem onSelect={() => void act("unread")}><MailOpen /> Mark as unread</DropdownMenuItem>
+              )}
+              {archived ? (
+                <DropdownMenuItem onSelect={() => void act("restore")}><ArchiveRestore /> Move to inbox</DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onSelect={() => void act("archive")}><Archive /> Archive</DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-3 sm:p-4" data-testid="comm-messages">
         {q.isLoading && <Loading />}
@@ -89,15 +135,7 @@ export function Thread({
             m={m}
             conversation={conversation}
             senderName={m.sender_id ? personName(people.get(m.sender_id)) : null}
-            onForward={
-              conversation.channel === "email" && canReply
-                ? () =>
-                    setForward({
-                      subject: forwardSubject(m.subject ?? conversation.subject),
-                      body: `\n\n---------- Forwarded message ----------\nFrom: ${m.from_address ?? ""}\nDate: ${fmtDate(m.provider_timestamp ?? m.created_at, true)}\nSubject: ${m.subject ?? ""}\nTo: ${m.to_addresses.join(", ")}\n\n${m.body}`,
-                    })
-                : undefined
-            }
+            onEmailAction={conversation.channel === "email" && canReply ? (how) => setPreset(emailPreset(m, how)) : undefined}
           />
         ))}
       </div>
@@ -105,8 +143,8 @@ export function Thread({
         conversation={conversation}
         account={account}
         canReply={canReply}
-        forwardDraft={forward}
-        onForwardConsumed={() => setForward(null)}
+        preset={preset}
+        onPresetConsumed={() => setPreset(null)}
       />
     </div>
   );
@@ -116,12 +154,12 @@ function MessageBubble({
   m,
   conversation,
   senderName,
-  onForward,
+  onEmailAction,
 }: {
   m: CommMessage;
   conversation: Conversation;
   senderName: string | null;
-  onForward?: (() => void) | undefined;
+  onEmailAction?: ((how: "reply" | "all" | "forward") => void) | undefined;
 }) {
   const out = m.direction === "outbound";
   const isEmail = conversation.channel === "email";
@@ -156,10 +194,18 @@ function MessageBubble({
           {out && senderName && <span>{senderName}</span>}
           <span>{fmtDate(m.provider_timestamp ?? m.created_at, true)}</span>
           {out && <DeliveryStatus status={m.status} error={m.error} />}
-          {onForward && (
-            <button type="button" onClick={onForward} className="inline-flex items-center gap-1 hover:text-foreground">
-              <Forward className="size-3.5" /> Forward
-            </button>
+          {onEmailAction && (
+            <>
+              <button type="button" onClick={() => onEmailAction("reply")} className="inline-flex items-center gap-1 hover:text-foreground">
+                <Reply className="size-3.5" /> Reply
+              </button>
+              <button type="button" onClick={() => onEmailAction("all")} className="inline-flex items-center gap-1 hover:text-foreground">
+                <ReplyAll className="size-3.5" /> Reply all
+              </button>
+              <button type="button" onClick={() => onEmailAction("forward")} className="inline-flex items-center gap-1 hover:text-foreground">
+                <Forward className="size-3.5" /> Forward
+              </button>
+            </>
           )}
         </div>
       </div>

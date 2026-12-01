@@ -85,3 +85,61 @@ export function templateParamCount(text: string | null | undefined) {
 export function fillTemplate(text: string, params: string[]) {
   return text.replace(/\{\{(\d+)\}\}/g, (_, n: string) => params[Number(n) - 1] ?? `{{${n}}}`);
 }
+
+/** Inbox folders. Archiving is per person and a newer customer message brings the conversation back to the inbox. */
+export type Folder = "inbox" | "sent" | "drafts" | "archived";
+export function isArchived(archivedAt: string | null | undefined, lastInboundAt: string | null | undefined) {
+  if (!archivedAt) return false;
+  if (!lastInboundAt) return true;
+  return Date.parse(lastInboundAt) <= Date.parse(archivedAt);
+}
+export function inFolder(
+  folder: Folder,
+  c: { last_inbound_at: string | null; last_outbound_at: string | null },
+  state: { archivedAt?: string | null | undefined; hasDraft: boolean },
+) {
+  const archived = isArchived(state.archivedAt, c.last_inbound_at);
+  if (folder === "archived") return archived;
+  if (folder === "sent") return !!c.last_outbound_at;
+  if (folder === "drafts") return state.hasDraft;
+  return !archived;
+}
+
+/** Recipients for Reply and Reply all, never including the mailbox's own address. */
+export function replyRecipients(
+  m: { direction: "inbound" | "outbound"; from_address: string | null; to_addresses: string[]; cc_addresses: string[] },
+  myAddress: string,
+  all: boolean,
+) {
+  const mine = myAddress.trim().toLowerCase();
+  const clean = (list: (string | null)[], exclude: Set<string>) => {
+    const out: string[] = [];
+    for (const raw of list) {
+      const a = (raw ?? "").trim().toLowerCase();
+      if (!a || a === mine || exclude.has(a)) continue;
+      exclude.add(a);
+      out.push(a);
+    }
+    return out;
+  };
+  const seen = new Set<string>();
+  const primary = m.direction === "inbound" ? [m.from_address] : m.to_addresses;
+  const to = clean(all ? [...primary, ...(m.direction === "inbound" ? m.to_addresses : [])] : primary, seen);
+  const cc = all ? clean(m.cc_addresses, seen) : [];
+  return { to, cc };
+}
+
+export const TEMPLATE_NAME_RE = /^[a-z0-9_]{1,512}$/;
+/** Checks a new WhatsApp template body before it is sent to Meta for review; returns a problem or null. */
+export function templateBodyProblem(body: string) {
+  const text = body.trim();
+  if (!text) return "Write the message text";
+  if (text.length > 1024) return "Keep the message under 1024 characters";
+  const nums = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+  const unique = [...new Set(nums)].sort((a, b) => a - b);
+  if (unique.some((n, i) => n !== i + 1)) return "Number the fields in order: {{1}}, {{2}}, {{3}}…";
+  if (/^\{\{\d+\}\}/.test(text) || /\{\{\d+\}\}[.!?]?$/.test(text)) return "Start and end the message with words, not a field";
+  const words = text.replace(/\{\{\d+\}\}/g, " ").split(/\s+/).filter(Boolean).length;
+  if (unique.length && words < unique.length * 3 + 2) return "Add more words around the fields — Meta rejects short messages with many fields";
+  return null;
+}

@@ -180,6 +180,83 @@ export const listWhatsAppTemplates = createServerFn({ method: "GET" })
     };
   });
 
+export type WaTemplateAdmin = { name: string; language: string; category: string; status: string; body: string; reason: string | null };
+
+/** All templates with their Meta review status, for Developers and Admins. */
+export const listAllWhatsAppTemplates = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ templates: WaTemplateAdmin[]; error?: string }> => {
+    if (!(await isAdmin(context.supabase, context.userId))) return { templates: [], error: "Only Developers and Admins can manage templates" };
+    const { waRequest } = await import("./comm/whatsapp.server");
+    const r = await waRequest("/message_templates?fields=name,status,language,category,components,rejected_reason&limit=200");
+    if (!r.ok) return { templates: [], error: `Templates could not be loaded (${r.status})` };
+    const rows = ((r.body as { data?: unknown[] } | null)?.data ?? []) as {
+      name: string; status: string; language: string; category: string; rejected_reason?: string; components?: { type: string; text?: string }[];
+    }[];
+    return {
+      templates: rows.map((t) => ({
+        name: t.name, language: t.language, category: t.category, status: t.status,
+        body: t.components?.find((c) => c.type === "BODY")?.text ?? "",
+        reason: t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : null,
+      })),
+    };
+  });
+
+export const createWhatsAppTemplate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        name: z.string().regex(/^[a-z0-9_]{1,512}$/),
+        language: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),
+        category: z.enum(["UTILITY", "MARKETING"]),
+        body: z.string().min(1).max(1024),
+        examples: z.array(z.string().min(1).max(200)).max(20),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<Result> => {
+    if (!(await isAdmin(context.supabase, context.userId))) return fail("Only Developers and Admins can manage templates");
+    const { templateBodyProblem, templateParamCount } = await import("./comm/rules");
+    const problem = templateBodyProblem(data.body);
+    if (problem) return fail(problem);
+    const n = templateParamCount(data.body);
+    if (data.examples.length !== n) return fail(`Give one example for each of the ${n} fields`);
+    const { waRequest } = await import("./comm/whatsapp.server");
+    const r = await waRequest("/message_templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: data.name,
+        language: data.language,
+        category: data.category,
+        components: [{ type: "BODY", text: data.body.trim(), ...(n ? { example: { body_text: [data.examples] } } : {}) }],
+      }),
+    });
+    if (!r.ok) {
+      const err = (r.body as { error?: { error_user_msg?: string; message?: string } } | null)?.error;
+      return fail(`WhatsApp did not accept the template (${r.status}): ${err?.error_user_msg ?? err?.message ?? "no details"}`);
+    }
+    await context.supabase.rpc("comm_log_template_change", { _action: "created", _name: data.name });
+    const status = (r.body as { status?: string } | null)?.status;
+    return { ok: true, info: status === "APPROVED" ? "Template approved and ready to use" : "Template sent to Meta for review. It can be used once approved (up to 48 hours)." };
+  });
+
+export const deleteWhatsAppTemplate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ name: z.string().regex(/^[a-z0-9_]{1,512}$/) }).parse(d))
+  .handler(async ({ data, context }): Promise<Result> => {
+    if (!(await isAdmin(context.supabase, context.userId))) return fail("Only Developers and Admins can manage templates");
+    const { waRequest } = await import("./comm/whatsapp.server");
+    const r = await waRequest(`/message_templates?name=${encodeURIComponent(data.name)}`, { method: "DELETE" });
+    if (!r.ok) {
+      const err = (r.body as { error?: { error_user_msg?: string; message?: string } } | null)?.error;
+      return fail(`WhatsApp did not delete the template (${r.status}): ${err?.error_user_msg ?? err?.message ?? "no details"}`);
+    }
+    await context.supabase.rpc("comm_log_template_change", { _action: "deleted", _name: data.name });
+    return { ok: true };
+  });
+
 export const requestWhatsAppHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<Result> => {

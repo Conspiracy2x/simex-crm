@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -22,8 +23,14 @@ import {
 } from "@/lib/communications.functions";
 import { commAccountsOptions, type CommAccount } from "@/lib/comm/data";
 import { TimeAgo } from "@/components/crm/common";
+import { NotificationPrefsCard, TemplatesCard } from "./settings-extra";
 
 export const DEFAULT_MAIL_SERVER = { host: "premium149.web-hosting.com", imapPort: 993, smtpPort: 465 };
+const MAIL_PROVIDERS: { id: string; label: string; host?: string; smtpHost?: string; smtpPort?: number }[] = [
+  { id: "hosting", label: `Website hosting mailbox (${DEFAULT_MAIL_SERVER.host})`, host: DEFAULT_MAIL_SERVER.host, smtpPort: 465 },
+  { id: "gmail", label: "Gmail / Google Workspace", host: "imap.gmail.com", smtpHost: "smtp.gmail.com", smtpPort: 465 },
+  { id: "other", label: "Other IMAP/SMTP server" },
+];
 
 function StatusPill({ a }: { a: CommAccount }) {
   if (a.status === "connected" && a.sync_status !== "error")
@@ -171,6 +178,10 @@ export function CommunicationSettings() {
         </CardContent>
       </Card>
 
+      <NotificationPrefsCard />
+
+      {me.isAdmin && wa && wa.status !== "disconnected" && <TemplatesCard />}
+
       {me.isAdmin && others.length > 0 && (
         <Card className="xl:col-span-2">
           <CardHeader>
@@ -197,7 +208,7 @@ export function CommunicationSettings() {
         <CardHeader><CardTitle>Setup notes</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p><strong className="text-foreground">WhatsApp:</strong> incoming messages reach the CRM through the WhatsApp connector's "Incoming messages" setting in Lovable, which must point at this project. Replies are free within 24 hours of the customer's last message; after that, or for a first message, use a template approved in WhatsApp Manager (approval can take up to 48 hours). Marketing templates are charged by Meta.</p>
-          <p><strong className="text-foreground">Email:</strong> mailboxes on your hosting (for example {DEFAULT_MAIL_SERVER.host}) connect with the mailbox address and password. Incoming mail is checked while Communications is open (every 2 minutes) and when you press refresh; sent mail is also copied to your Sent folder.</p>
+          <p><strong className="text-foreground">Email:</strong> mailboxes on your hosting (for example {DEFAULT_MAIL_SERVER.host}) connect with the mailbox address and password. Gmail and Google Workspace connect with an app password (Google Account → Security → App passwords). Microsoft 365 and Outlook.com no longer allow password sign-in for mail apps, so they can't be connected yet. Incoming mail is checked while Communications is open (every 2 minutes) and when you press refresh; sent mail is also copied to your Sent folder.</p>
           <p>Passwords and API keys are stored encrypted on the server and are never shown in the browser.</p>
         </CardContent>
       </Card>
@@ -271,6 +282,7 @@ function MailboxForm({ existing }: { existing: CommAccount | undefined }) {
     smtpPort: String(prev["smtp_port"] ?? DEFAULT_MAIL_SERVER.smtpPort),
     signature: String(prev["signature"] ?? ""),
   });
+  const [provider, setProvider] = useState(() => MAIL_PROVIDERS.find((p) => p.host === String(prev["imap_host"] ?? DEFAULT_MAIL_SERVER.host))?.id ?? "other");
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -306,7 +318,22 @@ function MailboxForm({ existing }: { existing: CommAccount | undefined }) {
         <div className="grid gap-1.5"><Label htmlFor="mb-address">Work email</Label><Input id="mb-address" type="email" required value={f.address} onChange={set("address")} /></div>
         <div className="grid gap-1.5"><Label htmlFor="mb-name">Sender name</Label><Input id="mb-name" required value={f.displayName} onChange={set("displayName")} /></div>
       </div>
-      <div className="grid gap-1.5"><Label htmlFor="mb-pass">Mailbox password</Label><Input id="mb-pass" type="password" required autoComplete="current-password" value={f.password} onChange={set("password")} /></div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="mb-provider">Email provider</Label>
+        <Select value={provider} onValueChange={(v) => {
+          setProvider(v);
+          const p = MAIL_PROVIDERS.find((x) => x.id === v);
+          if (p?.host) setF((x) => ({ ...x, imapHost: p.host!, smtpHost: p.smtpHost ?? p.host!, imapPort: "993", smtpPort: String(p.smtpPort) }));
+          if (v === "other") setAdvanced(true);
+        }}>
+          <SelectTrigger id="mb-provider"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {MAIL_PROVIDERS.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {provider === "gmail" && <p className="text-xs text-muted-foreground">Use a Google app password, not your normal password. Turn on 2-Step Verification first.</p>}
+      </div>
+      <div className="grid gap-1.5"><Label htmlFor="mb-pass">{provider === "gmail" ? "App password" : "Mailbox password"}</Label><Input id="mb-pass" type="password" required autoComplete="current-password" value={f.password} onChange={set("password")} /></div>
       <button type="button" className="justify-self-start text-xs text-muted-foreground underline" onClick={() => setAdvanced((v) => !v)}>
         {advanced ? "Hide server settings" : `Server settings (${f.imapHost})`}
       </button>

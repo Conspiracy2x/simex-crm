@@ -331,6 +331,7 @@ export type Database = {
           last_inbound_at: string | null
           last_message_at: string | null
           last_message_preview: string | null
+          last_outbound_at: string | null
           lead_id: string | null
           lead_match: string
           organization_id: string
@@ -351,6 +352,7 @@ export type Database = {
           last_inbound_at?: string | null
           last_message_at?: string | null
           last_message_preview?: string | null
+          last_outbound_at?: string | null
           lead_id?: string | null
           lead_match?: string
           organization_id: string
@@ -371,6 +373,7 @@ export type Database = {
           last_inbound_at?: string | null
           last_message_at?: string | null
           last_message_preview?: string | null
+          last_outbound_at?: string | null
           lead_id?: string | null
           lead_match?: string
           organization_id?: string
@@ -412,6 +415,73 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_drafts: {
+        Row: {
+          bcc_addresses: string[]
+          body: string
+          cc_addresses: string[]
+          conversation_id: string
+          created_at: string
+          id: string
+          is_forward: boolean
+          organization_id: string
+          subject: string | null
+          to_addresses: string[]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          bcc_addresses?: string[]
+          body?: string
+          cc_addresses?: string[]
+          conversation_id: string
+          created_at?: string
+          id?: string
+          is_forward?: boolean
+          organization_id: string
+          subject?: string | null
+          to_addresses?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          bcc_addresses?: string[]
+          body?: string
+          cc_addresses?: string[]
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          is_forward?: boolean
+          organization_id?: string
+          subject?: string | null
+          to_addresses?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_drafts_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "comm_conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_drafts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_drafts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -520,18 +590,115 @@ export type Database = {
           },
         ]
       }
+      comm_notes: {
+        Row: {
+          author_id: string | null
+          body: string
+          conversation_id: string
+          created_at: string
+          id: string
+          organization_id: string
+        }
+        Insert: {
+          author_id?: string | null
+          body: string
+          conversation_id: string
+          created_at?: string
+          id?: string
+          organization_id: string
+        }
+        Update: {
+          author_id?: string | null
+          body?: string
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_notes_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_notes_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "comm_conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_notes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comm_preferences: {
+        Row: {
+          created_at: string
+          notify_assigned: boolean
+          notify_email: boolean
+          notify_whatsapp: boolean
+          organization_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          notify_assigned?: boolean
+          notify_email?: boolean
+          notify_whatsapp?: boolean
+          organization_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          notify_assigned?: boolean
+          notify_email?: boolean
+          notify_whatsapp?: boolean
+          organization_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comm_preferences_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comm_preferences_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comm_reads: {
         Row: {
+          archived_at: string | null
           conversation_id: string
           last_read_at: string
           user_id: string
         }
         Insert: {
+          archived_at?: string | null
           conversation_id: string
           last_read_at?: string
           user_id: string
         }
         Update: {
+          archived_at?: string | null
           conversation_id?: string
           last_read_at?: string
           user_id?: string
@@ -2014,10 +2181,15 @@ export type Database = {
           overlap_sq_km: number
         }[]
       }
+      comm_add_note: {
+        Args: { _body: string; _conversation: string }
+        Returns: string
+      }
       comm_assign: {
         Args: { _conversation: string; _user: string }
         Returns: undefined
       }
+      comm_delete_note: { Args: { _note: string }; Returns: undefined }
       comm_disconnect_account: {
         Args: { _account: string }
         Returns: undefined
@@ -2025,6 +2197,10 @@ export type Database = {
       comm_ingest: { Args: { _account: string; _m: Json }; Returns: Json }
       comm_link_lead: {
         Args: { _conversation: string; _lead: string }
+        Returns: undefined
+      }
+      comm_log_template_change: {
+        Args: { _action: string; _name: string }
         Returns: undefined
       }
       comm_mark_attachment_saved: {
@@ -2041,6 +2217,7 @@ export type Database = {
         Returns: undefined
       }
       comm_mark_read: { Args: { _conversation: string }; Returns: undefined }
+      comm_mark_unread: { Args: { _conversation: string }; Returns: undefined }
       comm_prepare_outbound: {
         Args: {
           _asset_ids: string[]
@@ -2078,6 +2255,10 @@ export type Database = {
           _settings: Json
         }
         Returns: string
+      }
+      comm_set_archived: {
+        Args: { _archived: boolean; _conversation: string }
+        Returns: undefined
       }
       comm_start_conversation: {
         Args: {

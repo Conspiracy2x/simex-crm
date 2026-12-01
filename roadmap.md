@@ -8,6 +8,9 @@
 - [x] Lead linking, activity references, follow-up tasks, files and notifications
 - [x] Account settings, setup instructions and permission verification (27 real-database checks)
 - [x] Reported mobile helper error checked: not present in the source; build passes
+- [x] Second brief: internal notes, drafts, archive, mark unread, Reply all, Sent/Drafts/Archived views, alert settings, template create/delete, send audit, Gmail option (19 unit tests, 221 real-database checks, signed-in desktop/phone run)
+- [ ] Several WhatsApp numbers at once — the connector links one business number per app
+- [ ] Microsoft 365 / Outlook mailboxes — Microsoft requires its own app sign-in approval, which isn't set up
 - [ ] Publish, then confirm a real incoming WhatsApp message arrives — waits on publishing and the connector's Incoming messages setting
 - [ ] Connect a real mailbox — waits on an employee entering their mailbox password
 - [ ] Create WhatsApp message templates for first-contact messages — none exist yet; Meta review required

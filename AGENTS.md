@@ -62,4 +62,5 @@ use the editor.
 - Profile photos and in-app lead file previews download through the signed-in session; why: removed access must stop working immediately.
 - Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.
 - Communications: provider credentials are encrypted server-side (COMM_CREDENTIALS_KEY) in a no-access table; unlinked email threads are visible only to the mailbox owner; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail and no delivery may be lost.
+- Communication drafts, read/archive state and alert preferences are per person (author-only RLS); internal notes follow conversation access and are written only via RPC; why: personal workflow state must not leak and notes need audited deletes.
 - WhatsApp outgoing files use a 10-minute signed link passed only to Meta in the send request; why: the connector has no media upload path, and the link is never shown to users.

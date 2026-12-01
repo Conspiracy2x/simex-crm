@@ -13,8 +13,8 @@ import { Label } from "@/components/ui/label";
 import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { refreshCommunications } from "@/lib/communications.functions";
-import { commAccountsOptions, contactLabel, conversationsOptions, useCommDoorbell, type Conversation } from "@/lib/comm/data";
-import { isUnread } from "@/lib/comm/rules";
+import { commAccountsOptions, contactLabel, conversationsOptions, myDraftsOptions, useCommDoorbell, type Conversation } from "@/lib/comm/data";
+import { inFolder, isUnread, type Folder } from "@/lib/comm/rules";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { ChannelIcon } from "./parts";
 import { Thread } from "./thread";
@@ -27,7 +27,15 @@ export type InboxSearch = {
   q?: string | undefined;
   unread?: boolean | undefined;
   mine?: boolean | undefined;
+  box?: "sent" | "drafts" | "archived" | undefined;
 };
+
+const FOLDERS: { value: Folder; label: string }[] = [
+  { value: "inbox", label: "Inbox" },
+  { value: "sent", label: "Sent" },
+  { value: "drafts", label: "Drafts" },
+  { value: "archived", label: "Archived" },
+];
 
 export function Inbox({ search }: { search: InboxSearch }) {
   const me = useMe();
@@ -35,6 +43,8 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const navigate = useNavigate({ from: "/communications/" });
   const accounts = useQuery(commAccountsOptions);
   const convs = useQuery(conversationsOptions);
+  const drafts = useQuery(myDraftsOptions);
+  const folder: Folder = search.box ?? "inbox";
   const refresh = useServerFn(refreshCommunications);
   const [syncing, setSyncing] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -76,18 +86,25 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const list = useMemo(() => {
     const term = (search.q ?? "").toLowerCase().trim();
     const reads = convs.data?.reads ?? new Map<string, string>();
-    return (convs.data?.conversations ?? [])
-      .map((c) => ({ c, unread: isUnread(c.last_inbound_at, reads.get(c.id)) }))
-      .filter(({ c, unread }) =>
+    const archived = convs.data?.archived ?? new Map<string, string>();
+    const draftMap = drafts.data ?? new Map<string, string>();
+    const rows = (convs.data?.conversations ?? [])
+      .map((c) => ({ c, unread: isUnread(c.last_inbound_at, reads.get(c.id)), draft: draftMap.has(c.id) }))
+      .filter(({ c, unread, draft }) =>
+        inFolder(folder, c, { archivedAt: archived.get(c.id), hasDraft: draft }) &&
         (!search.channel || search.channel === "all" || c.channel === search.channel) &&
         (!search.unread || unread) &&
         (!search.mine || c.assigned_to === me.id || accountsById.get(c.account_id)?.owner_id === me.id) &&
         (!term ||
           [c.contact_name, c.contact_address, c.subject, c.last_message_preview].some((v) => (v ?? "").toLowerCase().includes(term))),
       );
-  }, [convs.data, search.channel, search.unread, search.mine, search.q, me.id, accountsById]);
+    const at = (c: Conversation) =>
+      Date.parse((folder === "sent" ? c.last_outbound_at : folder === "drafts" ? draftMap.get(c.id) : c.last_message_at) ?? "") || 0;
+    return rows.sort((a, b) => at(b.c) - at(a.c));
+  }, [convs.data, drafts.data, folder, search.channel, search.unread, search.mine, search.q, me.id, accountsById]);
   const unreadTotal = list.filter((x) => x.unread).length;
   const selected: Conversation | undefined = convs.data?.conversations.find((c) => c.id === search.c);
+  const isArchivedSel = !!selected && !inFolder("inbox", selected, { archivedAt: convs.data?.archived.get(selected.id), hasDraft: false });
   const noAccounts = accounts.data && accounts.data.filter((a) => a.status !== "disconnected").length === 0;
 
   return (
@@ -116,6 +133,22 @@ export function Inbox({ search }: { search: InboxSearch }) {
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_20rem]">
         <aside className={cn("flex min-h-0 flex-col border-r bg-card", selected && "hidden lg:flex")} data-testid="comm-list">
           <div className="space-y-2 border-b p-3">
+            <nav aria-label="Folders" className="grid grid-cols-4 gap-1 rounded-md bg-muted p-1">
+              {FOLDERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  onClick={() => setSearch({ box: f.value === "inbox" ? undefined : f.value, c: undefined })}
+                  aria-current={folder === f.value ? "page" : undefined}
+                  className={cn(
+                    "rounded px-1 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+                    folder === f.value && "bg-background text-foreground shadow-xs",
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </nav>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input aria-label="Search conversations" placeholder="Search name, number, email…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
@@ -142,11 +175,14 @@ export function Inbox({ search }: { search: InboxSearch }) {
             {list.length === 0 && !convs.isLoading && (
               <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
                 <InboxIcon className="size-8" />
-                {convs.data?.conversations.length ? "No conversations match these filters." : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
+                {folder === "drafts" ? "No drafts. Unsent replies are saved here automatically."
+                  : folder === "archived" ? "Nothing archived. Archived conversations return to the inbox when the customer writes again."
+                  : folder === "sent" ? "No sent conversations match these filters."
+                  : convs.data?.conversations.length ? "No conversations match these filters." : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
               </div>
             )}
             <ul>
-              {list.map(({ c, unread }) => (
+              {list.map(({ c, unread, draft }) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -167,6 +203,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
                       <span className="mt-1 flex flex-wrap gap-1">
                         {c.lead_id && <span className="rounded bg-primary/10 px-1.5 text-[10px] font-medium text-primary">Lead</span>}
                         {!c.lead_id && c.lead_match === "multiple" && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Choose lead</span>}
+                        {draft && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Draft</span>}
                         {c.assigned_to === me.id && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
                       </span>
                     </span>
@@ -186,6 +223,8 @@ export function Inbox({ search }: { search: InboxSearch }) {
               conversation={selected}
               account={accountsById.get(selected.account_id)}
               onBack={() => setSearch({ c: undefined })}
+              archived={isArchivedSel}
+              onLeave={() => setSearch({ c: undefined })}
               onInfo={() => setInfoOpen(true)}
             />
           ) : search.c && convs.isSuccess ? (

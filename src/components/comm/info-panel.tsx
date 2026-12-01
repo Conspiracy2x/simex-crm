@@ -14,6 +14,7 @@ import { KV, PersonSelect, Section, StatusBadge, TimeAgo } from "@/components/cr
 import { LeadFormDialog } from "@/components/crm/lead-form";
 import { TaskDialog } from "@/components/crm/task-dialog";
 import { AttachmentChip } from "./parts";
+import { ConversationNotes } from "./notes";
 
 type LeadLite = Pick<Tables<"leads">, "id" | "name" | "company_name" | "phone" | "email" | "status" | "owner_id" | "lead_number" | "team_id">;
 const LEAD_COLS = "id, name, company_name, phone, email, status, owner_id, lead_number, team_id";
@@ -170,6 +171,8 @@ export function InfoPanel({ conversation, account }: { conversation: Conversatio
           <p className="text-sm">{conversation.assigned_to ? personName(people.get(conversation.assigned_to)) : "Unassigned"}</p>
         </Section>
       )}
+
+      <ConversationNotes conversationId={conversation.id} />
 
       <Section
         title="Follow-up tasks"

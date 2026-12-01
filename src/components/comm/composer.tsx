@@ -14,7 +14,7 @@ import { useMe } from "@/hooks/use-me";
 import { assetsOptions, ASSET_MIMES } from "@/lib/feature-data";
 import { errMsg } from "@/lib/crm";
 import { listWhatsAppTemplates, sendCommMessage, type WaTemplate } from "@/lib/communications.functions";
-import type { CommAccount, Conversation } from "@/lib/comm/data";
+import { draftOptions, type CommAccount, type CommDraft, type Conversation } from "@/lib/comm/data";
 import {
   canSendFreeform,
   fillTemplate,
@@ -39,6 +39,7 @@ type SendData = {
   template?: { name: string; language: string; params: string[]; preview: string };
   forward?: boolean;
 };
+export type ComposerPreset = { subject: string; body: string; to: string; cc: string; forward: boolean };
 type Picked = { kind: "asset"; id: string; name: string; size: number | null } | ({ kind: "upload" } & Upload);
 
 const WA_MIMES = ["image/jpeg", "image/png", "video/mp4", "application/pdf", "text/plain",
@@ -54,14 +55,14 @@ export function Composer({
   conversation,
   account,
   canReply,
-  forwardDraft,
-  onForwardConsumed,
+  preset,
+  onPresetConsumed,
 }: {
   conversation: Conversation;
   account: CommAccount | undefined;
   canReply: boolean;
-  forwardDraft?: { subject: string; body: string } | null;
-  onForwardConsumed?: () => void;
+  preset?: ComposerPreset | null;
+  onPresetConsumed?: () => void;
 }) {
   const me = useMe();
   const qc = useQueryClient();
@@ -81,27 +82,101 @@ export function Composer({
   const [uploading, setUploading] = useState(false);
   const [tpl, setTpl] = useState<WaTemplate | null>(null);
   const [params, setParams] = useState<string[]>([]);
+  const [forwardMode, setForwardMode] = useState(false);
+  const [draftState, setDraftState] = useState<"idle" | "saving" | "saved">("idle");
   const fileInput = useRef<HTMLInputElement>(null);
   const templates = useTemplates(isWa && canReply);
+  const draft = useQuery({ ...draftOptions(conversation.id), enabled: canReply });
+  const hydratedFor = useRef<string | null>(null);
+  const dirty = useRef(false);
+  const pendingSave = useRef<(() => void) | null>(null);
+  const touch = () => { dirty.current = true; };
 
   useEffect(() => {
     setMode(isWa && !windowOpen ? "template" : "text");
     setBody("");
     setFiles([]);
     setTo(conversation.contact_address);
+    setCc("");
+    setBcc("");
+    setShowCc(false);
+    setForwardMode(false);
+    setDraftState("idle");
     setSubject(replySubject(conversation.subject));
+    dirty.current = false;
+    hydratedFor.current = null;
+    // Save any typing still waiting for the autosave timer before switching conversations.
+    return () => pendingSave.current?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversation.id]);
+
+  // Restore this person's saved draft once per conversation.
+  useEffect(() => {
+    if (hydratedFor.current === conversation.id || !draft.isFetched) return;
+    hydratedFor.current = conversation.id;
+    const d = draft.data;
+    if (!d || !d.body.trim()) return;
+    setBody(d.body);
+    if (isWa) { setMode("text"); return; }
+    if (d.subject) setSubject(d.subject);
+    if (d.to_addresses.length) setTo(d.to_addresses.join(", "));
+    setCc(d.cc_addresses.join(", "));
+    setBcc(d.bcc_addresses.join(", "));
+    if (d.cc_addresses.length || d.bcc_addresses.length) setShowCc(true);
+    setForwardMode(d.is_forward);
+    setDraftState("saved");
+  }, [conversation.id, draft.isFetched, draft.data, isWa]);
+
+  // Autosave the reply as a personal draft while typing.
+  useEffect(() => {
+    if (!dirty.current || !canReply) return;
+    const snapshot = {
+      organization_id: me.profile.organization_id as string,
+      conversation_id: conversation.id,
+      user_id: me.id,
+      body,
+      subject: isWa ? null : subject,
+      to_addresses: isWa ? [] : parseAddressList(to),
+      cc_addresses: isWa ? [] : parseAddressList(cc),
+      bcc_addresses: isWa ? [] : parseAddressList(bcc),
+      is_forward: forwardMode,
+    };
+    const run = () => {
+      if (pendingSave.current !== run) return;
+      pendingSave.current = null;
+      void saveDraft(snapshot);
+    };
+    pendingSave.current = run;
+    const t = setTimeout(run, 800);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [body, subject, to, cc, bcc, forwardMode]);
+
+  async function saveDraft(d: { conversation_id: string; body: string } & Record<string, unknown>) {
+    setDraftState("saving");
+    const { error } = d.body.trim()
+      ? await supabase.from("comm_drafts").upsert(d as never, { onConflict: "conversation_id,user_id" })
+      : await supabase.from("comm_drafts").delete().eq("conversation_id", d.conversation_id).eq("user_id", me.id);
+    setDraftState(error ? "idle" : d.body.trim() ? "saved" : "idle");
+    if (!error) {
+      qc.setQueryData(draftOptions(d.conversation_id).queryKey, d.body.trim() ? ({ ...d, updated_at: new Date().toISOString() } as unknown as CommDraft) : null);
+      void qc.invalidateQueries({ queryKey: ["comm", "drafts"] });
+    }
+  }
   useEffect(() => {
     if (isWa && !windowOpen) setMode("template");
   }, [isWa, windowOpen]);
   useEffect(() => {
-    if (!forwardDraft) return;
-    setSubject(forwardDraft.subject);
-    setBody(forwardDraft.body);
-    setTo("");
-    onForwardConsumed?.();
-  }, [forwardDraft, onForwardConsumed]);
+    if (!preset) return;
+    setSubject(preset.subject);
+    setBody(preset.body);
+    setTo(preset.to);
+    setCc(preset.cc);
+    setShowCc(!!preset.cc);
+    setForwardMode(preset.forward);
+    dirty.current = true;
+    onPresetConsumed?.();
+  }, [preset, onPresetConsumed]);
 
   const leadFiles = useQuery({ ...assetsOptions("file", conversation.lead_id ?? undefined), enabled: !!conversation.lead_id });
   const leadPics = useQuery({ ...assetsOptions("picture", conversation.lead_id ?? undefined), enabled: !!conversation.lead_id });
@@ -160,14 +235,21 @@ export function Composer({
         const bad = invalidAddresses([...toList, ...ccList, ...bccList]);
         if (bad.length) throw new Error(`Check these addresses: ${bad.join(", ")}`);
         if (!toList.length) throw new Error("Add at least one recipient");
-        payload = { conversationId: conversation.id, body, subject, to: toList, cc: ccList, bcc: bccList, assetIds, uploads, forward: !!forwardDraft || to !== conversation.contact_address };
+        payload = { conversationId: conversation.id, body, subject, to: toList, cc: ccList, bcc: bccList, assetIds, uploads, forward: forwardMode };
       }
       const r = await send({ data: payload });
       await qc.invalidateQueries({ queryKey: ["comm"] });
       if (!r.ok) throw new Error(r.error);
+      dirty.current = false;
+      pendingSave.current = null;
       setBody("");
       setFiles([]);
       setParams([]);
+      setForwardMode(false);
+      setDraftState("idle");
+      await supabase.from("comm_drafts").delete().eq("conversation_id", conversation.id).eq("user_id", me.id);
+      qc.setQueryData(draftOptions(conversation.id).queryKey, null);
+      void qc.invalidateQueries({ queryKey: ["comm", "drafts"] });
       toast.success(isWa ? "Message sent to WhatsApp" : "Email sent");
     } catch (e) {
       toast.error(errMsg(e));
@@ -278,24 +360,24 @@ export function Composer({
             <div className="grid gap-2">
               <div className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-2">
                 <Label htmlFor="comm-to" className="text-xs text-muted-foreground">To</Label>
-                <Input id="comm-to" value={to} onChange={(e) => setTo(e.target.value)} className="h-9" />
+                <Input id="comm-to" value={to} onChange={(e) => { touch(); setTo(e.target.value); }} className="h-9" />
                 <Button type="button" variant="ghost" size="sm" onClick={() => setShowCc((v) => !v)}>Cc/Bcc</Button>
               </div>
               {showCc && (
                 <>
                   <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-2">
                     <Label htmlFor="comm-cc" className="text-xs text-muted-foreground">Cc</Label>
-                    <Input id="comm-cc" value={cc} onChange={(e) => setCc(e.target.value)} className="h-9" />
+                    <Input id="comm-cc" value={cc} onChange={(e) => { touch(); setCc(e.target.value); }} className="h-9" />
                   </div>
                   <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-2">
                     <Label htmlFor="comm-bcc" className="text-xs text-muted-foreground">Bcc</Label>
-                    <Input id="comm-bcc" value={bcc} onChange={(e) => setBcc(e.target.value)} className="h-9" />
+                    <Input id="comm-bcc" value={bcc} onChange={(e) => { touch(); setBcc(e.target.value); }} className="h-9" />
                   </div>
                 </>
               )}
               <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-2">
                 <Label htmlFor="comm-subject" className="text-xs text-muted-foreground">Subject</Label>
-                <Input id="comm-subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="h-9" />
+                <Input id="comm-subject" value={subject} onChange={(e) => { touch(); setSubject(e.target.value); }} className="h-9" />
               </div>
             </div>
           )}
@@ -304,13 +386,16 @@ export function Composer({
             aria-label="Message"
             placeholder={isWa ? "Write a WhatsApp message…" : "Write your email… (your signature is added automatically)"}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => { touch(); setBody(e.target.value); }}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit(); }}
             className={isWa ? "min-h-16" : "min-h-28"}
             maxLength={isWa ? 4096 : 60000}
           />
           <div className="flex items-center justify-between gap-2">
             {attachControls}
+            <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
+              {draftState === "saving" ? "Saving draft…" : draftState === "saved" ? "Draft saved" : ""}
+            </span>
             <Button onClick={submit} disabled={busy || uploading}>
               {busy ? <Loader2 className="animate-spin" /> : <Send />} Send
             </Button>

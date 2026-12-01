@@ -115,7 +115,41 @@ export async function runCommunicationChecks({
     const { data: c3 } = await privileged.from("comm_conversations").select("lead_id").eq("id", (matched.data as { conversation_id: string }).conversation_id).single();
     check(c3?.lead_id === l.data.id, "email address matches the lead automatically");
     check(((await admin.from("audit_logs").select("id").eq("entity_id", mConv).eq("action", "communication.link")).data ?? []).length === 1, "linking is audited");
+    check(((await admin.from("audit_logs").select("id").eq("entity_id", prep.data as string).eq("action", "communication.message_sent")).data ?? []).length === 1, "sending a message is audited");
+
+    // Internal notes follow conversation access and are never written directly
+    const note = await emp1.rpc("comm_add_note", { _conversation: conv, _body: "Call back after lunch" });
+    check(!note.error && !!note.data, `lead contributor adds an internal note ${note.error?.message ?? ""}`);
+    check(((await manager.from("comm_notes").select("id").eq("conversation_id", conv)).data ?? []).length === 1, "team manager reads the internal note");
+    check(((await emp3.from("comm_notes").select("id").eq("conversation_id", conv)).data ?? []).length === 0, "other-team employee cannot read internal notes");
+    check((await emp3.rpc("comm_add_note", { _conversation: conv, _body: "x" })).error?.code === "42501", "other-team employee cannot add notes");
+    check(!!(await emp1.from("comm_notes").insert({ organization_id: organizationId, conversation_id: conv, body: "x" })).error, "notes cannot be written directly");
+    check((await manager.rpc("comm_delete_note", { _note: note.data as string })).error?.code === "42501", "only the author or an admin deletes a note");
+    check(!(await admin.rpc("comm_delete_note", { _note: note.data as string })).error, "admin can delete a note");
+
+    // Drafts are private to their author
+    const dr = await emp1.from("comm_drafts").upsert({ organization_id: organizationId, conversation_id: conv, user_id: emp1Id, body: "Draft text" }, { onConflict: "conversation_id,user_id" });
+    check(!dr.error, `author saves a draft ${dr.error?.message ?? ""}`);
+    check(((await admin.from("comm_drafts").select("id").eq("conversation_id", conv)).data ?? []).length === 0, "admins cannot read someone else's draft");
+    check(!!(await emp3.from("comm_drafts").insert({ organization_id: organizationId, conversation_id: conv, user_id: (await emp3.auth.getUser()).data.user!.id, body: "x" })).error, "cannot draft in a conversation you cannot reply to");
+
+    // Archive and unread are personal and need access
+    check((await emp3.rpc("comm_set_archived", { _conversation: conv, _archived: true })).error?.code === "42501", "cannot archive a conversation you cannot see");
+    check(!(await emp1.rpc("comm_set_archived", { _conversation: conv, _archived: true })).error, "member archives a conversation");
+    check(!(await emp1.rpc("comm_mark_unread", { _conversation: conv })).error, "member marks a conversation unread");
+    const { data: rd } = await emp1.from("comm_reads").select("archived_at, last_read_at").eq("conversation_id", conv).single();
+    check(!!rd?.archived_at && Date.parse(rd.last_read_at) < Date.parse("2000-01-01"), "archive and unread state are stored for that member");
+    check(((await manager.from("comm_reads").select("conversation_id").eq("conversation_id", conv)).data ?? []).length === 0, "another member's read state stays private");
+
+    // Notification preferences
+    check(!!(await emp1.from("comm_preferences").insert({ user_id: emp2Id, organization_id: organizationId, notify_assigned: false })).error, "cannot change someone else's alert settings");
+    check(!(await emp2.from("comm_preferences").upsert({ user_id: emp2Id, organization_id: organizationId, notify_assigned: false }, { onConflict: "user_id" })).error, "member turns off assignment alerts");
+    const before = ((await emp2.from("notifications").select("id").eq("entity_id", sConv)).data ?? []).length;
+    await admin.rpc("comm_assign", { _conversation: sConv, _user: null as unknown as string });
+    await admin.rpc("comm_assign", { _conversation: sConv, _user: emp2Id });
+    check(((await emp2.from("notifications").select("id").eq("entity_id", sConv)).data ?? []).length === before, "turned-off assignment alerts are not created");
   } finally {
+    await privileged.from("comm_preferences").delete().eq("user_id", emp2Id);
     if (accountIds.length) await privileged.from("comm_accounts").delete().in("id", accountIds);
     if (leadIds.length) {
       await privileged.from("notifications").delete().in("entity_id", leadIds);

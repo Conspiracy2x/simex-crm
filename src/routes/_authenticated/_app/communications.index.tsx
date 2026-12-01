@@ -17,6 +17,7 @@ export const Route = createFileRoute("/_authenticated/_app/communications/")({
     if (s["channel"] === "whatsapp" || s["channel"] === "email") out.channel = s["channel"];
     if (typeof s["q"] === "string" && s["q"]) out.q = s["q"].slice(0, 100);
     if (s["unread"] === true || s["unread"] === "true") out.unread = true;
+    if (s["box"] === "sent" || s["box"] === "drafts" || s["box"] === "archived") out.box = s["box"];
     if (s["mine"] === true || s["mine"] === "true") out.mine = true;
     return out;
   },

@@ -3,7 +3,11 @@
 ## WhatsApp disconnect and missing key
 - [x] Check linked connection and key registration; both exist in Lovable
 - [x] Put WhatsApp credential reads inside an explicit server-only boundary; repair disconnected-account controls and wait for successful disconnect
+- [x] Refresh the existing WhatsApp connector link; key provisioning confirms the Lovable key is registered
+- [x] Verify 29 communication unit checks and 228 real-database checks, including disconnected-state persistence, blocked starts/replies and same-account reconnection
 - [ ] Verify the user's hosted Connect WhatsApp action — requires a signed-in session unavailable to the agent
+
+Checked rule: disconnecting the CRM must block new chats and replies while preserving old conversations; reconnect must reuse that account, and private keys must stay on the server. Read settings connect/disconnect, inbox account queries, lead quick starts, new-conversation selection, composer reply blocking, connect/history/template server functions, outgoing text/template/file sending, media download, webhook receiver/recovery, and SQL register/disconnect/start/prepare workflows. The settings controls violated the disconnected-state rule and were repaired. New chats, lead buttons, composer and SQL workflows already exclude disconnected accounts; recovery retains incoming deliveries until reconnection and status receipts still reconcile existing sends. Every gateway operation shares the explicit server-only credentials boundary; webhook verification already reads its key inside the request handler. Existing messages, account permissions and user preferences were not changed. The browser's exact hosted missing-key error remains unverified, not claimed fixed.
 
 ## December 1 connection errors
 - [x] Check mobile helper, linked WhatsApp credentials, durable inbox and hosting TLS; repair confirmed connection-check and error-handling gaps

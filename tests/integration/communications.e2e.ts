@@ -148,6 +148,17 @@ export async function runCommunicationChecks({
     await admin.rpc("comm_assign", { _conversation: sConv, _user: null as unknown as string });
     await admin.rpc("comm_assign", { _conversation: sConv, _user: emp2Id });
     check(((await emp2.from("notifications").select("id").eq("entity_id", sConv)).data ?? []).length === before, "turned-off assignment alerts are not created");
+
+    check(!(await admin.rpc("comm_disconnect_account", { _account: wa.data.id })).error, "admin disconnects WhatsApp from the CRM");
+    const disconnected = await admin.from("comm_accounts").select("status").eq("id", wa.data.id).single();
+    check(disconnected.data?.status === "disconnected", "disconnect persists the disconnected state");
+    check(await sees(admin, conv), "disconnect preserves existing conversations");
+    check((await admin.rpc("comm_start_conversation", { _account: wa.data.id, _contact: "447700900123", _name: "Test", _lead: null, _subject: "", _thread_key: "" })).error?.code === "42501", "disconnected WhatsApp cannot start a conversation");
+    check((await admin.rpc("comm_prepare_outbound", { _conversation: conv, _body: "Blocked", _subject: "", _to: [], _cc: [], _bcc: [], _kind: "text", _template_name: null, _asset_ids: [], _uploads: [], _in_reply_to: null, _references: [] })).error?.code === "42501", "disconnected WhatsApp cannot prepare a reply");
+    const reconnected = await admin.rpc("comm_register_account", { _channel: "whatsapp", _display_name: `WA ${tag}`, _address: `99${digits}`, _settings: { phone_number_id: `e2e-${tag}` } });
+    check(!reconnected.error && reconnected.data === wa.data.id, "reconnect restores the same account without duplicating it");
+    const restored = await admin.from("comm_accounts").select("status").eq("id", wa.data.id).single();
+    check(restored.data?.status === "connected" && await sees(admin, conv), "reconnected account keeps its conversations");
   } finally {
     await privileged.from("comm_preferences").delete().eq("user_id", emp2Id);
     if (accountIds.length) await privileged.from("comm_accounts").delete().in("id", accountIds);

@@ -92,7 +92,7 @@ function Audit() {
                         <TableCell colSpan={5} className="bg-muted/50">
                           <div className="grid gap-3 md:grid-cols-2">
                             <div><p className="mb-1 text-xs font-semibold">Before</p><pre className="max-h-64 overflow-auto rounded-md bg-card p-2 font-mono text-xs">{JSON.stringify(r.old_values, null, 2) ?? "—"}</pre></div>
-                            <div><p className="mb-1 text-xs font-semibold">After</p><pre className="max-h-64 overflow-auto rounded-md bg-card p-2 font-mono text-xs">{JSON.stringify(r.new_values, null, 2) ?? "—"}</pre></div>
+                            <div><p className="mb-1 text-xs font-semibold">After</p><pre className="max-h-64 overflow-auto rounded-md bg-card p-2 font-mono text-xs">{JSON.stringify(r.new_values, null, 2) ?? "��"}</pre></div>
                           </div>
                         </TableCell>
                       </TableRow>

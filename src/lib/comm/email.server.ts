@@ -160,7 +160,7 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
       let sent = s.sent_folder;
       if (!sent) {
         sent = pickSentFolder(await imap.listFolders());
-        if (sent) await supabaseAdmin.from("comm_accounts").update({ settings: { ...s, sent_folder: sent } as unknown as Json }).eq("id", accountId);
+        if (sent) await supabaseAdmin.from("comm_accounts").update({ settings: { ...s, sent_folder: sent } as unknown as NonNullable<Json> }).eq("id", accountId);
       }
       const folders: [string, "inbox" | "sent"][] = [["INBOX", "inbox"], ...(sent ? [[sent, "sent"] as [string, "sent"]] : [])];
       for (const [name, kind] of folders) {
@@ -182,7 +182,7 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         }
         if (fresh && uids.length === 0) last = Math.max(0, box.uidNext - 1);
         cursor[name] = { v: box.uidValidity, last: Math.max(last, fresh ? (uids.at(-1) ?? last) : last) };
-        await supabaseAdmin.from("comm_accounts").update({ sync_cursor: cursor as unknown as Json }).eq("id", accountId);
+        await supabaseAdmin.from("comm_accounts").update({ sync_cursor: cursor as unknown as NonNullable<Json> }).eq("id", accountId);
       }
     } finally {
       await imap.logout();

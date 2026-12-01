@@ -320,7 +320,7 @@ export function Composer({
       {isWa && mode === "template" ? (
         <div className="space-y-2">
           {templates.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading approved templates��</p>
+            <p className="text-sm text-muted-foreground">Loading approved templates…</p>
           ) : (templates.data?.templates ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {templates.data?.error ?? "No approved templates yet. Templates are created and approved in WhatsApp Manager; approval can take up to 48 hours."}

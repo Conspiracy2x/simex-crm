@@ -144,7 +144,7 @@ export default function PdfPreview({ url }: { url: string }) {
           <ErrorState error={error} />
         ) : (
           <>
-            {!document && <Loading label="Loading PDF…" />}
+            {!document && <Loading label="Loading PDF��" />}
             <canvas ref={canvas} aria-label={`PDF page ${page}`} className="mx-auto" />
           </>
         )}

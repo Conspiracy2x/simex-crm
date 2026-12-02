@@ -207,7 +207,7 @@ export function CommunicationSettings() {
                 <div className="min-w-0">
                   <div className="truncate font-medium">{a.address}</div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {personName(people.get(a.owner_id ?? ""))} · last sync <TimeAgo date={a.last_synced_at} />
+                    {personName(people.get(a.owner_id ?? ""))} �� last sync <TimeAgo date={a.last_synced_at} />
                   </div>
                 </div>
                 <div className="flex items-center gap-2"><StatusPill a={a} />{a.status !== "disconnected" && <Disconnect a={a} label={a.address} />}</div>

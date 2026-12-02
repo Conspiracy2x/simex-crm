@@ -2,40 +2,49 @@ import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/lib/crm";
+import { missingWorkspace, workspaceRpc } from "./managed";
 
 export type CommAccount = Tables<"comm_accounts">;
 export type Conversation = Tables<"comm_conversations">;
-export type CommMessage = Tables<"comm_messages"> & { comm_attachments: Tables<"comm_attachments">[] };
+export type CommMessage = Tables<"comm_messages"> & { sender_display_name?: string | null; comm_attachments: Tables<"comm_attachments">[] };
 export type CommAttachment = Tables<"comm_attachments">;
 export type Channel = "whatsapp" | "email";
 
+async function listCommAccounts() {
+  const { data, error } = await supabase.from("comm_accounts").select("*").order("channel").order("created_at");
+  if (error) throw error;
+  return data ?? [];
+}
+
 export const commAccountsOptions = queryOptions({
   queryKey: ["comm", "accounts"],
-  queryFn: async () => {
-    const { data, error } = await supabase
-      .from("comm_accounts")
-      .select("*")
-      .order("channel")
-      .order("created_at");
-    if (error) throw error;
-    return data ?? [];
-  },
+  queryFn: listCommAccounts,
 });
 
 export const conversationsOptions = queryOptions({
   queryKey: ["comm", "conversations"],
   queryFn: async () => {
+    const accounts = await listCommAccounts();
+    const eligible = accounts.filter((a) => a.channel === "whatsapp" ? !!a.owner_id : !a.owner_id);
+    if (!eligible.length) return { conversations: [], reads: new Map<string, string>(), archived: new Map<string, string>(), metadata: {} };
     const [{ data, error }, { data: reads, error: e2 }] = await Promise.all([
       supabase
         .from("comm_conversations")
-        .select("*")
+        .select("*, leads!comm_conversations_lead_id_fkey(owner_id)")
+        .in("account_id", eligible.map((a) => a.id))
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(500),
       supabase.from("comm_reads").select("conversation_id, last_read_at, archived_at"),
     ]);
     if (error) throw error;
     if (e2) throw e2;
+    const ids = (data ?? []).map((conversation) => conversation.id);
+    const { data: metadata, error: metaError } = ids.length
+      ? await workspaceRpc(supabase, "comm_inbox_metadata", { _ids: ids })
+      : { data: {}, error: null };
+    if (metaError && !missingWorkspace(metaError)) throw metaError;
     return {
+      metadata: metadata ?? {},
       conversations: data ?? [],
       reads: new Map((reads ?? []).map((r) => [r.conversation_id, r.last_read_at])),
       archived: new Map((reads ?? []).filter((r) => r.archived_at).map((r) => [r.conversation_id, r.archived_at as string])),
@@ -102,10 +111,11 @@ export const messagesOptions = (conversationId: string) =>
         .from("comm_messages")
         .select("*, comm_attachments(*)")
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(500);
       if (error) throw error;
-      return (data ?? []) as CommMessage[];
+      return (data ?? []).reverse() as CommMessage[];
     },
   });
 
@@ -181,3 +191,39 @@ export function contactLabel(c: Pick<Conversation, "contact_name" | "contact_add
   if (c.contact_name) return c.contact_name;
   return c.channel === "whatsapp" ? `+${c.contact_address}` : c.contact_address;
 }
+
+export const workspaceAccessOptions = queryOptions({
+  queryKey: ["comm", "workspace-access"],
+  queryFn: async () => {
+    const { data, error } = await workspaceRpc(supabase, "comm_workspace_access", undefined);
+    if (missingWorkspace(error)) return null;
+    if (error) throw error;
+    return data;
+  },
+});
+
+export const reusableRepliesOptions = queryOptions({
+  queryKey: ["comm", "reusable-replies"],
+  queryFn: async () => {
+    const { data, error } = await workspaceRpc(supabase, "comm_replies", undefined);
+    if (missingWorkspace(error)) return [];
+    if (error) throw error;
+    return data ?? [];
+  },
+});
+
+export const conversationDetailOptions = (id: string | undefined) =>
+  queryOptions({
+    queryKey: ["comm", "selected", id],
+    enabled: !!id,
+    queryFn: async () => {
+      if (!id) return null;
+      const { data: conversation, error } = await supabase.from("comm_conversations")
+        .select("*").eq("id", id).maybeSingle();
+      if (error) throw error;
+      if (!conversation) return null;
+      const { data: metadata, error: metaError } = await workspaceRpc(supabase, "comm_inbox_metadata", { _ids: [id] });
+      if (metaError && !missingWorkspace(metaError)) throw metaError;
+      return { conversation, metadata: metadata?.[id] };
+    },
+  });

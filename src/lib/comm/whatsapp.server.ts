@@ -1,5 +1,12 @@
-/** WhatsApp Business calls through the Lovable connector gateway (server only). */
+/** WhatsApp Business transport, with a legacy connector fallback for cutover. */
 import { createServerOnlyFn } from "@tanstack/react-start";
+import {
+  employeeMetaTarget,
+  metaMediaRequest,
+  metaRequest,
+  whatsappProvider,
+  type EmployeeMeta,
+} from "./meta-whatsapp.server";
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/whatsapp";
 
@@ -18,10 +25,23 @@ export function waHeaders(extra?: Record<string, string>) {
 
 export type WaResult = { ok: boolean; status: number; body: unknown; text: string };
 
-export async function waRequest(path: string, init: RequestInit = {}): Promise<WaResult> {
-  const res = await fetch(`${GATEWAY_URL}${path}`, {
+export async function waRequest(
+  path: string,
+  init: RequestInit = {},
+  selected?: string | EmployeeMeta,
+): Promise<WaResult> {
+  const target =
+    typeof selected === "object"
+      ? employeeMetaTarget(path, selected)
+      : whatsappProvider() === "meta"
+        ? metaRequest(path, selected)
+        : { url: `${GATEWAY_URL}${path}`, headers: waHeaders() };
+  const headers = new Headers(target.headers);
+  new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+  const res = await fetch(target.url, {
     ...init,
-    headers: { ...waHeaders(), ...(init.headers as Record<string, string> | undefined) },
+    headers,
+    redirect: "error",
     signal: init.signal ?? AbortSignal.timeout(15000),
   });
   const text = await res.text();
@@ -33,7 +53,7 @@ export async function waRequest(path: string, init: RequestInit = {}): Promise<W
   }
   const provider = body as { error?: unknown; ok?: boolean } | null;
   const ok = res.ok && !provider?.error && provider?.ok !== false;
-  if (!ok) console.error(`WhatsApp gateway request failed [${res.status}] ${path}: ${text}`);
+  if (!ok) console.error("WhatsApp provider request failed", res.status, path.split("?")[0]);
   return { ok, status: res.status, body, text };
 }
 
@@ -45,12 +65,19 @@ export function waErrorMessage(r: WaResult, action = "rejected the message") {
   return `WhatsApp ${action} (${r.status}${err?.code ? `, code ${err.code}` : ""}): ${msg || "no details"}`;
 }
 
-export async function sendWhatsApp(payload: Record<string, unknown>) {
-  return waRequest("/messages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
-  });
+export async function sendWhatsApp(
+  payload: Record<string, unknown>,
+  selected?: string | EmployeeMeta,
+) {
+  return waRequest(
+    "/messages",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
+    },
+    selected,
+  );
 }
 
 /** Reads a response body with a hard byte limit, cancelling as soon as it is exceeded. */
@@ -78,15 +105,27 @@ export async function readBounded(res: Response, maxBytes: number) {
   return out;
 }
 
-export async function downloadWhatsAppMedia(mediaId: string, maxBytes: number) {
-  const meta = await waRequest(`/media/${encodeURIComponent(mediaId)}`);
+export async function downloadWhatsAppMedia(
+  mediaId: string,
+  maxBytes: number,
+  account?: EmployeeMeta,
+) {
+  const meta = await waRequest(`/media/${encodeURIComponent(mediaId)}`, {}, account);
   if (!meta.ok) throw new Error(`Media lookup failed (${meta.status})`);
   const info = meta.body as { url?: string; mime_type?: string; file_size?: number } | null;
   if (!info?.url) throw new Error("Media URL missing");
   if (info.file_size && info.file_size > maxBytes)
     return { tooLarge: true as const, size: info.file_size };
-  const res = await fetch(`${GATEWAY_URL}/media_download`, {
-    headers: waHeaders({ "X-WhatsApp-Media-URL": info.url }),
+  const target =
+    account || whatsappProvider() === "meta"
+      ? metaMediaRequest(info.url, account)
+      : {
+          url: `${GATEWAY_URL}/media_download`,
+          headers: waHeaders({ "X-WhatsApp-Media-URL": info.url }),
+        };
+  const res = await fetch(target.url, {
+    headers: target.headers,
+    redirect: "error",
     signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) {
@@ -97,8 +136,10 @@ export async function downloadWhatsAppMedia(mediaId: string, maxBytes: number) {
   return {
     tooLarge: false as const,
     bytes,
-    mimeType: (res.headers.get("content-type") ?? info.mime_type ?? "application/octet-stream")
-      .split(";")[0]?.trim() ?? "application/octet-stream",
+    mimeType:
+      (res.headers.get("content-type") ?? info.mime_type ?? "application/octet-stream")
+        .split(";")[0]
+        ?.trim() ?? "application/octet-stream",
     size: bytes.byteLength,
   };
 }

@@ -14,7 +14,7 @@ import { useMe } from "@/hooks/use-me";
 import { assetsOptions, ASSET_MIMES } from "@/lib/feature-data";
 import { errMsg } from "@/lib/crm";
 import { listWhatsAppTemplates, sendCommMessage, type WaTemplate } from "@/lib/communications.functions";
-import { draftOptions, type CommAccount, type CommDraft, type Conversation } from "@/lib/comm/data";
+import { reusableRepliesOptions, draftOptions, type CommAccount, type CommDraft, type Conversation } from "@/lib/comm/data";
 import {
   canSendFreeform,
   fillTemplate,
@@ -67,6 +67,8 @@ export function Composer({
   const me = useMe();
   const qc = useQueryClient();
   const send = useServerFn(sendCommMessage);
+  const submitting = useRef(false);
+  const reusable = useQuery(reusableRepliesOptions);
   const now = useNow(60_000);
   const isWa = conversation.channel === "whatsapp";
   const windowOpen = isWa && canSendFreeform(conversation.last_inbound_at, now);
@@ -216,6 +218,8 @@ export function Composer({
   }
 
   async function submit() {
+    if (submitting.current || !canReply || uploading) return;
+    submitting.current = true;
     setBusy(true);
     try {
       const assetIds = files.filter((f) => f.kind === "asset").map((f) => f.id);
@@ -254,6 +258,7 @@ export function Composer({
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -380,6 +385,15 @@ export function Composer({
                 <Input id="comm-subject" value={subject} onChange={(e) => { touch(); setSubject(e.target.value); }} className="h-9" />
               </div>
             </div>
+          )}
+          {!!reusable.data?.length && (
+            <Select value="" onValueChange={(id) => {
+              const reply = reusable.data?.find((item) => item.id === id);
+              if (reply) { touch(); setBody((current) => [current, reply.body].filter(Boolean).join("\n\n").slice(0, isWa ? 4096 : 60000)); }
+            }}>
+              <SelectTrigger className="w-full sm:w-auto" aria-label="Insert a reusable reply"><SelectValue placeholder="Insert reusable reply" /></SelectTrigger>
+              <SelectContent>{reusable.data.map((reply) => <SelectItem key={reply.id} value={reply.id}>{reply.title}</SelectItem>)}</SelectContent>
+            </Select>
           )}
           {fileRow}
           <Textarea

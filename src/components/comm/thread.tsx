@@ -1,3 +1,4 @@
+import type { ConversationAccount } from "@/lib/comm/managed";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -17,17 +18,13 @@ import { ErrorState, Loading, fmtDate } from "@/components/crm/common";
 import { AttachmentChip, ChannelIcon, DeliveryStatus } from "./parts";
 import { Composer, type ComposerPreset } from "./composer";
 
-export function canReplyHint(c: Conversation, account: CommAccount | undefined, meId: string, isAdmin: boolean, isManager: boolean) {
-  if (!account) return false;
-  if (c.channel === "email") return account.owner_id === meId;
-  return isAdmin || isManager || c.assigned_to === meId || !!c.lead_id;
-}
-
 export function Thread({
   conversation,
   account,
   onBack,
   onInfo,
+  allowedToReply,
+  identity,
   archived = false,
   onLeave,
 }: {
@@ -35,6 +32,8 @@ export function Thread({
   account: CommAccount | undefined;
   onBack?: () => void;
   onInfo?: () => void;
+  allowedToReply: boolean;
+  identity?: ConversationAccount | undefined;
   archived?: boolean;
   onLeave?: () => void;
 }) {
@@ -57,7 +56,7 @@ export function Thread({
     });
   }, [conversation.id, conversation.last_inbound_at, qc]);
 
-  const canReply = canReplyHint(conversation, account, me.id, me.isAdmin, me.isManager);
+  const canReply = allowedToReply && account?.status === "connected";
 
   async function act(kind: "unread" | "archive" | "restore") {
     const { error } = kind === "unread"
@@ -99,7 +98,7 @@ export function Thread({
           <p className="truncate text-xs text-muted-foreground">
             {conversation.channel === "whatsapp" ? `+${conversation.contact_address}` : conversation.contact_address}
             {conversation.subject && conversation.channel === "email" ? ` · ${conversation.subject}` : ""}
-            {account ? ` · via ${account.display_name}` : ""}
+            {identity ? ` · via ${identity.name} · ${identity.address}${identity.employee ? ` · ${identity.employee}` : ""}` : account ? ` · via ${account.address}` : ""}
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -134,7 +133,7 @@ export function Thread({
             key={m.id}
             m={m}
             conversation={conversation}
-            senderName={m.sender_id ? personName(people.get(m.sender_id)) : null}
+            senderName={m.sender_display_name ?? (m.sender_id ? personName(people.get(m.sender_id)) : m.direction === "outbound" ? identity?.employee ?? null : null)}
             onEmailAction={conversation.channel === "email" && canReply ? (how) => setPreset(emailPreset(m, how)) : undefined}
           />
         ))}

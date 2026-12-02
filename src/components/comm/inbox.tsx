@@ -8,20 +8,32 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { refreshCommunications } from "@/lib/communications.functions";
-import { commAccountsOptions, contactLabel, conversationsOptions, myDraftsOptions, useCommDoorbell, type Conversation } from "@/lib/comm/data";
+import { commAccountsOptions, contactLabel, conversationDetailOptions, conversationsOptions, myDraftsOptions, useCommDoorbell, workspaceAccessOptions, type Conversation } from "@/lib/comm/data";
 import { inFolder, isUnread, type Folder } from "@/lib/comm/rules";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { ChannelIcon } from "./parts";
 import { Thread } from "./thread";
 import { InfoPanel } from "./info-panel";
 import { NewConversationDialog } from "./new-conversation";
 
+export const INBOX_QUEUES = ["all", "mine", "unassigned", "unread", "needs-reply", "follow-ups"] as const;
+type InboxQueue = (typeof INBOX_QUEUES)[number];
+const QUEUE_LABELS: Record<InboxQueue, string> = {
+  all: "All Conversations",
+  mine: "My Assignments",
+  unassigned: "Unassigned",
+  unread: "Unread",
+  "needs-reply": "Needs Reply",
+  "follow-ups": "Follow-ups",
+};
+
 export type InboxSearch = {
+  queue?: InboxQueue | undefined;
+  account?: string | undefined;
   c?: string | undefined;
   channel?: "all" | "whatsapp" | "email" | undefined;
   q?: string | undefined;
@@ -41,9 +53,14 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate({ from: "/communications/" });
-  const accounts = useQuery(commAccountsOptions);
-  const convs = useQuery(conversationsOptions);
-  const drafts = useQuery(myDraftsOptions);
+  const access = useQuery(workspaceAccessOptions);
+  const hasAccess = !!access.data && (access.data.email !== "none" || access.data.whatsapp !== "none");
+  const canStart = access.data?.email === "full" || access.data?.whatsapp === "full";
+  const accounts = useQuery({ ...commAccountsOptions, enabled: hasAccess });
+  const convs = useQuery({ ...conversationsOptions, enabled: hasAccess });
+  const drafts = useQuery({ ...myDraftsOptions, enabled: hasAccess });
+  const detail = useQuery({ ...conversationDetailOptions(search.c), enabled: !!search.c && hasAccess });
+  const queue = search.queue ?? (search.mine ? "mine" : search.unread ? "unread" : "all");
   const folder: Folder = search.box ?? "inbox";
   const refresh = useServerFn(refreshCommunications);
   const [syncing, setSyncing] = useState(false);
@@ -71,11 +88,12 @@ export function Inbox({ search }: { search: InboxSearch }) {
     }
   }
   useEffect(() => {
+    if (!hasAccess) return;
     void sync(false);
     const t = setInterval(() => void sync(false), 120_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hasAccess]);
   useEffect(() => {
     const t = setTimeout(() => { if ((search.q ?? "") !== q) setSearch({ q: q || undefined }); }, 250);
     return () => clearTimeout(t);
@@ -89,23 +107,46 @@ export function Inbox({ search }: { search: InboxSearch }) {
     const archived = convs.data?.archived ?? new Map<string, string>();
     const draftMap = drafts.data ?? new Map<string, string>();
     const rows = (convs.data?.conversations ?? [])
-      .map((c) => ({ c, unread: isUnread(c.last_inbound_at, reads.get(c.id)), draft: draftMap.has(c.id) }))
-      .filter(({ c, unread, draft }) =>
+      .map((c) => ({
+        c,
+        unread: isUnread(c.last_inbound_at, reads.get(c.id)),
+        draft: draftMap.has(c.id),
+        assigned: convs.data?.metadata[c.id]?.assigned ?? false,
+        hasAssignment: convs.data?.metadata[c.id]?.hasAssignment ?? false,
+        followUp: convs.data?.metadata[c.id]?.followUp,
+        needsReply: convs.data?.metadata[c.id]?.needsReply ?? false,
+      }))
+      .filter(({ c, unread, draft, assigned, hasAssignment, followUp, needsReply }) =>
         inFolder(folder, c, { archivedAt: archived.get(c.id), hasDraft: draft }) &&
         (!search.channel || search.channel === "all" || c.channel === search.channel) &&
-        (!search.unread || unread) &&
-        (!search.mine || c.assigned_to === me.id || accountsById.get(c.account_id)?.owner_id === me.id) &&
+        (!search.account || c.account_id === search.account) &&
+        (queue !== "unread" || unread) &&
+        (queue !== "mine" || assigned) &&
+        (queue !== "unassigned" || !hasAssignment) &&
+        (queue !== "needs-reply" || needsReply) &&
+        (queue !== "follow-ups" || !!followUp) &&
         (!term ||
           [c.contact_name, c.contact_address, c.subject, c.last_message_preview].some((v) => (v ?? "").toLowerCase().includes(term))),
       );
     const at = (c: Conversation) =>
       Date.parse((folder === "sent" ? c.last_outbound_at : folder === "drafts" ? draftMap.get(c.id) : c.last_message_at) ?? "") || 0;
-    return rows.sort((a, b) => at(b.c) - at(a.c));
-  }, [convs.data, drafts.data, folder, search.channel, search.unread, search.mine, search.q, me.id, accountsById]);
-  const unreadTotal = list.filter((x) => x.unread).length;
-  const selected: Conversation | undefined = convs.data?.conversations.find((c) => c.id === search.c);
+    return rows.sort((a, b) =>
+      (folder === "inbox" ? Number(b.assigned) - Number(a.assigned) : 0) ||
+      (queue === "follow-ups" ? Date.parse(a.followUp ?? "") - Date.parse(b.followUp ?? "") : 0) ||
+      at(b.c) - at(a.c),
+    );
+  }, [convs.data, drafts.data, folder, search.channel, search.account, queue, search.q]);
+  const selected = detail.isSuccess ? detail.data?.conversation : undefined;
   const isArchivedSel = !!selected && !inFolder("inbox", selected, { archivedAt: convs.data?.archived.get(selected.id), hasDraft: false });
   const noAccounts = accounts.data && accounts.data.filter((a) => a.status !== "disconnected").length === 0;
+
+  if (access.isPending) return <Loading />;
+  if (access.error) return <ErrorState error={access.error} />;
+  if (!hasAccess) return (
+    <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">
+      {!access.data ? "Company communications require the workspace database update." : "Ask the Developer for WhatsApp or email access."}
+    </div>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -121,7 +162,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
           <Button variant="outline" size="icon" asChild aria-label="Communication settings">
             <Link to="/communications/settings"><Settings2 /></Link>
           </Button>
-          <Button onClick={() => setNewOpen(true)}><PenSquare /> <span className="hidden sm:inline">New message</span></Button>
+          <Button disabled={!canStart} onClick={() => setNewOpen(true)}><PenSquare /> <span className="hidden sm:inline">New message</span></Button>
         </div>
       </div>
       {noAccounts && (
@@ -158,16 +199,18 @@ export function Inbox({ search }: { search: InboxSearch }) {
               <ToggleGroupItem value="whatsapp">WhatsApp</ToggleGroupItem>
               <ToggleGroupItem value="email">Email</ToggleGroupItem>
             </ToggleGroup>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-              <div className="flex items-center gap-2">
-                <Switch id="comm-unread" checked={!!search.unread} onCheckedChange={(v) => setSearch({ unread: v || undefined })} />
-                <Label htmlFor="comm-unread">Unread{unreadTotal ? ` (${unreadTotal})` : ""}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch id="comm-mine" checked={!!search.mine} onCheckedChange={(v) => setSearch({ mine: v || undefined })} />
-                <Label htmlFor="comm-mine">Mine</Label>
-              </div>
-            </div>
+            {(accounts.data?.length ?? 0) > 1 && <Select value={search.account ?? "all"} onValueChange={(value) => setSearch({ account: value === "all" ? undefined : value })}>
+              <SelectTrigger className="w-full" aria-label="Sender account"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">All sender accounts</SelectItem>
+                {accounts.data?.map((item) => <SelectItem key={item.id} value={item.id}>{item.address}{item.status === "disconnected" ? " (history)" : ""}</SelectItem>)}
+              </SelectContent>
+            </Select>}
+            <Select value={queue} onValueChange={(value) => setSearch({ queue: value as InboxQueue, mine: undefined, unread: undefined })}>
+              <SelectTrigger aria-label="Conversation queue" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {INBOX_QUEUES.map((value) => <SelectItem key={value} value={value}>{QUEUE_LABELS[value]}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {convs.isLoading && <Loading />}
@@ -182,7 +225,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
               </div>
             )}
             <ul>
-              {list.map(({ c, unread, draft }) => (
+              {list.map(({ c, unread, draft, assigned }) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -204,7 +247,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
                         {c.lead_id && <span className="rounded bg-primary/10 px-1.5 text-[10px] font-medium text-primary">Lead</span>}
                         {!c.lead_id && c.lead_match === "multiple" && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Choose lead</span>}
                         {draft && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Draft</span>}
-                        {c.assigned_to === me.id && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
+                        {assigned && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
                       </span>
                     </span>
                     <span className="flex flex-col items-end gap-1 text-[11px] text-muted-foreground">
@@ -223,24 +266,28 @@ export function Inbox({ search }: { search: InboxSearch }) {
               conversation={selected}
               account={accountsById.get(selected.account_id)}
               onBack={() => setSearch({ c: undefined })}
+              allowedToReply={detail.data?.metadata?.canReply === true}
+              identity={detail.data?.metadata?.account}
               archived={isArchivedSel}
               onLeave={() => setSearch({ c: undefined })}
               onInfo={() => setInfoOpen(true)}
             />
-          ) : search.c && convs.isSuccess ? (
+          ) : search.c && detail.isPending ? <Loading /> : search.c && detail.error ? (
+            <ErrorState error={detail.error} />
+          ) : search.c && detail.isSuccess ? (
             <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">This conversation doesn't exist or you no longer have access to it.</div>
           ) : (
             <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">Choose a conversation to read and reply.</div>
           )}
         </section>
         <aside className="hidden min-h-0 overflow-y-auto border-l bg-card xl:block">
-          {selected ? <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} /> : null}
+          {selected ? <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} allowedToReply={detail.data?.metadata?.canReply === true} /> : null}
         </aside>
       </div>
       <Sheet open={infoOpen && !!selected} onOpenChange={setInfoOpen}>
         <SheetContent side="right" className="w-full max-w-sm overflow-y-auto p-0 xl:hidden">
           <SheetTitle className="px-4 pt-4">Conversation details</SheetTitle>
-          {selected && <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} />}
+          {selected && <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} allowedToReply={detail.data?.metadata?.canReply === true} />}
         </SheetContent>
       </Sheet>
       <NewConversationDialog open={newOpen} onOpenChange={setNewOpen} />

@@ -55,10 +55,12 @@ docs/                       deployment and owner bootstrap guides
 - Audit logs, activity history and status history have no update/delete paths for app users.
 
 ## Setup & deployment
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/BOOTSTRAP_OWNER.md](docs/BOOTSTRAP_OWNER.md).
+GitHub is the source of truth for Lovable and Codex. Use `test` for development and a reviewed
+release promotion to `main`. See [deployment](docs/DEPLOYMENT.md), [communications setup](docs/COMMUNICATIONS.md)
+and [first Developer provisioning](docs/BOOTSTRAP_OWNER.md).
 
 ## Testing
-- `npm test` — unit tests for workflow rules.
+- `bun run test` — unit tests. Run `bun run typecheck` and `bun run lint` before release.
 - `bun tests/integration/permissions.e2e.ts` — 162 permission/workflow checks against a real
   Supabase project with temporary Developer/Admin/Manager/Employee accounts (cleans up after itself).
 

@@ -11,11 +11,14 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
   },
   "overrides": {
     "rolldown": "1.2.1",
-    "shell-quote": ">=1.11.0"
+    "shell-quote": ">=1.11.0",
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.1"
   },
   "dependencies": {
     "@geoman-io/leaflet-geoman-free": "^2.20.8",

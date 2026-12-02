@@ -39,6 +39,7 @@ import { Route as AuthenticatedAppEmployeesIndexRouteImport } from './routes/_au
 import { Route as AuthenticatedAppEmployeesUserIdRouteImport } from './routes/_authenticated/_app/employees.$userId'
 import { Route as AuthenticatedAppLeadsIndexRouteImport } from './routes/_authenticated/_app/leads.index'
 import { Route as AuthenticatedAppLeadsLeadIdRouteImport } from './routes/_authenticated/_app/leads.$leadId'
+import { Route as ApiInternalCommunicationsSyncRouteImport } from './routes/api/internal/communications/sync'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -202,6 +203,12 @@ const AuthenticatedAppLeadsLeadIdRoute =
     path: '/leads/$leadId',
     getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
+const ApiInternalCommunicationsSyncRoute =
+  ApiInternalCommunicationsSyncRouteImport.update({
+    id: '/api/internal/communications/sync',
+    path: '/api/internal/communications/sync',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWhatsappWebhookRoute =
   ApiPublicWhatsappWebhookRouteImport.update({
     id: '/api/public/whatsapp/webhook',
@@ -235,6 +242,7 @@ export interface FileRoutesByFullPath {
   '/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
   '/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
   '/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
+  '/api/internal/communications/sync': typeof ApiInternalCommunicationsSyncRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
   '/communications/': typeof AuthenticatedAppCommunicationsIndexRoute
   '/employees/': typeof AuthenticatedAppEmployeesIndexRoute
@@ -266,6 +274,7 @@ export interface FileRoutesByTo {
   '/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
   '/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
   '/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
+  '/api/internal/communications/sync': typeof ApiInternalCommunicationsSyncRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
   '/communications': typeof AuthenticatedAppCommunicationsIndexRoute
   '/employees': typeof AuthenticatedAppEmployeesIndexRoute
@@ -300,6 +309,7 @@ export interface FileRoutesById {
   '/_authenticated/_app/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
   '/_authenticated/_app/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
   '/_authenticated/_app/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
+  '/api/internal/communications/sync': typeof ApiInternalCommunicationsSyncRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
   '/_authenticated/_app/communications/': typeof AuthenticatedAppCommunicationsIndexRoute
   '/_authenticated/_app/employees/': typeof AuthenticatedAppEmployeesIndexRoute
@@ -333,6 +343,7 @@ export interface FileRouteTypes {
     | '/communications/settings'
     | '/employees/$userId'
     | '/leads/$leadId'
+    | '/api/internal/communications/sync'
     | '/api/public/whatsapp/webhook'
     | '/communications/'
     | '/employees/'
@@ -364,6 +375,7 @@ export interface FileRouteTypes {
     | '/communications/settings'
     | '/employees/$userId'
     | '/leads/$leadId'
+    | '/api/internal/communications/sync'
     | '/api/public/whatsapp/webhook'
     | '/communications'
     | '/employees'
@@ -397,6 +409,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_app/communications/settings'
     | '/_authenticated/_app/employees/$userId'
     | '/_authenticated/_app/leads/$leadId'
+    | '/api/internal/communications/sync'
     | '/api/public/whatsapp/webhook'
     | '/_authenticated/_app/communications/'
     | '/_authenticated/_app/employees/'
@@ -409,6 +422,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ApiInternalCommunicationsSyncRoute: typeof ApiInternalCommunicationsSyncRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
 }
 
@@ -624,6 +638,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppLeadsLeadIdRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
+    '/api/internal/communications/sync': {
+      id: '/api/internal/communications/sync'
+      path: '/api/internal/communications/sync'
+      fullPath: '/api/internal/communications/sync'
+      preLoaderRoute: typeof ApiInternalCommunicationsSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/whatsapp/webhook': {
       id: '/api/public/whatsapp/webhook'
       path: '/api/public/whatsapp/webhook'
@@ -712,6 +733,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ApiInternalCommunicationsSyncRoute: ApiInternalCommunicationsSyncRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
 }
 export const routeTree = rootRouteImport

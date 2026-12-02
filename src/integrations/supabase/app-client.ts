@@ -6,6 +6,7 @@ import { brokeredPreviewStorage } from "./previewAuthStorage";
 const { url, key } = readSupabaseConfig(
   import.meta.env["VITE_SUPABASE_URL"],
   import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
+  ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
 );
 
 export const supabase = createClient<Database>(url, key, {

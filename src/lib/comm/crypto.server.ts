@@ -8,7 +8,10 @@ const enc = new TextEncoder();
 
 async function v2Key() {
   const base = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-  if (!base) throw new Error("Secure password storage is not available on this server");
+  if (!base)
+    throw new Error(
+      "Secure password storage is not available on this server: set SUPABASE_SERVICE_ROLE_KEY",
+    );
   const material = await crypto.subtle.importKey("raw", enc.encode(base), "HKDF", false, [
     "deriveKey",
   ]);

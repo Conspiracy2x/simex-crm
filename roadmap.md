@@ -1,5 +1,10 @@
 # SIMEX CRM roadmap
 
+## GitHub to Vercel deployment
+- [x] Check the shared branch, deployment settings and required Supabase configuration without exposing secrets
+- [ ] Run the Vercel-targeted production build and fix any reproducible deployment error
+- [ ] Confirm the latest GitHub deployment result — waits on the Vercel deployment error or accessible deployment details
+
 ## WhatsApp disconnect and missing key
 - [x] Check linked connection and key registration; both exist in Lovable
 - [x] Put WhatsApp credential reads inside an explicit server-only boundary; repair disconnected-account controls and wait for successful disconnect

@@ -10,9 +10,13 @@ const supabaseConfiguration: Plugin = {
     const browser = readSupabaseConfig(
       env["VITE_SUPABASE_URL"],
       env["VITE_SUPABASE_PUBLISHABLE_KEY"],
+      ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
     );
     if (env["VERCEL"] === "1" || env["SUPABASE_URL"] || env["SUPABASE_PUBLISHABLE_KEY"]) {
-      const server = readSupabaseConfig(env["SUPABASE_URL"], env["SUPABASE_PUBLISHABLE_KEY"]);
+      const server = readSupabaseConfig(env["SUPABASE_URL"], env["SUPABASE_PUBLISHABLE_KEY"], [
+        "SUPABASE_URL",
+        "SUPABASE_PUBLISHABLE_KEY",
+      ]);
       if (browser.url !== server.url || browser.key !== server.key) {
         throw new Error("Browser and server Supabase configuration must match.");
       }

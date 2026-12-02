@@ -1,8 +1,18 @@
-export function readSupabaseConfig(rawUrl: string | undefined, rawKey: string | undefined) {
+export function readSupabaseConfig(
+  rawUrl: string | undefined,
+  rawKey: string | undefined,
+  names?: readonly [urlName: string, keyName: string],
+) {
   const key = rawKey?.trim();
   if (!rawUrl?.trim() || !key) {
+    const missing = names
+      ? names.filter((_, index) => !(index === 0 ? rawUrl?.trim() : key))
+      : [];
     throw new Error(
-      "Set the browser and server Supabase URL and publishable key for this environment.",
+      "Set the browser and server Supabase URL and publishable key for this environment." +
+        (missing.length
+          ? ` Missing or empty: ${missing.join(", ")}. An empty hosting variable overrides the committed .env value.`
+          : ""),
     );
   }
   const url = new URL(rawUrl.trim());

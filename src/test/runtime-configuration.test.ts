@@ -30,6 +30,15 @@ describe("environment-safe Supabase configuration", () => {
     );
     expect(() => readSupabaseConfig("https://test.invalid", key("service_role"))).toThrow();
   });
+
+  it("names only the missing settings without showing values", () => {
+    expect(() =>
+      readSupabaseConfig("", "sb_publishable_fixture", ["VITE_SUPABASE_URL", "VITE_KEY"]),
+    ).toThrow(/Missing or empty: VITE_SUPABASE_URL\./);
+    expect(() =>
+      readSupabaseConfig("https://test.invalid", "sb_publishable_fixture", ["U", "K"]),
+    ).not.toThrow();
+  });
 });
 
 describe("direct WhatsApp with no Lovable session or API key", () => {

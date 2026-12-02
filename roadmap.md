@@ -2,8 +2,8 @@
 
 ## GitHub to Vercel deployment
 - [x] Check the shared branch, deployment settings and required Supabase configuration without exposing secrets
-- [ ] Run the Vercel-targeted production build and fix any reproducible deployment error
-- [ ] Confirm the latest GitHub deployment result — waits on the Vercel deployment error or accessible deployment details
+- [x] Reproduced the Vercel error "Set the browser and server Supabase URL and publishable key": the build reads no Supabase address or public key (empty Vercel variables override the committed file); the error now names the missing settings
+- [ ] Set VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_SUPABASE_PROJECT_ID, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and NITRO_PRESET=vercel in Vercel Production and Preview, then redeploy — waits on you; Vercel settings are not reachable from here
 
 ## WhatsApp disconnect and missing key
 - [x] Check linked connection and key registration; both exist in Lovable

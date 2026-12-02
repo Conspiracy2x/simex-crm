@@ -6,7 +6,7 @@
 ## 1. Architecture recap
 - **Frontend + server rendering:** TanStack Start (React 19, Vite). The build is produced by Nitro,
   which outputs a target-specific bundle (Cloudflare by default, Vercel when built on Vercel).
-- **Backend:** your Supabase project — Postgres + PostGIS (in the `extensions` schema), Auth,
+- **Backend:** your Supabase project �� Postgres + PostGIS (in the `extensions` schema), Auth,
   row-level security, SQL functions for every sensitive workflow, `pg_cron` for hourly reminders,
   Realtime for the notification bell. There is no separate server to host.
 - **Maps:** Leaflet + OpenStreetMap tiles (configurable in Organization settings), marker clustering,

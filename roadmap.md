@@ -30,7 +30,7 @@ The mobile hook imports React and the preview builds cleanly. WhatsApp responds 
 - [ ] Microsoft 365 / Outlook mailboxes — Microsoft requires its own app sign-in approval, which isn't set up
 - [ ] Publish, then confirm a real incoming WhatsApp message arrives — waits on publishing and the connector's Incoming messages setting
 - [ ] Connect a real mailbox — waits on an employee entering their mailbox password
-- [ ] Create WhatsApp message templates for first-contact messages — none exist yet; Meta review required
+- [ ] Create WhatsApp message templates for first-contact messages ��� none exist yet; Meta review required
 
 ## November 30 additional UI fixes
 - [x] Align the Map rail logo, navigation and notification controls

@@ -253,7 +253,7 @@ function MailboxStatus({ a }: { a: CommAccount }) {
       <div className="flex flex-wrap items-center gap-2"><StatusPill a={a} /><span className="font-medium">{a.address}</span></div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
         <dt className="text-muted-foreground">Server</dt><dd className="break-words">{String(s["imap_host"])} (IMAP {String(s["imap_port"])}, SMTP {String(s["smtp_port"])})</dd>
-        <dt className="text-muted-foreground">Last sync</dt><dd><TimeAgo date={a.last_synced_at} />{a.sync_status === "syncing" ? " · syncing…" : ""}</dd>
+        <dt className="text-muted-foreground">Last sync</dt><dd><TimeAgo date={a.last_synced_at} />{a.sync_status === "syncing" ? " �� syncing…" : ""}</dd>
         <dt className="text-muted-foreground">Sent folder</dt><dd>{String(s["sent_folder"] ?? "Not found yet")}</dd>
       </dl>
       {a.last_error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{a.last_error}</p>}

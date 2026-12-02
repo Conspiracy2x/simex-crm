@@ -13,7 +13,7 @@ export const Route = createFileRoute("/reset-password")({
     meta: [
       { title: "Choose a new password · SIMEX CRM" },
       { name: "description", content: "Set a new password for your SIMEX CRM account." },
-      { property: "og:title", content: "Choose a new password �� SIMEX CRM" },
+      { property: "og:title", content: "Choose a new password · SIMEX CRM" },
       { property: "og:description", content: "Set a new password for your SIMEX CRM account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

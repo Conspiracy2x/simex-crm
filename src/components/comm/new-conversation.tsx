@@ -9,10 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useMe } from "@/hooks/use-me";
 import { errMsg } from "@/lib/crm";
 import { startConversation } from "@/lib/communications.functions";
-import { commAccountsOptions } from "@/lib/comm/data";
+import { commAccountsOptions, workspaceAccessOptions } from "@/lib/comm/data";
 
 export function NewConversationDialog({
   open,
@@ -23,12 +22,12 @@ export function NewConversationDialog({
   onOpenChange: (o: boolean) => void;
   preset?: { channel?: "whatsapp" | "email"; contact?: string; name?: string; leadId?: string | null } | undefined;
 }) {
-  const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const start = useServerFn(startConversation);
   const { data: accounts = [] } = useQuery(commAccountsOptions);
-  const usable = accounts.filter((a) => a.status !== "disconnected" && (a.channel === "whatsapp" || a.owner_id === me.id));
+  const { data: access } = useQuery(workspaceAccessOptions);
+  const usable = accounts.filter((a) => a.status === "connected" && !a.owner_id && access?.[a.channel] === "full");
   const [accountId, setAccountId] = useState("");
   const [contact, setContact] = useState("");
   const [name, setName] = useState("");
@@ -44,7 +43,7 @@ export function NewConversationDialog({
     setName(preset?.name ?? "");
     setSubject("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, preset?.channel, preset?.contact, accounts.length]);
+  }, [open, preset?.channel, preset?.contact, accounts.length, access?.email, access?.whatsapp]);
 
   async function submit() {
     if (!account) return void toast.error("Choose an account");
@@ -79,11 +78,11 @@ export function NewConversationDialog({
           <DialogDescription>
             {account?.channel === "whatsapp"
               ? "WhatsApp only allows an approved template as the first message to a customer."
-              : "Start an email thread from your own mailbox."}
+              : "Start an email thread from the company mailbox."}
           </DialogDescription>
         </DialogHeader>
         {usable.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Connect WhatsApp or your mailbox in Communication settings first.</p>
+          <p className="text-sm text-muted-foreground">Ask the Developer to connect a company account and grant Full Communication.</p>
         ) : (
           <div className="grid gap-3">
             <div className="grid gap-1.5">

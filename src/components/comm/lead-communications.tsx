@@ -3,20 +3,20 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Mail, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useMe } from "@/hooks/use-me";
 import type { Lead } from "@/hooks/use-leads";
-import { commAccountsOptions, contactLabel, leadConversationsOptions } from "@/lib/comm/data";
+import { commAccountsOptions, contactLabel, leadConversationsOptions, workspaceAccessOptions } from "@/lib/comm/data";
 import { Loading, TimeAgo } from "@/components/crm/common";
 import { ChannelIcon } from "./parts";
 import { NewConversationDialog } from "./new-conversation";
 
 /** The lead dossier's Communications section: linked conversations plus quick starts. */
 export function LeadCommunications({ lead }: { lead: Lead }) {
-  const me = useMe();
-  const convs = useQuery(leadConversationsOptions(lead.id));
-  const { data: accounts = [] } = useQuery(commAccountsOptions);
-  const hasWa = accounts.some((a) => a.channel === "whatsapp" && a.status !== "disconnected");
-  const hasMail = accounts.some((a) => a.channel === "email" && a.owner_id === me.id && a.status !== "disconnected");
+  const { data: access } = useQuery(workspaceAccessOptions);
+  const hasAccess = !!access && (access.email !== "none" || access.whatsapp !== "none");
+  const convs = useQuery({ ...leadConversationsOptions(lead.id), enabled: hasAccess });
+  const { data: accounts = [] } = useQuery({ ...commAccountsOptions, enabled: hasAccess });
+  const hasWa = access?.whatsapp === "full" && accounts.some((a) => a.channel === "whatsapp" && !a.owner_id && a.status === "connected");
+  const hasMail = access?.email === "full" && accounts.some((a) => a.channel === "email" && !a.owner_id && a.status === "connected");
   const [preset, setPreset] = useState<{ channel: "whatsapp" | "email"; contact: string } | null>(null);
 
   return (
@@ -31,10 +31,7 @@ export function LeadCommunications({ lead }: { lead: Lead }) {
       </div>
       {(!hasWa || !hasMail) && (
         <p className="text-xs text-muted-foreground">
-          {!hasWa && "WhatsApp isn't connected yet. "}
-          {!hasMail && "Connect your mailbox in "}
-          {!hasMail && <Link to="/communications/settings" className="underline">Communication settings</Link>}
-          {!hasMail && " to email from here."}
+          Ask the Developer for channel access and a connected company sender.
         </p>
       )}
       {convs.isLoading ? (

@@ -16,14 +16,14 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useMe } from "@/hooks/use-me";
-import { usePeopleMap, personName } from "@/hooks/use-directory";
 import { errMsg } from "@/lib/crm";
 import {
-  connectMailbox, connectWhatsApp, refreshCommunications, requestWhatsAppHistory, updateMailboxSignature,
+  connectMailbox, connectWhatsApp, configuredWhatsAppNumbers, refreshCommunications, requestWhatsAppHistory, updateMailboxSignature,
 } from "@/lib/communications.functions";
-import { commAccountsOptions, type CommAccount } from "@/lib/comm/data";
-import { TimeAgo } from "@/components/crm/common";
+import { commAccountsOptions, workspaceAccessOptions, type CommAccount } from "@/lib/comm/data";
+import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { NotificationPrefsCard, TemplatesCard } from "./settings-extra";
+import { WorkspaceManagement } from "./workspace-management";
 
 export const DEFAULT_MAIL_SERVER = { host: "premium149.web-hosting.com", imapPort: 993, smtpPort: 465 };
 const MAIL_PROVIDERS: { id: string; label: string; host?: string; smtpHost?: string; smtpPort?: number }[] = [
@@ -85,19 +85,29 @@ function Disconnect({ a, label }: { a: CommAccount; label: string }) {
 
 export function CommunicationSettings() {
   const me = useMe();
-  const people = usePeopleMap();
   const qc = useQueryClient();
-  const { data: accounts = [], isLoading } = useQuery(commAccountsOptions);
-  const wa = accounts.find((a) => a.channel === "whatsapp");
-  const myBox = accounts.find((a) => a.channel === "email" && a.owner_id === me.id);
-  const others = accounts.filter((a) => a.channel === "email" && a.owner_id !== me.id);
+  const access = useQuery(workspaceAccessOptions);
+  const { data: accounts = [], isLoading, error } = useQuery({ ...commAccountsOptions, enabled: me.isOwner && !!access.data });
+  const wa = accounts.find((a) => a.channel === "whatsapp" && a.status !== "disconnected");
+  const companyBox = accounts.find((a) => a.channel === "email" && !a.owner_id && a.status !== "disconnected");
+  const inactiveAccounts = accounts.filter((a) => !a.owner_id && a.status === "disconnected");
+  const [switchMailbox, setSwitchMailbox] = useState(false);
   const connectWa = useServerFn(connectWhatsApp);
   const history = useServerFn(requestWhatsAppHistory);
+  const loadNumbers = useServerFn(configuredWhatsAppNumbers);
+  const [phone, setPhone] = useState("");
+  const numbers = useQuery({
+    queryKey: ["comm", "provider-numbers"],
+    enabled: me.isOwner && !!access.data,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: () => loadNumbers(),
+  });
   const [busy, setBusy] = useState<string | null>(null);
 
   const lastEvent = useQuery({
     queryKey: ["comm", "webhook-health"],
-    enabled: me.isAdmin,
+    enabled: me.isOwner && !!access.data,
     queryFn: async () => {
       const [{ data: last }, { count: pending }] = await Promise.all([
         supabase.from("whatsapp_webhook_events").select("received_at, event").order("received_at", { ascending: false }).limit(1).maybeSingle(),
@@ -121,8 +131,16 @@ export function CommunicationSettings() {
     }
   }
 
+  if (access.isPending) return <Loading />;
+  if (access.error || error) return <ErrorState error={access.error ?? error} />;
+  if (!access.data) return <p>Company communications require the workspace database update.</p>;
+  if (!me.isOwner) return <NotificationPrefsCard />;
+
   const waSettings = (wa?.settings ?? {}) as Record<string, unknown>;
   const waConnectedAt = typeof waSettings["connected_at"] === "string" ? waSettings["connected_at"] : null;
+  const selectedPhone = phone || (typeof waSettings["phone_number_id"] === "string" ? waSettings["phone_number_id"] : numbers.data?.[0]?.id) || "";
+  const differentPhone = !!wa && !!phone && phone !== waSettings["phone_number_id"];
+  const connect = () => connectWa({ data: selectedPhone && numbers.data?.length ? { phoneId: selectedPhone } : {} });
   const historyOpen = waConnectedAt ? Date.now() - Date.parse(waConnectedAt) < 24 * 3600_000 : false;
 
   return (
@@ -130,9 +148,13 @@ export function CommunicationSettings() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5 text-primary" /> WhatsApp Business</CardTitle>
-          <CardDescription>One business number for the organization. Developers and Admins connect it; conversations follow lead access and assignment.</CardDescription>
+          <CardDescription>One business number for the organization. The Developer connects it. Employee access is managed separately.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
+          {!!numbers.data?.length && <Select value={selectedPhone} onValueChange={setPhone}>
+            <SelectTrigger className="w-full" aria-label="Configured WhatsApp number"><SelectValue placeholder="Choose a number" /></SelectTrigger>
+            <SelectContent>{numbers.data.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent>
+          </Select>}
           {isLoading ? <Loader2 className="size-4 animate-spin" /> : wa ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +166,7 @@ export function CommunicationSettings() {
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
                 <dt className="text-muted-foreground">Also on the phone app</dt><dd>{waSettings["is_on_biz_app"] ? "Yes — messages sent from the phone appear here too" : "No"}</dd>
                 <dt className="text-muted-foreground">Quality rating</dt><dd>{String(waSettings["quality_rating"] ?? "—")}</dd>
-                {me.isAdmin && (
+                {me.isOwner && (
                   <>
                     <dt className="text-muted-foreground">Last delivery received</dt>
                     <dd>{lastEvent.data?.last ? <TimeAgo date={lastEvent.data.last.received_at} /> : "None yet"}</dd>
@@ -152,10 +174,10 @@ export function CommunicationSettings() {
                   </>
                 )}
               </dl>
-              {me.isAdmin && (
+              {me.isOwner && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant={wa.status === "disconnected" ? "default" : "outline"} disabled={busy !== null} onClick={() => run("wa", () => connectWa(), wa.status === "disconnected" ? "WhatsApp reconnected" : "WhatsApp details refreshed")}>
-                    {busy === "wa" ? <Loader2 className="animate-spin" /> : wa.status === "disconnected" ? <PlugZap /> : <RefreshCw />} {wa.status === "disconnected" ? "Reconnect WhatsApp" : "Refresh details"}
+                  <Button size="sm" variant={wa.status === "disconnected" ? "default" : "outline"} disabled={busy !== null} onClick={() => run("wa", connect, differentPhone ? "WhatsApp number switched" : "WhatsApp details refreshed")}>
+                    {busy === "wa" ? <Loader2 className="animate-spin" /> : wa.status === "disconnected" ? <PlugZap /> : <RefreshCw />} {differentPhone ? "Switch WhatsApp number" : "Refresh details"}
                   </Button>
                   {wa.status !== "disconnected" && !!waSettings["is_on_biz_app"] && (
                     <Button size="sm" variant="outline" disabled={busy === "hist" || !historyOpen}
@@ -168,54 +190,46 @@ export function CommunicationSettings() {
                 </div>
               )}
             </>
-          ) : me.isAdmin ? (
+          ) : me.isOwner ? (
             <div className="space-y-3">
               <p>Connect the WhatsApp Business number configured for this CRM environment to send and receive messages.</p>
-              <Button disabled={busy === "wa"} onClick={() => run("wa", () => connectWa(), "WhatsApp connected")}>
+              <Button disabled={busy === "wa"} onClick={() => run("wa", connect, "WhatsApp connected")}>
                 {busy === "wa" ? <Loader2 className="animate-spin" /> : <PlugZap />} Connect WhatsApp
               </Button>
             </div>
           ) : (
-            <p className="text-muted-foreground">WhatsApp isn't connected yet. Ask a Developer or Admin to connect it.</p>
+            <p className="text-muted-foreground">WhatsApp isn't connected yet. Ask the Developer to connect it.</p>
           )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> My work mailbox</CardTitle>
-          <CardDescription>Your own email account. Only you can read its unlinked threads; linking a thread to a lead shares it with people who can see that lead.</CardDescription>
+          <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> Company mailbox</CardTitle>
+          <CardDescription>Employees use the company sender through their CRM account. A switch preserves the previous mailbox history.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
-          {myBox && myBox.status !== "disconnected" ? <MailboxStatus a={myBox} /> : <MailboxForm existing={myBox} />}
+          {companyBox ? <MailboxStatus key={companyBox.id} a={companyBox} /> : <MailboxForm existing={undefined} />}
+          {companyBox && <Button size="sm" variant="outline" onClick={() => setSwitchMailbox((value) => !value)}>
+            {switchMailbox ? "Cancel switch" : "Switch company mailbox"}
+          </Button>}
+          {companyBox && switchMailbox && <MailboxForm existing={undefined} onConnected={() => setSwitchMailbox(false)} />}
         </CardContent>
       </Card>
 
       <NotificationPrefsCard />
 
-      {me.isAdmin && wa && wa.status !== "disconnected" && <TemplatesCard />}
+      {me.isOwner && wa && wa.status !== "disconnected" && <TemplatesCard />}
 
-      {me.isAdmin && others.length > 0 && (
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <CardTitle>Employee mailboxes</CardTitle>
-            <CardDescription>Connection status only. Admins can disconnect a mailbox but cannot read its private threads.</CardDescription>
-          </CardHeader>
-          <CardContent className="divide-y text-sm">
-            {others.map((a) => (
-              <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2">
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{a.address}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {personName(people.get(a.owner_id ?? ""))} · last sync <TimeAgo date={a.last_synced_at} />
-                  </div>
-                </div>
-                <div className="flex items-center gap-2"><StatusPill a={a} />{a.status !== "disconnected" && <Disconnect a={a} label={a.address} />}</div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <WorkspaceManagement />
+      {inactiveAccounts.length > 0 && <Card className="xl:col-span-2">
+        <CardHeader><CardTitle>Previous company accounts</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {inactiveAccounts.map((account) => <div key={account.id} className="flex items-center gap-2">
+            <StatusPill a={account} /><span>{account.display_name} · {account.address}</span>
+          </div>)}
+        </CardContent>
+      </Card>}
 
       <Card className="xl:col-span-2">
         <CardHeader><CardTitle>Setup notes</CardTitle></CardHeader>
@@ -279,15 +293,14 @@ function MailboxStatus({ a }: { a: CommAccount }) {
   );
 }
 
-function MailboxForm({ existing }: { existing: CommAccount | undefined }) {
-  const me = useMe();
+function MailboxForm({ existing, onConnected }: { existing: CommAccount | undefined; onConnected?: () => void }) {
   const qc = useQueryClient();
   const connect = useServerFn(connectMailbox);
   const prev = (existing?.settings ?? {}) as Record<string, unknown>;
   const [f, setF] = useState({
-    address: existing?.address ?? me.email ?? "",
-    displayName: existing?.display_name ?? me.profile.full_name ?? "",
-    username: String(prev["username"] ?? existing?.address ?? me.email ?? ""),
+    address: existing?.address ?? "",
+    displayName: existing?.display_name ?? "SIMEX",
+    username: String(prev["username"] ?? existing?.address ?? ""),
     password: "",
     imapHost: String(prev["imap_host"] ?? DEFAULT_MAIL_SERVER.host),
     imapPort: String(prev["imap_port"] ?? DEFAULT_MAIL_SERVER.imapPort),
@@ -318,6 +331,7 @@ function MailboxForm({ existing }: { existing: CommAccount | undefined }) {
       setF((x) => ({ ...x, password: "" }));
       await qc.invalidateQueries({ queryKey: ["comm"] });
       toast.success(r.info ?? "Mailbox connected");
+      onConnected?.();
     } catch (err) {
       toast.error(errMsg(err));
     } finally {

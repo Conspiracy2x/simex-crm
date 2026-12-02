@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { canSendFreeform, EMAIL_RE } from "./comm/rules";
+import { missingWorkspace, workspaceRpc } from "./comm/managed";
 
 type Result = { ok: true; id?: string; info?: string } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
@@ -22,22 +23,34 @@ async function activeOrganization({ supabase, userId }: AuthContext) {
   return data?.status === "active" ? data.organization_id : null;
 }
 
-async function whatsappScope(context: AuthContext, admin: boolean) {
+async function developerOrganization(context: AuthContext) {
   const organization = await activeOrganization(context);
+  if (!organization) throw new Error("Developer access is required.");
+  const { data } = await context.supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", context.userId)
+    .eq("organization_id", organization)
+    .maybeSingle();
+  if (data?.role !== "developer") throw new Error("Only the Developer can manage communications.");
+  return organization;
+}
+
+async function requireWorkspace(context: AuthContext) {
+  const { data, error } = await workspaceRpc(context.supabase, "comm_workspace_access", undefined);
+  if (missingWorkspace(error))
+    throw new Error("The company communications database update is required.");
+  if (error || !data) throw new Error("Communications access could not be verified.");
+  return data;
+}
+
+async function whatsappScope(context: AuthContext, developer: boolean) {
+  const organization = developer
+    ? await developerOrganization(context)
+    : await activeOrganization(context);
   const { whatsappOrganization } = await import("./comm/meta-whatsapp.server");
   if (!organization || organization !== whatsappOrganization()) {
     throw new Error("WhatsApp is unavailable for this organization.");
-  }
-  if (admin) {
-    const { data } = await context.supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", context.userId)
-      .eq("organization_id", organization)
-      .maybeSingle();
-    if (data?.role !== "developer" && data?.role !== "admin") {
-      throw new Error("Only Developers and Admins can manage WhatsApp.");
-    }
   }
   return organization;
 }
@@ -78,6 +91,11 @@ export const sendCommMessage = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<Result> => {
+    try {
+      await requireWorkspace(context);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
     const { data: conv, error } = await context.supabase
       .from("comm_conversations")
       .select("id, channel, contact_address, subject, last_inbound_at, account_id")
@@ -168,6 +186,11 @@ export const startConversation = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<Result> => {
+    try {
+      await requireWorkspace(context);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
     const { data: account } = await context.supabase
       .from("comm_accounts")
       .select("address, channel")
@@ -193,18 +216,63 @@ export const startConversation = createServerFn({ method: "POST" })
     return { ok: true, id };
   });
 
+export const configuredWhatsAppNumbers = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await whatsappScope(context, true);
+    const { metaPhoneIds, whatsappProvider } = await import("./comm/meta-whatsapp.server");
+    if (whatsappProvider() === "lovable") return [];
+    const { waRequest } = await import("./comm/whatsapp.server");
+    return Promise.all(
+      metaPhoneIds().map(async (id) => {
+        try {
+          const result = await waRequest(
+            "/phone_number?fields=id,display_phone_number,verified_name",
+            {},
+            id,
+          );
+          const number = result.body as {
+            display_phone_number?: string;
+            verified_name?: string;
+          } | null;
+          return {
+            id,
+            label:
+              result.ok && number?.display_phone_number
+                ? [number.verified_name, number.display_phone_number].filter(Boolean).join(" · ")
+                : id,
+          };
+        } catch {
+          return { id, label: id };
+        }
+      }),
+    );
+  });
+
 export const connectWhatsApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<Result> => {
+  .validator((input: unknown) =>
+    z
+      .object({
+        phoneId: z
+          .string()
+          .regex(/^\d{1,32}$/)
+          .optional(),
+      })
+      .parse(input ?? {}),
+  )
+  .handler(async ({ data, context }): Promise<Result> => {
     try {
       await whatsappScope(context, true);
+      await requireWorkspace(context);
       const { metaIdentity, whatsappProvider } = await import("./comm/meta-whatsapp.server");
       const { waRequest, waErrorMessage } = await import("./comm/whatsapp.server");
       const direct = whatsappProvider() === "meta";
       const fields = direct
         ? "id,display_phone_number,verified_name,quality_rating"
         : "id,display_phone_number,verified_name,is_on_biz_app,platform_type,quality_rating";
-      const r = await waRequest(`/phone_number?fields=${fields}`);
+      if (!direct && data.phoneId) return fail("Switch Lovable numbers in the editor connector.");
+      const r = await waRequest(`/phone_number?fields=${fields}`, {}, data.phoneId);
       if (!r.ok) return fail(waErrorMessage(r, "connection failed"));
       const p = r.body as {
         id?: string;
@@ -216,10 +284,12 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
       };
       if (!p?.display_phone_number || !p.id)
         return fail("WhatsApp did not return the business number");
-      if (direct && p.id !== metaIdentity().phone) {
+      if (direct && p.id !== metaIdentity(data.phoneId).phone) {
         return fail("WhatsApp returned a different business number than the configured one.");
       }
-      const { data: id, error } = await context.supabase.rpc("comm_register_account", {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: id, error } = await workspaceRpc(supabaseAdmin, "comm_switch_account", {
+        _actor: context.userId,
         _channel: "whatsapp",
         _display_name: p.verified_name ?? "WhatsApp Business",
         _address: p.display_phone_number.replace(/\D/g, ""),
@@ -250,7 +320,12 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
       return { ok: true, id };
     } catch (error) {
       return fail(
-        error instanceof Error ? error.message : "WhatsApp connection failed. Try again.",
+        error instanceof Error &&
+          /^(LOVABLE_API_KEY|WHATSAPP_API_KEY) is not configured/.test(error.message)
+          ? "The Lovable connector is missing server credentials. Use direct Meta mode on Vercel or configure the Lovable editor's backend secrets."
+          : error instanceof Error
+            ? error.message
+            : "WhatsApp connection failed. Try again.",
       );
     }
   });
@@ -466,12 +541,17 @@ export const requestWhatsAppHistory = createServerFn({ method: "POST" })
     }
 
     const { waRequest } = await import("./comm/whatsapp.server");
+    const phone = (acct.settings as Record<string, string> | null)?.["phone_number_id"];
     for (const sync_type of ["smb_app_state_sync", "history"]) {
-      const r = await waRequest("/smb_app_data", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", sync_type }),
-      });
+      const r = await waRequest(
+        "/smb_app_data",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messaging_product: "whatsapp", sync_type }),
+        },
+        phone,
+      );
       if (!r.ok)
         return fail(
           `WhatsApp refused the ${sync_type === "history" ? "chat history" : "contacts"} import (${r.status}): ${r.text.slice(0, 200)}`,
@@ -505,23 +585,13 @@ export const connectMailbox = createServerFn({ method: "POST" })
   .validator((d: unknown) => mailbox.parse(d))
   .handler(async ({ data, context }): Promise<Result> => {
     try {
+      const organization = await developerOrganization(context);
+      await requireWorkspace(context);
       const { openMailbox, syncMailbox } = await import("./comm/email.server");
       const { smtpVerify } = await import("./comm/smtp.server");
-      const organization = await activeOrganization(context);
-      if (!organization) return fail("Only active members can connect a work mailbox.");
       const { encryptMailboxSecret } = await import("./comm/crypto.server");
       const { mailboxBinding, validateMailboxHosts } = await import("./comm/mailbox-config.server");
       const address = data.address.trim().toLowerCase();
-      const { data: existing, error: lookupError } = await context.supabase
-        .from("comm_accounts")
-        .select("id, owner_id")
-        .eq("organization_id", organization)
-        .eq("channel", "email")
-        .eq("address", address)
-        .maybeSingle();
-      if (lookupError || (existing && existing.owner_id !== context.userId)) {
-        return fail("This mailbox cannot be connected.");
-      }
       const settings = {
         imap_host: data.imapHost.toLowerCase(),
         imap_port: data.imapPort,
@@ -536,7 +606,7 @@ export const connectMailbox = createServerFn({ method: "POST" })
         settings.smtp_host,
         settings.smtp_port,
       );
-      const binding = mailboxBinding(organization, context.userId, address, settings);
+      const binding = mailboxBinding(organization, null, address, settings);
       const ciphertext = await encryptMailboxSecret(data.password, binding);
       try {
         const imap = await openMailbox(settings, data.password);
@@ -551,27 +621,16 @@ export const connectMailbox = createServerFn({ method: "POST" })
       } catch (e) {
         return fail((e as Error).message);
       }
-      const { data: id, error } = await context.supabase.rpc("comm_register_account", {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: id, error } = await workspaceRpc(supabaseAdmin, "comm_switch_account", {
+        _actor: context.userId,
         _channel: "email",
         _display_name: data.displayName.trim(),
         _address: address,
         _settings: settings,
+        _ciphertext: ciphertext,
       });
       if (error || !id) return fail(dbError(error));
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: registered } = await supabaseAdmin
-        .from("comm_accounts")
-        .select("id")
-        .eq("id", id)
-        .eq("organization_id", organization)
-        .eq("owner_id", context.userId)
-        .eq("status", "connected")
-        .maybeSingle();
-      if (!registered) return fail("The mailbox connection changed. Try reconnecting.");
-      const { error: se } = await supabaseAdmin
-        .from("comm_account_secrets")
-        .upsert({ account_id: id, ciphertext, updated_at: new Date().toISOString() });
-      if (se) return fail("The password could not be stored securely");
       try {
         const r = await syncMailbox(id, Date.now() + 20000);
         return {
@@ -597,23 +656,40 @@ export const updateMailboxSignature = createServerFn({ method: "POST" })
     z.object({ accountId: uuid, signature: z.string().max(2000) }).parse(d),
   )
   .handler(async ({ data, context }): Promise<Result> => {
-    const { data: a } = await context.supabase
-      .from("comm_accounts")
-      .select("id, owner_id, settings")
-      .eq("id", data.accountId)
-      .maybeSingle();
-    if (!a || a.owner_id !== context.userId)
-      return fail("Only the mailbox owner can change its signature");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const settings = {
-      ...((a.settings ?? {}) as Record<string, unknown>),
-      signature: data.signature.trim(),
-    };
-    const { error } = await supabaseAdmin.from("comm_accounts").update({ settings }).eq("id", a.id);
-    return error ? fail(error.message) : { ok: true };
+    try {
+      const organization = await developerOrganization(context);
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: a } = await supabaseAdmin
+        .from("comm_accounts")
+        .select("id, settings")
+        .eq("id", data.accountId)
+        .eq("organization_id", organization)
+        .eq("channel", "email")
+        .is("owner_id", null)
+        .maybeSingle();
+      if (!a) return fail("Company mailbox not found.");
+      const settings = {
+        ...((a.settings ?? {}) as Record<string, string | number | null>),
+        signature: data.signature.trim(),
+      };
+      // Avoid overwriting a concurrent reconnect or mailbox settings refresh.
+      const { data: updated, error } = await supabaseAdmin
+        .from("comm_accounts")
+        .update({ settings })
+        .eq("id", a.id)
+        .eq("organization_id", organization)
+        .filter("settings", "eq", JSON.stringify(a.settings))
+        .select("id")
+        .maybeSingle();
+      return error || !updated
+        ? fail("The mailbox changed. Reload it before editing its signature.")
+        : { ok: true };
+    } catch (error) {
+      return fail((error as Error).message);
+    }
   });
 
-/** Syncs the caller's own mailboxes and retries any unfinished WhatsApp deliveries and media. */
+/** Syncs the company mailbox visible through RLS and retries WhatsApp deliveries for Developers. */
 export const refreshCommunications = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ mail: z.boolean().default(true) }).parse(d ?? {}))
@@ -644,7 +720,8 @@ export const refreshCommunications = createServerFn({ method: "POST" })
         .from("comm_accounts")
         .select("id, address")
         .eq("channel", "email")
-        .eq("owner_id", context.userId)
+        .eq("organization_id", organization)
+        .is("owner_id", null)
         .eq("status", "connected");
       const { syncMailbox } = await import("./comm/email.server");
       for (const b of boxes ?? []) {
@@ -652,7 +729,9 @@ export const refreshCommunications = createServerFn({ method: "POST" })
         try {
           imported += (await syncMailbox(b.id, deadline)).imported;
         } catch (e) {
-          errors.push(`${b.address}: ${(e as Error).message}`);
+          errors.push(
+            "The company mailbox could not sync. Ask the Developer to check integration health.",
+          );
         }
       }
     }

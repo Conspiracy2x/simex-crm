@@ -12,7 +12,7 @@ import { notesOptions } from "@/lib/comm/data";
 import { Section, fmtDate } from "@/components/crm/common";
 
 /** Shared internal notes on a conversation. They stay inside the CRM and are never sent to the customer. */
-export function ConversationNotes({ conversationId }: { conversationId: string }) {
+export function ConversationNotes({ conversationId, canWrite }: { conversationId: string; canWrite: boolean }) {
   const me = useMe();
   const people = usePeopleMap();
   const qc = useQueryClient();
@@ -21,7 +21,7 @@ export function ConversationNotes({ conversationId }: { conversationId: string }
   const [busy, setBusy] = useState(false);
 
   async function add() {
-    if (!text.trim()) return;
+    if (!canWrite || !text.trim()) return;
     setBusy(true);
     const { error } = await supabase.rpc("comm_add_note", { _conversation: conversationId, _body: text });
     setBusy(false);
@@ -47,7 +47,7 @@ export function ConversationNotes({ conversationId }: { conversationId: string }
             <p className="whitespace-pre-wrap break-words">{n.body}</p>
             <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[11px] text-muted-foreground">
               <span className="truncate">{personName(people.get(n.author_id ?? ""))} · {fmtDate(n.created_at, true)}</span>
-              {(n.author_id === me.id || me.isAdmin) && (
+              {canWrite && (n.author_id === me.id || me.isOwner) && (
                 <button type="button" aria-label="Delete note" onClick={() => void remove(n.id)} className="hover:text-destructive">
                   <Trash2 className="size-3.5" />
                 </button>
@@ -56,7 +56,7 @@ export function ConversationNotes({ conversationId }: { conversationId: string }
           </li>
         ))}
       </ul>
-      <div className="mt-2 grid gap-2">
+      {canWrite && <div className="mt-2 grid gap-2">
         <Textarea aria-label="New internal note" placeholder="Add a note for your team…" rows={2} maxLength={4000}
           value={text} onChange={(e) => setText(e.target.value)} />
         <div>
@@ -64,7 +64,7 @@ export function ConversationNotes({ conversationId }: { conversationId: string }
             {busy && <Loader2 className="animate-spin" />} Add note
           </Button>
         </div>
-      </div>
+      </div>}
     </Section>
   );
 }

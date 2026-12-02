@@ -7,10 +7,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMe } from "@/hooks/use-me";
-import { usePeople, usePeopleMap, personName } from "@/hooks/use-directory";
+import { TargetControls } from "./workspace-management";
+import { usePeopleMap, personName } from "@/hooks/use-directory";
 import { errMsg, leadCode, type Tables } from "@/lib/crm";
 import { contactLabel, messagesOptions, type CommAccount, type Conversation } from "@/lib/comm/data";
-import { KV, PersonSelect, Section, StatusBadge, TimeAgo } from "@/components/crm/common";
+import { KV, Section, StatusBadge, TimeAgo } from "@/components/crm/common";
 import { LeadFormDialog } from "@/components/crm/lead-form";
 import { TaskDialog } from "@/components/crm/task-dialog";
 import { AttachmentChip } from "./parts";
@@ -28,10 +29,9 @@ function useLinkLead() {
   };
 }
 
-export function InfoPanel({ conversation, account }: { conversation: Conversation; account: CommAccount | undefined }) {
+export function InfoPanel({ conversation, account, allowedToReply }: { conversation: Conversation; account: CommAccount | undefined; allowedToReply: boolean }) {
   const me = useMe();
   const people = usePeopleMap();
-  const { data: allPeople = [] } = usePeople();
   const qc = useQueryClient();
   const link = useLinkLead();
   const [taskOpen, setTaskOpen] = useState(false);
@@ -79,11 +79,7 @@ export function InfoPanel({ conversation, account }: { conversation: Conversatio
   const files = (msgs.data ?? []).flatMap((m) => m.comm_attachments);
 
   const isWa = conversation.channel === "whatsapp";
-  const canAssign = isWa && (me.isAdmin || me.isManager);
-  const assignable = allPeople.filter(
-    (p) => p.status === "active" && (me.isAdmin || p.id === me.id || (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id))),
-  );
-
+  const canManage = me.isOwner && !!account && !account.owner_id;
   async function doLink(id: string | null) {
     setBusy(true);
     try {
@@ -95,13 +91,6 @@ export function InfoPanel({ conversation, account }: { conversation: Conversatio
       setBusy(false);
     }
   }
-  async function assign(userId: string | null) {
-    const { error } = await supabase.rpc("comm_assign", { _conversation: conversation.id, _user: userId as string });
-    if (error) return void toast.error(errMsg(error));
-    await qc.invalidateQueries({ queryKey: ["comm"] });
-    toast.success(userId ? "Conversation assigned" : "Assignment cleared");
-  }
-
   return (
     <div className="space-y-6 p-4" data-testid="comm-info">
       <Section title="Contact">
@@ -131,19 +120,19 @@ export function InfoPanel({ conversation, account }: { conversation: Conversatio
               <div className="text-xs text-muted-foreground">Owner: {personName(people.get(lead.data.owner_id ?? ""))}</div>
               <p className="text-xs text-muted-foreground">
                 {conversation.lead_match === "auto" ? "Matched automatically by contact details." : "Linked by a team member."}
-                {!isWa && " Linked email threads are visible to people who can see this lead."}
+
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button asChild size="sm" variant="outline">
                   <Link to="/leads/$leadId" params={{ leadId: lead.data.id }}><ExternalLink /> Open lead</Link>
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}><Link2Off /> Unlink</Button>
+                {canManage && <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}><Link2Off /> Unlink</Button>}
               </div>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Linked to a lead you can't open.</p>
           )
-        ) : (
+        ) : canManage ? (
           <div className="space-y-3">
             {conversation.lead_match === "multiple" && (
               <div className="space-y-2">
@@ -158,21 +147,16 @@ export function InfoPanel({ conversation, account }: { conversation: Conversatio
               <UserPlus /> Create lead from this contact
             </Button>
           </div>
-        )}
+        ) : <p className="text-sm text-muted-foreground">No lead linked.</p>}
       </Section>
 
-      {canAssign && (
-        <Section title="Assigned to">
-          <PersonSelect people={assignable} value={conversation.assigned_to} onChange={assign} allowNone noneLabel="Unassigned" />
-        </Section>
-      )}
-      {!canAssign && isWa && (
-        <Section title="Assigned to">
-          <p className="text-sm">{conversation.assigned_to ? personName(people.get(conversation.assigned_to)) : "Unassigned"}</p>
+      {canManage && (
+        <Section title="Conversation controls">
+          <TargetControls kind="conversation" target={conversation.id} />
         </Section>
       )}
 
-      <ConversationNotes conversationId={conversation.id} />
+      <ConversationNotes conversationId={conversation.id} canWrite={allowedToReply} />
 
       <Section
         title="Follow-up tasks"

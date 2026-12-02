@@ -17,17 +17,12 @@ import { ErrorState, Loading, fmtDate } from "@/components/crm/common";
 import { AttachmentChip, ChannelIcon, DeliveryStatus } from "./parts";
 import { Composer, type ComposerPreset } from "./composer";
 
-export function canReplyHint(c: Conversation, account: CommAccount | undefined, meId: string, isAdmin: boolean, isManager: boolean) {
-  if (!account) return false;
-  if (c.channel === "email") return account.owner_id === meId;
-  return isAdmin || isManager || c.assigned_to === meId || !!c.lead_id;
-}
-
 export function Thread({
   conversation,
   account,
   onBack,
   onInfo,
+  allowedToReply,
   archived = false,
   onLeave,
 }: {
@@ -35,6 +30,7 @@ export function Thread({
   account: CommAccount | undefined;
   onBack?: () => void;
   onInfo?: () => void;
+  allowedToReply: boolean;
   archived?: boolean;
   onLeave?: () => void;
 }) {
@@ -57,7 +53,7 @@ export function Thread({
     });
   }, [conversation.id, conversation.last_inbound_at, qc]);
 
-  const canReply = canReplyHint(conversation, account, me.id, me.isAdmin, me.isManager);
+  const canReply = allowedToReply && account?.status === "connected";
 
   async function act(kind: "unread" | "archive" | "restore") {
     const { error } = kind === "unread"
@@ -99,7 +95,7 @@ export function Thread({
           <p className="truncate text-xs text-muted-foreground">
             {conversation.channel === "whatsapp" ? `+${conversation.contact_address}` : conversation.contact_address}
             {conversation.subject && conversation.channel === "email" ? ` · ${conversation.subject}` : ""}
-            {account ? ` · via ${account.display_name}` : ""}
+            {account ? ` · via ${account.address}${account.status === "disconnected" ? " (history)" : ""}` : ""}
           </p>
         </div>
         <div className="flex items-center gap-1">

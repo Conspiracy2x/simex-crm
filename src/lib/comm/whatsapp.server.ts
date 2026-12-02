@@ -19,10 +19,14 @@ export function waHeaders(extra?: Record<string, string>) {
 
 export type WaResult = { ok: boolean; status: number; body: unknown; text: string };
 
-export async function waRequest(path: string, init: RequestInit = {}): Promise<WaResult> {
+export async function waRequest(
+  path: string,
+  init: RequestInit = {},
+  selected?: string,
+): Promise<WaResult> {
   const target =
     whatsappProvider() === "meta"
-      ? metaRequest(path)
+      ? metaRequest(path, selected)
       : { url: `${GATEWAY_URL}${path}`, headers: waHeaders() };
   const headers = new Headers(target.headers);
   new Headers(init.headers).forEach((value, name) => headers.set(name, value));
@@ -53,12 +57,16 @@ export function waErrorMessage(r: WaResult, action = "rejected the message") {
   return `WhatsApp ${action} (${r.status}${err?.code ? `, code ${err.code}` : ""}): ${msg || "no details"}`;
 }
 
-export async function sendWhatsApp(payload: Record<string, unknown>) {
-  return waRequest("/messages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
-  });
+export async function sendWhatsApp(payload: Record<string, unknown>, selected?: string) {
+  return waRequest(
+    "/messages",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
+    },
+    selected,
+  );
 }
 
 /** Reads a response body with a hard byte limit, cancelling as soon as it is exceeded. */

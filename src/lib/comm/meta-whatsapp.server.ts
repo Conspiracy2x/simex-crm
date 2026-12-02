@@ -27,15 +27,28 @@ function required(name: string, pattern: RegExp) {
   return value;
 }
 
-export function metaIdentity() {
-  return {
-    phone: required("META_WHATSAPP_PHONE_NUMBER_ID", /^\d+$/),
-    waba: required("META_WHATSAPP_WABA_ID", /^\d+$/),
-  };
+export function metaPhoneIds() {
+  const defaults = required("META_WHATSAPP_PHONE_NUMBER_ID", /^\d+$/);
+  const extra = (env("META_WHATSAPP_ADDITIONAL_PHONE_IDS") ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (extra.length > 15 || extra.some((id) => !/^\d+$/.test(id))) {
+    throw new Error("The additional WhatsApp numbers are not configured correctly.");
+  }
+  return [...new Set([defaults, ...extra])];
 }
 
-export function metaRequest(path: string) {
-  const { phone, waba } = metaIdentity();
+export function metaIdentity(selected?: string) {
+  const eligible = metaPhoneIds();
+  const phone = selected ?? eligible[0]!;
+  if (!eligible.includes(phone))
+    throw new Error("This WhatsApp number is not configured for SIMEX CRM.");
+  return { phone, waba: required("META_WHATSAPP_WABA_ID", /^\d+$/) };
+}
+
+export function metaRequest(path: string, selected?: string) {
+  const { phone, waba } = metaIdentity(selected);
   const version = required("META_WHATSAPP_API_VERSION", /^v\d+\.0$/);
   const token = required("META_WHATSAPP_ACCESS_TOKEN", /^\S+$/);
   const [endpoint, query] = path.split("?", 2);
@@ -99,7 +112,8 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** Keep the existing single-change event format used by the durable inbox. */
 export function metaDeliveries(payload: unknown) {
-  const { waba, phone } = metaIdentity();
+  const { waba } = metaIdentity();
+  const phones = metaPhoneIds();
   const deliveries = [];
   for (const rawEntry of list(record(payload)["entry"])) {
     const entry = record(rawEntry);
@@ -111,7 +125,11 @@ export function metaDeliveries(payload: unknown) {
       const value = record(change["value"]);
       const metadata = record(value["metadata"]);
       const target = metadata["phone_number_id"];
-      if (target == null ? field !== "account_update" : String(target) !== phone) continue;
+      const phone =
+        target == null && field === "account_update" && phones.length === 1
+          ? phones[0]
+          : String(target ?? "");
+      if (!phone || !phones.includes(phone)) continue;
       const event = `whatsapp.${field}`;
       const envelope = {
         entry: [

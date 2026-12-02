@@ -394,7 +394,7 @@ export function Composer({
           <div className="flex items-center justify-between gap-2">
             {attachControls}
             <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
-              {draftState === "saving" ? "Saving draft���" : draftState === "saved" ? "Draft saved" : ""}
+              {draftState === "saving" ? "Saving draft…" : draftState === "saved" ? "Draft saved" : ""}
             </span>
             <Button onClick={submit} disabled={busy || uploading}>
               {busy ? <Loader2 className="animate-spin" /> : <Send />} Send

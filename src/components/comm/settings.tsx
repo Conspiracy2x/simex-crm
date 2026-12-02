@@ -142,7 +142,7 @@ export function CommunicationSettings() {
               </div>
               {wa.last_error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{wa.last_error}</p>}
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-                <dt className="text-muted-foreground">Also on the phone app</dt><dd>{waSettings["is_on_biz_app"] ? "Yes ��� messages sent from the phone appear here too" : "No"}</dd>
+                <dt className="text-muted-foreground">Also on the phone app</dt><dd>{waSettings["is_on_biz_app"] ? "Yes — messages sent from the phone appear here too" : "No"}</dd>
                 <dt className="text-muted-foreground">Quality rating</dt><dd>{String(waSettings["quality_rating"] ?? "—")}</dd>
                 {me.isAdmin && (
                   <>

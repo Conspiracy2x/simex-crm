@@ -8,7 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 
-## What Lovable manages
+## What Lovable manages in the editor
 
 Rules outside this block are the project's own. Change the pieces below in
 Lovable, not by hand. With the [Lovable MCP](https://mcp.lovable.dev)
@@ -28,6 +28,15 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Shared Lovable and Codex workflow
+
+- GitHub is the source of truth. Coordinate the branch connected to Lovable before editing it from a second tool. Refresh from that branch first. Work on `test` for Codex stabilization and use a reviewed release promotion to `main`. Confirm the Vercel production branch in the dashboard before publishing.
+- Keep the Lovable editor metadata, build wrapper, preview auth and optional connector usable. The deployed application signs in through Supabase and can run WhatsApp through Meta directly. Keep provider selection per environment.
+- Prefer the checked-in Bun lockfile in Lovable, CI and Vercel. Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run lint` and the Vercel-targeted build before release.
+- Local development and Vercel Preview use isolated Supabase and test provider accounts. Confirm the resolved app and server projects match before passing credentials or starting integration fixtures.
+- Coordinate schema changes through the migration workflow above. Review generated migrations, grants, RLS and compatibility in a shared GitHub review. Avoid concurrent migration generation. Apply and validate against an isolated Supabase project before any production review.
+- Store secrets in the platform serving that environment. Production uses server-only Vercel secrets; Lovable preview uses its own Secrets when needed. Keep all non-public values out of `VITE_*`. See [deployment](docs/DEPLOYMENT.md) and [communications setup](docs/COMMUNICATIONS.md).
 
 ## Project rules (SIMEX CRM)
 - Sensitive workflows (approval, role/team changes, assign/transfer, status change, collaborators, territories, CSV import) go through `SECURITY DEFINER` SQL functions called with `supabase.rpc`; why: one place enforces permissions and writes audit/history rows.
@@ -61,6 +70,6 @@ use the editor.
 - Lead tabs on phones shrink (never hide) while scrolling; tab compaction is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.
 - Profile photos and in-app lead file previews download through the signed-in session; why: removed access must stop working immediately.
 - Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.
-- Communications: provider credentials are encrypted server-side with a key derived from the server-only service key (hosted runtimes may lack COMM_CREDENTIALS_KEY; it only reads legacy v1 rows) in a no-access table; unlinked email threads are owner-only; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail; no delivery may be lost.
+- Communications: new mailbox credentials use a dedicated server-only key and are bound to verified mailbox settings; preserve v1 and v2 reads during migration and keep ciphertext in the no-access table; unlinked email threads are owner-only; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail; no delivery may be lost.
 - Communication drafts, read/archive state and alert preferences are per person (author-only RLS); internal notes follow conversation access, written via RPC; why: personal state must not leak; note deletes are audited.
-- WhatsApp outgoing files use a 10-minute signed link sent only to Meta; why: the connector has no media upload path.
+- WhatsApp outgoing files use a 10-minute signed link sent only to Meta; why: neither configured transport uploads media before this send flow.

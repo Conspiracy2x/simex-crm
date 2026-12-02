@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { canSendFreeform, EMAIL_RE } from "./comm/rules";
 
@@ -9,23 +11,35 @@ const dbError = (e: { message: string } | null) => (e ? e.message : "Something w
 
 const uuid = z.string().uuid();
 
-type Sb = {
-  from: (t: "user_roles") => {
-    select: (c: "role") => {
-      eq: (
-        k: "user_id",
-        v: string,
-      ) => { maybeSingle: () => PromiseLike<{ data: { role: string } | null }> };
-    };
-  };
-};
-async function isAdmin(sb: unknown, userId: string) {
-  const { data } = await (sb as Sb)
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId)
+type AuthContext = { supabase: SupabaseClient<Database>; userId: string };
+
+async function activeOrganization({ supabase, userId }: AuthContext) {
+  const { data } = await supabase
+    .from("profiles")
+    .select("organization_id, status")
+    .eq("id", userId)
     .maybeSingle();
-  return !!data && ["developer", "admin"].includes(data.role);
+  return data?.status === "active" ? data.organization_id : null;
+}
+
+async function whatsappScope(context: AuthContext, admin: boolean) {
+  const organization = await activeOrganization(context);
+  const { whatsappOrganization } = await import("./comm/meta-whatsapp.server");
+  if (!organization || organization !== whatsappOrganization()) {
+    throw new Error("WhatsApp is unavailable for this organization.");
+  }
+  if (admin) {
+    const { data } = await context.supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", context.userId)
+      .eq("organization_id", organization)
+      .maybeSingle();
+    if (data?.role !== "developer" && data?.role !== "admin") {
+      throw new Error("Only Developers and Admins can manage WhatsApp.");
+    }
+  }
+  return organization;
 }
 const upload = z.object({
   path: z.string().min(1).max(400),
@@ -40,7 +54,7 @@ const upload = z.object({
 
 export const sendCommMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         conversationId: uuid,
@@ -74,6 +88,11 @@ export const sendCommMessage = createServerFn({ method: "POST" })
     let inReplyTo: string | null = null;
     let references: string[] = [];
     if (conv.channel === "whatsapp") {
+      try {
+        await whatsappScope(context, false);
+      } catch (error) {
+        return fail((error as Error).message);
+      }
       if (!data.template && !canSendFreeform(conv.last_inbound_at))
         return fail(
           "More than 24 hours have passed since this customer last wrote. Send an approved template instead.",
@@ -137,7 +156,7 @@ export const sendCommMessage = createServerFn({ method: "POST" })
 
 export const startConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         accountId: uuid,
@@ -177,13 +196,15 @@ export const startConversation = createServerFn({ method: "POST" })
 export const connectWhatsApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<Result> => {
-    if (!(await isAdmin(context.supabase, context.userId)))
-      return fail("Only Developers and Admins can connect WhatsApp");
     try {
+      await whatsappScope(context, true);
+      const { metaIdentity, whatsappProvider } = await import("./comm/meta-whatsapp.server");
       const { waRequest, waErrorMessage } = await import("./comm/whatsapp.server");
-      const r = await waRequest(
-        "/phone_number?fields=id,display_phone_number,verified_name,is_on_biz_app,platform_type,quality_rating",
-      );
+      const direct = whatsappProvider() === "meta";
+      const fields = direct
+        ? "id,display_phone_number,verified_name,quality_rating"
+        : "id,display_phone_number,verified_name,is_on_biz_app,platform_type,quality_rating";
+      const r = await waRequest(`/phone_number?fields=${fields}`);
       if (!r.ok) return fail(waErrorMessage(r, "connection failed"));
       const p = r.body as {
         id?: string;
@@ -193,7 +214,11 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
         quality_rating?: string;
         platform_type?: string;
       };
-      if (!p?.display_phone_number) return fail("WhatsApp did not return the business number");
+      if (!p?.display_phone_number || !p.id)
+        return fail("WhatsApp did not return the business number");
+      if (direct && p.id !== metaIdentity().phone) {
+        return fail("WhatsApp returned a different business number than the configured one.");
+      }
       const { data: id, error } = await context.supabase.rpc("comm_register_account", {
         _channel: "whatsapp",
         _display_name: p.verified_name ?? "WhatsApp Business",
@@ -202,7 +227,9 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
           phone_number_id: p.id ?? null,
           display_phone_number: p.display_phone_number,
           verified_name: p.verified_name ?? null,
-          is_on_biz_app: !!p.is_on_biz_app,
+          is_on_biz_app: direct
+            ? process.env["META_WHATSAPP_COEXISTENCE"] === "true"
+            : !!p.is_on_biz_app,
           platform_type: p.platform_type ?? null,
           quality_rating: p.quality_rating ?? null,
           connected_at: new Date().toISOString(),
@@ -240,10 +267,18 @@ export type WaTemplate = {
 export const listWhatsAppTemplates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<{ templates: WaTemplate[]; error?: string }> => {
+    let organization: string;
+    try {
+      organization = await whatsappScope(context, false);
+    } catch (error) {
+      return { templates: [], error: (error as Error).message };
+    }
     const { count } = await context.supabase
       .from("comm_accounts")
       .select("id", { count: "exact", head: true })
-      .eq("channel", "whatsapp");
+      .eq("channel", "whatsapp")
+      .eq("organization_id", organization)
+      .eq("status", "connected");
     if (!count) return { templates: [] };
     const { waRequest } = await import("./comm/whatsapp.server");
     const { templateParamCount } = await import("./comm/rules");
@@ -290,8 +325,11 @@ export type WaTemplateAdmin = {
 export const listAllWhatsAppTemplates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<{ templates: WaTemplateAdmin[]; error?: string }> => {
-    if (!(await isAdmin(context.supabase, context.userId)))
-      return { templates: [], error: "Only Developers and Admins can manage templates" };
+    try {
+      await whatsappScope(context, true);
+    } catch (error) {
+      return { templates: [], error: (error as Error).message };
+    }
     const { waRequest } = await import("./comm/whatsapp.server");
     const r = await waRequest(
       "/message_templates?fields=name,status,language,category,components,rejected_reason&limit=200",
@@ -319,7 +357,7 @@ export const listAllWhatsAppTemplates = createServerFn({ method: "GET" })
 
 export const createWhatsAppTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         name: z.string().regex(/^[a-z0-9_]{1,512}$/),
@@ -331,8 +369,11 @@ export const createWhatsAppTemplate = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<Result> => {
-    if (!(await isAdmin(context.supabase, context.userId)))
-      return fail("Only Developers and Admins can manage templates");
+    try {
+      await whatsappScope(context, true);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
     const { templateBodyProblem, templateParamCount } = await import("./comm/rules");
     const problem = templateBodyProblem(data.body);
     if (problem) return fail(problem);
@@ -378,12 +419,13 @@ export const createWhatsAppTemplate = createServerFn({ method: "POST" })
 
 export const deleteWhatsAppTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z.object({ name: z.string().regex(/^[a-z0-9_]{1,512}$/) }).parse(d),
-  )
+  .validator((d: unknown) => z.object({ name: z.string().regex(/^[a-z0-9_]{1,512}$/) }).parse(d))
   .handler(async ({ data, context }): Promise<Result> => {
-    if (!(await isAdmin(context.supabase, context.userId)))
-      return fail("Only Developers and Admins can manage templates");
+    try {
+      await whatsappScope(context, true);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
     const { waRequest } = await import("./comm/whatsapp.server");
     const r = await waRequest(`/message_templates?name=${encodeURIComponent(data.name)}`, {
       method: "DELETE",
@@ -405,15 +447,24 @@ export const deleteWhatsAppTemplate = createServerFn({ method: "POST" })
 export const requestWhatsAppHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<Result> => {
+    let organization: string;
+    try {
+      organization = await whatsappScope(context, true);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
     const { data: acct } = await context.supabase
       .from("comm_accounts")
       .select("id, settings")
       .eq("channel", "whatsapp")
-      .neq("status", "disconnected")
+      .eq("organization_id", organization)
+      .eq("status", "connected")
       .maybeSingle();
     if (!acct) return fail("Connect WhatsApp first");
-    if (!(await isAdmin(context.supabase, context.userId)))
-      return fail("Only Developers and Admins can import WhatsApp history");
+    if (!(acct.settings as Record<string, unknown> | null)?.["is_on_biz_app"]) {
+      return fail("This WhatsApp connection is not configured for phone-app history.");
+    }
+
     const { waRequest } = await import("./comm/whatsapp.server");
     for (const sync_type of ["smb_app_state_sync", "history"]) {
       const r = await waRequest("/smb_app_data", {
@@ -451,14 +502,26 @@ const mailbox = z.object({
 
 export const connectMailbox = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => mailbox.parse(d))
+  .validator((d: unknown) => mailbox.parse(d))
   .handler(async ({ data, context }): Promise<Result> => {
     try {
       const { openMailbox, syncMailbox } = await import("./comm/email.server");
       const { smtpVerify } = await import("./comm/smtp.server");
-      const { encryptSecret } = await import("./comm/crypto.server");
-      // Validate secure storage before registering an account or checking its login.
-      const ciphertext = await encryptSecret(data.password);
+      const organization = await activeOrganization(context);
+      if (!organization) return fail("Only active members can connect a work mailbox.");
+      const { encryptMailboxSecret } = await import("./comm/crypto.server");
+      const { mailboxBinding, validateMailboxHosts } = await import("./comm/mailbox-config.server");
+      const address = data.address.trim().toLowerCase();
+      const { data: existing, error: lookupError } = await context.supabase
+        .from("comm_accounts")
+        .select("id, owner_id")
+        .eq("organization_id", organization)
+        .eq("channel", "email")
+        .eq("address", address)
+        .maybeSingle();
+      if (lookupError || (existing && existing.owner_id !== context.userId)) {
+        return fail("This mailbox cannot be connected.");
+      }
       const settings = {
         imap_host: data.imapHost.toLowerCase(),
         imap_port: data.imapPort,
@@ -467,6 +530,14 @@ export const connectMailbox = createServerFn({ method: "POST" })
         username: data.username.trim(),
         signature: data.signature.trim(),
       };
+      validateMailboxHosts(
+        settings.imap_host,
+        settings.imap_port,
+        settings.smtp_host,
+        settings.smtp_port,
+      );
+      const binding = mailboxBinding(organization, context.userId, address, settings);
+      const ciphertext = await encryptMailboxSecret(data.password, binding);
       try {
         const imap = await openMailbox(settings, data.password);
         await imap.logout();
@@ -483,11 +554,20 @@ export const connectMailbox = createServerFn({ method: "POST" })
       const { data: id, error } = await context.supabase.rpc("comm_register_account", {
         _channel: "email",
         _display_name: data.displayName.trim(),
-        _address: data.address.trim().toLowerCase(),
+        _address: address,
         _settings: settings,
       });
       if (error || !id) return fail(dbError(error));
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: registered } = await supabaseAdmin
+        .from("comm_accounts")
+        .select("id")
+        .eq("id", id)
+        .eq("organization_id", organization)
+        .eq("owner_id", context.userId)
+        .eq("status", "connected")
+        .maybeSingle();
+      if (!registered) return fail("The mailbox connection changed. Try reconnecting.");
       const { error: se } = await supabaseAdmin
         .from("comm_account_secrets")
         .upsert({ account_id: id, ciphertext, updated_at: new Date().toISOString() });
@@ -513,7 +593,7 @@ export const connectMailbox = createServerFn({ method: "POST" })
 
 export const updateMailboxSignature = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({ accountId: uuid, signature: z.string().max(2000) }).parse(d),
   )
   .handler(async ({ data, context }): Promise<Result> => {
@@ -536,21 +616,29 @@ export const updateMailboxSignature = createServerFn({ method: "POST" })
 /** Syncs the caller's own mailboxes and retries any unfinished WhatsApp deliveries and media. */
 export const refreshCommunications = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ mail: z.boolean().default(true) }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ mail: z.boolean().default(true) }).parse(d ?? {}))
   .handler(async ({ data, context }): Promise<{ imported: number; errors: string[] }> => {
     const deadline = Date.now() + 25000;
     const errors: string[] = [];
     let imported = 0;
-    const { data: me } = await context.supabase
-      .from("profiles")
-      .select("status")
-      .eq("id", context.userId)
-      .maybeSingle();
-    if (me?.status !== "active") return { imported, errors: ["Not allowed"] };
-    const { runRecovery } = await import("./comm/processing.server");
-    await runRecovery({ events: 5, media: 2, deadline: Date.now() + 8000 }).catch((e: Error) =>
-      errors.push(e.message),
-    );
+    const organization = await activeOrganization(context);
+    if (!organization) return { imported, errors: ["Not allowed"] };
+    const { data: wa } = await context.supabase
+      .from("comm_accounts")
+      .select("id")
+      .eq("channel", "whatsapp")
+      .eq("organization_id", organization)
+      .eq("status", "connected")
+      .limit(1);
+    if (wa?.length) {
+      try {
+        await whatsappScope(context, true);
+        const { runRecovery } = await import("./comm/processing.server");
+        await runRecovery({ events: 5, media: 2, deadline: Date.now() + 8000 });
+      } catch {
+        // Email synchronization remains available when WhatsApp is unavailable or outside the caller's scope.
+      }
+    }
     if (data.mail) {
       const { data: boxes } = await context.supabase
         .from("comm_accounts")

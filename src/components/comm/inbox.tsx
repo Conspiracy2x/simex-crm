@@ -89,18 +89,25 @@ export function Inbox({ search }: { search: InboxSearch }) {
     const archived = convs.data?.archived ?? new Map<string, string>();
     const draftMap = drafts.data ?? new Map<string, string>();
     const rows = (convs.data?.conversations ?? [])
-      .map((c) => ({ c, unread: isUnread(c.last_inbound_at, reads.get(c.id)), draft: draftMap.has(c.id) }))
-      .filter(({ c, unread, draft }) =>
+      .map((c) => ({
+        c,
+        unread: isUnread(c.last_inbound_at, reads.get(c.id)),
+        draft: draftMap.has(c.id),
+        assigned: c.assigned_to === me.id || c.leads?.owner_id === me.id,
+      }))
+      .filter(({ c, unread, draft, assigned }) =>
         inFolder(folder, c, { archivedAt: archived.get(c.id), hasDraft: draft }) &&
         (!search.channel || search.channel === "all" || c.channel === search.channel) &&
         (!search.unread || unread) &&
-        (!search.mine || c.assigned_to === me.id || accountsById.get(c.account_id)?.owner_id === me.id) &&
+        (!search.mine || assigned || accountsById.get(c.account_id)?.owner_id === me.id) &&
         (!term ||
           [c.contact_name, c.contact_address, c.subject, c.last_message_preview].some((v) => (v ?? "").toLowerCase().includes(term))),
       );
     const at = (c: Conversation) =>
       Date.parse((folder === "sent" ? c.last_outbound_at : folder === "drafts" ? draftMap.get(c.id) : c.last_message_at) ?? "") || 0;
-    return rows.sort((a, b) => at(b.c) - at(a.c));
+    return rows.sort((a, b) =>
+      (folder === "inbox" ? Number(b.assigned) - Number(a.assigned) : 0) || at(b.c) - at(a.c),
+    );
   }, [convs.data, drafts.data, folder, search.channel, search.unread, search.mine, search.q, me.id, accountsById]);
   const unreadTotal = list.filter((x) => x.unread).length;
   const selected: Conversation | undefined = convs.data?.conversations.find((c) => c.id === search.c);
@@ -182,7 +189,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
               </div>
             )}
             <ul>
-              {list.map(({ c, unread, draft }) => (
+              {list.map(({ c, unread, draft, assigned }) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -204,7 +211,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
                         {c.lead_id && <span className="rounded bg-primary/10 px-1.5 text-[10px] font-medium text-primary">Lead</span>}
                         {!c.lead_id && c.lead_match === "multiple" && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Choose lead</span>}
                         {draft && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Draft</span>}
-                        {c.assigned_to === me.id && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
+                        {assigned && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
                       </span>
                     </span>
                     <span className="flex flex-col items-end gap-1 text-[11px] text-muted-foreground">

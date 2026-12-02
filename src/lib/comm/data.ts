@@ -28,7 +28,7 @@ export const conversationsOptions = queryOptions({
     const [{ data, error }, { data: reads, error: e2 }] = await Promise.all([
       supabase
         .from("comm_conversations")
-        .select("*")
+        .select("*, leads!comm_conversations_lead_id_fkey(owner_id)")
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(500),
       supabase.from("comm_reads").select("conversation_id, last_read_at, archived_at"),

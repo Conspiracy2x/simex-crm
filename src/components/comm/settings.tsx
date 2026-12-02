@@ -67,7 +67,7 @@ function Disconnect({ a, label }: { a: CommAccount; label: string }) {
             <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>
             <AlertDialogDescription>
               Existing conversations stay in the CRM. Replies are blocked until it is connected again.
-              {a.channel === "whatsapp" && " This disconnects the CRM only; the WhatsApp connection in Lovable remains linked and incoming deliveries remain stored for reconnection."}
+              {a.channel === "whatsapp" && " This disconnects the CRM only; the provider connection stays active. Incoming deliveries can be recovered after reconnection."}
               {a.channel === "email" && " The stored mailbox password is deleted."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -170,7 +170,7 @@ export function CommunicationSettings() {
             </>
           ) : me.isAdmin ? (
             <div className="space-y-3">
-              <p>The SIMEX WhatsApp Business number is linked to this app. Connect it to the CRM to start receiving and sending messages.</p>
+              <p>Connect the WhatsApp Business number configured for this CRM environment to send and receive messages.</p>
               <Button disabled={busy === "wa"} onClick={() => run("wa", () => connectWa(), "WhatsApp connected")}>
                 {busy === "wa" ? <Loader2 className="animate-spin" /> : <PlugZap />} Connect WhatsApp
               </Button>
@@ -220,7 +220,7 @@ export function CommunicationSettings() {
       <Card className="xl:col-span-2">
         <CardHeader><CardTitle>Setup notes</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
-          <p><strong className="text-foreground">WhatsApp:</strong> incoming messages reach the CRM through the WhatsApp connector's "Incoming messages" setting in Lovable, which must point at this project. Replies are free within 24 hours of the customer's last message; after that, or for a first message, use a template approved in WhatsApp Manager (approval can take up to 48 hours). Marketing templates are charged by Meta.</p>
+          <p><strong className="text-foreground">WhatsApp:</strong> incoming messages reach the CRM through the configured WhatsApp webhook. Ask a Developer to check the provider setup if messages do not arrive. Replies are free within 24 hours of the customer's last message; after that, or for a first message, use a template approved in WhatsApp Manager (approval can take up to 48 hours). Marketing templates are charged by Meta.</p>
           <p><strong className="text-foreground">Email:</strong> mailboxes on your hosting (for example {DEFAULT_MAIL_SERVER.host}) connect with the mailbox address and password. Gmail and Google Workspace connect with an app password (Google Account → Security → App passwords). Microsoft 365 and Outlook.com no longer allow password sign-in for mail apps, so they can't be connected yet. Incoming mail is checked while Communications is open (every 2 minutes) and when you press refresh; sent mail is also copied to your Sent folder.</p>
           <p>Passwords and API keys are stored encrypted on the server and are never shown in the browser.</p>
         </CardContent>

@@ -2,10 +2,16 @@
 import PostalMime from "postal-mime";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
-import { decryptSecret } from "./crypto.server";
+import { decryptMailboxSecret } from "./crypto.server";
+import { mailboxBinding, validateMailboxHosts } from "./mailbox-config.server";
 import { ImapClient, imapDate, pickSentFolder } from "./imap.server";
 import { buildMime } from "./mime-build";
-import { MAX_ATTACHMENT_BYTES, MAX_EMAIL_FETCH_BYTES, normalizeMessageId, splitReferences } from "./rules";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_EMAIL_FETCH_BYTES,
+  normalizeMessageId,
+  splitReferences,
+} from "./rules";
 import { smtpSend } from "./smtp.server";
 
 export type MailSettings = {
@@ -32,6 +38,7 @@ export function mailSettings(raw: unknown): MailSettings {
 }
 
 export async function openMailbox(s: MailSettings, password: string) {
+  validateMailboxHosts(s.imap_host, s.imap_port, s.smtp_host, s.smtp_port);
   const imap = await ImapClient.connect(s.imap_host, s.imap_port);
   try {
     await imap.login(s.username, password);
@@ -43,11 +50,32 @@ export async function openMailbox(s: MailSettings, password: string) {
 }
 
 async function accountWithPassword(accountId: string) {
-  const { data: a, error } = await supabaseAdmin.from("comm_accounts").select("*").eq("id", accountId).single();
-  if (error || !a) throw new Error("Mailbox not found");
-  const { data: sec } = await supabaseAdmin.from("comm_account_secrets").select("ciphertext").eq("account_id", accountId).maybeSingle();
-  if (!sec) throw new Error("This mailbox needs its password again. Reconnect it in Communication settings.");
-  return { account: a, password: await decryptSecret(sec.ciphertext) };
+  const { data: a, error } = await supabaseAdmin
+    .from("comm_accounts")
+    .select("*")
+    .eq("id", accountId)
+    .single();
+  if (error || !a || a.channel !== "email" || a.status !== "connected") {
+    throw new Error("Mailbox not available");
+  }
+  const { data: sec } = await supabaseAdmin
+    .from("comm_account_secrets")
+    .select("ciphertext")
+    .eq("account_id", accountId)
+    .maybeSingle();
+  if (!sec)
+    throw new Error(
+      "This mailbox needs its password again. Reconnect it in Communication settings.",
+    );
+  const settings = mailSettings(a.settings);
+  validateMailboxHosts(
+    settings.imap_host,
+    settings.imap_port,
+    settings.smtp_host,
+    settings.smtp_port,
+  );
+  const binding = mailboxBinding(a.organization_id, a.owner_id, a.address, settings);
+  return { account: a, password: await decryptMailboxSecret(sec.ciphertext, binding) };
 }
 
 function htmlToText(html: string) {
@@ -98,29 +126,56 @@ async function importOne(
   if (!contact) return false;
   const attachments: Record<string, unknown>[] = [];
   for (const att of parsed.attachments ?? []) {
-    const content = typeof att.content === "string" ? new TextEncoder().encode(att.content) : new Uint8Array(att.content);
+    const content =
+      typeof att.content === "string"
+        ? new TextEncoder().encode(att.content)
+        : new Uint8Array(att.content);
     const name = att.filename ?? "attachment";
     if (content.byteLength > MAX_ATTACHMENT_BYTES) {
-      attachments.push({ file_name: name, mime_type: att.mimeType, size_bytes: content.byteLength, status: "skipped", last_error: "Larger than 20 MB" });
+      attachments.push({
+        file_name: name,
+        mime_type: att.mimeType,
+        size_bytes: content.byteLength,
+        status: "skipped",
+        last_error: "Larger than 20 MB",
+      });
       continue;
     }
     const path = `mail/${account.organization_id}/${account.id}/${crypto.randomUUID()}/${safeName(name)}`;
-    const up = await supabaseAdmin.storage.from("comm-attachments").upload(path, content, { contentType: att.mimeType, upsert: false });
+    const up = await supabaseAdmin.storage
+      .from("comm-attachments")
+      .upload(path, content, { contentType: att.mimeType, upsert: false });
     attachments.push(
       up.error
-        ? { file_name: name, mime_type: att.mimeType, size_bytes: content.byteLength, status: "failed", last_error: up.error.message }
-        : { file_name: name, mime_type: att.mimeType, size_bytes: content.byteLength, storage_path: path, status: "stored" },
+        ? {
+            file_name: name,
+            mime_type: att.mimeType,
+            size_bytes: content.byteLength,
+            status: "failed",
+            last_error: up.error.message,
+          }
+        : {
+            file_name: name,
+            mime_type: att.mimeType,
+            size_bytes: content.byteLength,
+            storage_path: path,
+            status: "stored",
+          },
     );
   }
   const text = parsed.text?.trim() || (parsed.html ? htmlToText(parsed.html) : "");
-  const body = tooLarge ? `${text}\n\n(This email is larger than 8 MB; only its headers were imported. Open webmail for the full message.)`.trim() : text;
+  const body = tooLarge
+    ? `${text}\n\n(This email is larger than 8 MB; only its headers were imported. Open webmail for the full message.)`.trim()
+    : text;
   const { error } = await supabaseAdmin.rpc("comm_ingest", {
     _account: account.id,
     _m: {
       direction: outbound ? "outbound" : "inbound",
       provider_message_id: messageId,
       contact_address: contact,
-      contact_name: outbound ? (parsed.to?.find((t) => t.address?.toLowerCase() === contact)?.name ?? null) : (parsed.from?.name ?? null),
+      contact_name: outbound
+        ? (parsed.to?.find((t) => t.address?.toLowerCase() === contact)?.name ?? null)
+        : (parsed.from?.name ?? null),
       from_address: fromAddr,
       to,
       cc,
@@ -160,16 +215,25 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
       let sent = s.sent_folder;
       if (!sent) {
         sent = pickSentFolder(await imap.listFolders());
-        if (sent) await supabaseAdmin.from("comm_accounts").update({ settings: { ...s, sent_folder: sent } as unknown as NonNullable<Json> }).eq("id", accountId);
+        if (sent)
+          await supabaseAdmin
+            .from("comm_accounts")
+            .update({ settings: { ...s, sent_folder: sent } as unknown as NonNullable<Json> })
+            .eq("id", accountId);
       }
-      const folders: [string, "inbox" | "sent"][] = [["INBOX", "inbox"], ...(sent ? [[sent, "sent"] as [string, "sent"]] : [])];
+      const folders: [string, "inbox" | "sent"][] = [
+        ["INBOX", "inbox"],
+        ...(sent ? [[sent, "sent"] as [string, "sent"]] : []),
+      ];
       for (const [name, kind] of folders) {
         if (Date.now() > deadline) break;
         const box = await imap.select(name);
         const prev = cursor[name];
         const fresh = !prev || prev.v !== box.uidValidity;
         const uids = fresh
-          ? (await imap.search(`SINCE ${imapDate(new Date(Date.now() - 30 * 86400000))}`)).slice(-40)
+          ? (await imap.search(`SINCE ${imapDate(new Date(Date.now() - 30 * 86400000))}`)).slice(
+              -40,
+            )
           : (await imap.search(`UID ${prev.last + 1}:*`)).filter((u) => u > prev.last).slice(0, 40);
         const sizes = await imap.sizes(uids);
         let last = fresh ? 0 : prev.last;
@@ -177,24 +241,46 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
           if (Date.now() > deadline) break;
           const big = (sizes.get(uid) ?? 0) > MAX_EMAIL_FETCH_BYTES;
           const raw = await imap.fetchRaw(uid, big);
-          if (raw && (await importOne(account, raw, kind, `${name}-${box.uidValidity}-${uid}`, !fresh && kind === "inbox", big))) imported++;
+          if (!raw)
+            throw new Error("A mailbox item could not be fetched; the next sync will retry it.");
+          if (
+            await importOne(
+              account,
+              raw,
+              kind,
+              `${name}-${box.uidValidity}-${uid}`,
+              !fresh && kind === "inbox",
+              big,
+            )
+          )
+            imported++;
           last = Math.max(last, uid);
         }
         if (fresh && uids.length === 0) last = Math.max(0, box.uidNext - 1);
-        cursor[name] = { v: box.uidValidity, last: Math.max(last, fresh ? (uids.at(-1) ?? last) : last) };
-        await supabaseAdmin.from("comm_accounts").update({ sync_cursor: cursor as unknown as NonNullable<Json> }).eq("id", accountId);
+        if (fresh && uids.length > 0 && last === 0) continue;
+        cursor[name] = { v: box.uidValidity, last };
+        const { error } = await supabaseAdmin
+          .from("comm_accounts")
+          .update({ sync_cursor: cursor as unknown as NonNullable<Json> })
+          .eq("id", accountId)
+          .eq("status", "connected");
+        if (error) throw new Error("The mailbox sync checkpoint could not be saved.");
       }
     } finally {
       await imap.logout();
     }
     await supabaseAdmin
       .from("comm_accounts")
-      .update({ sync_status: "idle", last_synced_at: new Date().toISOString(), last_error: null, status: "connected" })
-      .eq("id", accountId);
+      .update({ sync_status: "idle", last_synced_at: new Date().toISOString(), last_error: null })
+      .eq("id", accountId)
+      .eq("status", "connected");
     return { imported, skipped: false };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
-    await supabaseAdmin.from("comm_accounts").update({ sync_status: "error", last_error: msg }).eq("id", accountId);
+    await supabaseAdmin
+      .from("comm_accounts")
+      .update({ sync_status: "error", last_error: msg })
+      .eq("id", accountId);
     throw new Error(msg);
   }
 }
@@ -208,27 +294,45 @@ export async function sendPreparedEmail(messageId: string, domainHint: string) {
     .single();
   if (error || !msg) throw new Error("Prepared email missing");
   const fail = async (m: string) => {
-    await supabaseAdmin.rpc("comm_mark_outbound", { _message: messageId, _provider_id: null as unknown as string, _ok: false, _error: { message: m } });
+    await supabaseAdmin.rpc("comm_mark_outbound", {
+      _message: messageId,
+      _provider_id: null as unknown as string,
+      _ok: false,
+      _error: { message: m },
+    });
     return { ok: false as const, error: m };
   };
   try {
     const { account, password } = await accountWithPassword(msg.account_id);
     const s = mailSettings(account.settings);
-    const { data: conv } = await supabaseAdmin.from("comm_conversations").select("thread_key, id").eq("id", msg.conversation_id).single();
+    const { data: conv } = await supabaseAdmin
+      .from("comm_conversations")
+      .select("thread_key, id")
+      .eq("id", msg.conversation_id)
+      .single();
     const { count } = await supabaseAdmin
       .from("comm_messages")
       .select("id", { count: "exact", head: true })
       .eq("conversation_id", msg.conversation_id)
       .neq("id", messageId);
     const domain = account.address.split("@")[1] ?? domainHint;
-    const id = count === 0 && conv?.thread_key.startsWith("<") ? conv.thread_key : `<${crypto.randomUUID()}@${domain}>`;
+    const id =
+      count === 0 && conv?.thread_key.startsWith("<")
+        ? conv.thread_key
+        : `<${crypto.randomUUID()}@${domain}>`;
     const files = [];
     for (const a of msg.comm_attachments ?? []) {
       if (!a.storage_path) continue;
-      const { data, error: dl } = await supabaseAdmin.storage.from(a.bucket).download(a.storage_path);
+      const { data, error: dl } = await supabaseAdmin.storage
+        .from(a.bucket)
+        .download(a.storage_path);
       if (dl || !data) return fail(`Attachment ${a.file_name} could not be read`);
       if (data.size > MAX_ATTACHMENT_BYTES) return fail("Attachments must be 20 MB or smaller");
-      files.push({ filename: a.file_name, mimeType: a.mime_type, content: new Uint8Array(await data.arrayBuffer()) });
+      files.push({
+        filename: a.file_name,
+        mimeType: a.mime_type,
+        content: new Uint8Array(await data.arrayBuffer()),
+      });
     }
     const text = s.signature ? `${msg.body}\n\n-- \n${s.signature}` : msg.body;
     const mime = buildMime(
@@ -246,12 +350,41 @@ export async function sendPreparedEmail(messageId: string, domainHint: string) {
       crypto.randomUUID(),
     );
     await smtpSend(
-      { host: s.smtp_host, port: s.smtp_port, secure: s.smtp_port === 465, user: s.username, pass: password },
-      { from: account.address, to: [...msg.to_addresses, ...msg.cc_addresses, ...msg.bcc_addresses] },
+      {
+        host: s.smtp_host,
+        port: s.smtp_port,
+        secure: s.smtp_port === 465,
+        user: s.username,
+        pass: password,
+      },
+      {
+        from: account.address,
+        to: [...msg.to_addresses, ...msg.cc_addresses, ...msg.bcc_addresses],
+      },
       mime,
     );
-    await supabaseAdmin.rpc("comm_mark_outbound", { _message: messageId, _provider_id: id, _ok: true, _error: null as unknown as Json });
-    await supabaseAdmin.from("comm_messages").update({ status: "sent", status_times: { accepted: new Date().toISOString(), sent: new Date().toISOString() } }).eq("id", messageId);
+    const { error: markError } = await supabaseAdmin.rpc("comm_mark_outbound", {
+      _message: messageId,
+      _provider_id: id,
+      _ok: true,
+      _error: null as unknown as Json,
+    });
+    if (markError) {
+      console.error("Could not record SMTP acceptance", messageId, markError.code);
+      return {
+        ok: false as const,
+        error:
+          "The mail server accepted the message, but the CRM could not save its status. Check the conversation before resending.",
+      };
+    }
+    const { error: statusError } = await supabaseAdmin
+      .from("comm_messages")
+      .update({
+        status: "sent",
+        status_times: { accepted: new Date().toISOString(), sent: new Date().toISOString() },
+      })
+      .eq("id", messageId);
+    if (statusError) console.error("Could not update SMTP send state", messageId, statusError.code);
     if (s.sent_folder) {
       try {
         const imap = await openMailbox(s, password);

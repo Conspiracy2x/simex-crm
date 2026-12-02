@@ -31,7 +31,7 @@ use the editor.
 
 ## Shared Lovable and Codex workflow
 
-- GitHub is the source of truth. Coordinate the branch connected to Lovable before editing it from a second tool. Refresh from that branch first. Work on `test` for Codex stabilization and use a reviewed release promotion to `main`. Confirm the Vercel production branch in the dashboard before publishing.
+- GitHub is the source of truth. Coordinate the branch connected to Lovable before editing it from a second tool. Refresh from that branch first. Use `main` as the shared branch for Lovable and Codex. Review and validate changes before pushing because a push to the configured Vercel production branch can trigger a production deployment.
 - Keep the Lovable editor metadata, build wrapper, preview auth and optional connector usable. The deployed application signs in through Supabase and can run WhatsApp through Meta directly. Keep provider selection per environment.
 - Prefer the checked-in Bun lockfile in Lovable, CI and Vercel. Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run lint` and the Vercel-targeted build before release.
 - Local development and Vercel Preview use isolated Supabase and test provider accounts. Confirm the resolved app and server projects match before passing credentials or starting integration fixtures.

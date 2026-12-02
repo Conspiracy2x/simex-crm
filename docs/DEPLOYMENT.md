@@ -14,10 +14,12 @@
 
 ## 2. GitHub
 1. In Lovable: **Connectors → GitHub → Connect project** and pick the account/repo name.
-2. Confirm the branch Lovable is linked to and coordinate edits there through GitHub. Codex work goes
-   to `test`. Review the branch diff and synchronize through GitHub before switching tools.
-3. In Vercel, verify that `main` is the Production Branch and that `test` uses an isolated Preview
-   project. Keep production domains and credentials scoped to Production.
+2. Use `main` as the shared branch for Lovable and Codex. Confirm that Lovable is on `main`.
+   Review the branch diff and synchronize through GitHub before switching tools.
+3. In Vercel, verify that `main` is the Production Branch. Review and validate changes before
+   pushing to `main`, since a push can trigger a production deployment. Use a local build or a
+   Vercel Preview with isolated Supabase and provider credentials for pre-release testing. Keep
+   production domains and credentials scoped to Production.
 
 ## 3. Supabase
 1. **Migrations** live in `supabase/migrations/`. For a fresh Supabase project:

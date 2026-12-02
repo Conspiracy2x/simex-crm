@@ -267,7 +267,7 @@ function LeadSearch({ onPick, disabled }: { onPick: (id: string) => void; disabl
     <div className="space-y-2">
       <div className="relative">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input aria-label="Find a lead to link" placeholder="Find a lead to link��" value={text} onChange={(e) => setText(e.target.value)} className="pl-8" />
+        <Input aria-label="Find a lead to link" placeholder="Find a lead to link…" value={text} onChange={(e) => setText(e.target.value)} className="pl-8" />
       </div>
       {term.length >= 2 && (results.data ?? []).map((l) => <LeadOption key={l.id} lead={l} onPick={() => onPick(l.id)} disabled={disabled} />)}
       {term.length >= 2 && results.data?.length === 0 && <p className="text-xs text-muted-foreground">No matching leads you can see.</p>}

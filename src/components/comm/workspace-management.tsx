@@ -32,7 +32,7 @@ const levelLabel: Record<AccessLevel, string> = {
   view: "View Only",
   full: "Full Communication",
 };
-const channels: CommChannel[] = ["whatsapp", "email"];
+const channels: CommChannel[] = ["email"];
 
 async function employeeAccess() {
   const { data, error } = await workspaceRpc(supabase, "comm_employee_access", undefined);
@@ -83,7 +83,7 @@ export function WorkspaceManagement() {
       <Card>
         <CardHeader>
           <CardTitle>Employee access</CardTitle>
-          <CardDescription>Set a separate level for WhatsApp and email.</CardDescription>
+          <CardDescription>Control access to the corporate mailbox. Employees manage their own office WhatsApp connections.</CardDescription>
         </CardHeader>
         <CardContent>
           {employees.isPending && <Loading />}

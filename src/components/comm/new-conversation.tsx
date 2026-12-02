@@ -27,7 +27,7 @@ export function NewConversationDialog({
   const start = useServerFn(startConversation);
   const { data: accounts = [] } = useQuery(commAccountsOptions);
   const { data: access } = useQuery(workspaceAccessOptions);
-  const usable = accounts.filter((a) => a.status === "connected" && !a.owner_id && access?.[a.channel] === "full");
+  const usable = accounts.filter((a) => a.status === "connected" && (a.channel === "whatsapp" ? !!a.owner_id : !a.owner_id) && access?.[a.channel] === "full");
   const [accountId, setAccountId] = useState("");
   const [contact, setContact] = useState("");
   const [name, setName] = useState("");

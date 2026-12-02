@@ -267,6 +267,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
               account={accountsById.get(selected.account_id)}
               onBack={() => setSearch({ c: undefined })}
               allowedToReply={detail.data?.metadata?.canReply === true}
+              identity={detail.data?.metadata?.account}
               archived={isArchivedSel}
               onLeave={() => setSearch({ c: undefined })}
               onInfo={() => setInfoOpen(true)}

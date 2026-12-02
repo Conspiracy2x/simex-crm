@@ -65,7 +65,38 @@ export function metaRequest(path: string, selected?: string) {
   };
 }
 
-export function metaMediaRequest(rawUrl: string) {
+export type EmployeeMeta = { phone: string; waba: string; token: string };
+
+export function employeeMetaTarget(path: string, account: EmployeeMeta) {
+  if (
+    !/^\d+$/.test(account.phone) ||
+    !/^\d+$/.test(account.waba) ||
+    !account.token ||
+    /\s/.test(account.token)
+  ) {
+    throw new Error("Invalid office WhatsApp provider configuration.");
+  }
+  const version = required("META_WHATSAPP_API_VERSION", /^v\d+\.0$/);
+  const [endpoint, query] = path.split("?", 2);
+  let resource: string;
+  if (endpoint === "/phone_number") resource = account.phone;
+  else if (endpoint === "/messages" || endpoint === "/smb_app_data")
+    resource = account.phone + endpoint;
+  else if (
+    endpoint === "/message_templates" ||
+    endpoint === "/phone_numbers" ||
+    endpoint === "/subscribed_apps"
+  ) {
+    resource = account.waba + endpoint;
+  } else if (/^\/media\/\d+$/.test(endpoint ?? "")) resource = endpoint!.slice(7);
+  else throw new Error("Unsupported WhatsApp provider operation.");
+  return {
+    url: `https://graph.facebook.com/${version}/${resource}${query ? `?${query}` : ""}`,
+    headers: { Authorization: `Bearer ${account.token}` },
+  };
+}
+
+export function metaMediaRequest(rawUrl: string, account?: EmployeeMeta) {
   const url = new URL(rawUrl);
   if (
     url.protocol !== "https:" ||
@@ -76,7 +107,7 @@ export function metaMediaRequest(rawUrl: string) {
   ) {
     throw new Error("WhatsApp returned an unexpected media host.");
   }
-  const token = required("META_WHATSAPP_ACCESS_TOKEN", /^\S+$/);
+  const token = account?.token ?? required("META_WHATSAPP_ACCESS_TOKEN", /^\S+$/);
   return { url, headers: { Authorization: `Bearer ${token}` } };
 }
 
@@ -111,13 +142,14 @@ const record = (value: unknown): Record<string, unknown> =>
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** Keep the existing single-change event format used by the durable inbox. */
-export function metaDeliveries(payload: unknown) {
-  const { waba } = metaIdentity();
-  const phones = metaPhoneIds();
+export function metaDeliveries(payload: unknown, employeeMode = false) {
+  const legacy = employeeMode ? null : metaIdentity();
+  const phones = employeeMode ? [] : metaPhoneIds();
   const deliveries = [];
   for (const rawEntry of list(record(payload)["entry"])) {
     const entry = record(rawEntry);
-    if (String(entry["id"]) !== waba) continue;
+    const waba = String(entry["id"] ?? "");
+    if (!/^\d+$/.test(waba) || (legacy && legacy.waba !== waba)) continue;
     for (const rawChange of list(entry["changes"])) {
       const change = record(rawChange);
       const field = change["field"];
@@ -129,7 +161,7 @@ export function metaDeliveries(payload: unknown) {
         target == null && field === "account_update" && phones.length === 1
           ? phones[0]
           : String(target ?? "");
-      if (!phone || !phones.includes(phone)) continue;
+      if (!phone || !/^\d+$/.test(phone) || (!employeeMode && !phones.includes(phone))) continue;
       const event = `whatsapp.${field}`;
       const envelope = {
         entry: [

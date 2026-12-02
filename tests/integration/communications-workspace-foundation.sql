@@ -14,7 +14,7 @@ CREATE TABLE public.organizations (id uuid PRIMARY KEY);
 CREATE TABLE public.profiles (id uuid PRIMARY KEY, organization_id uuid REFERENCES public.organizations(id),
   full_name text, status text);
 CREATE TABLE public.user_roles (organization_id uuid, user_id uuid, role text);
-CREATE TABLE public.leads (id uuid PRIMARY KEY, organization_id uuid, owner_id uuid, deleted_at timestamptz,
+CREATE TABLE public.leads (id uuid PRIMARY KEY, organization_id uuid, owner_id uuid, team_id uuid, deleted_at timestamptz,
   created_at timestamptz DEFAULT now(), phone_normalized text, email text, status text DEFAULT 'open',
   next_follow_up_at timestamptz);
 CREATE TABLE public.lead_assets (id uuid PRIMARY KEY, organization_id uuid, lead_id uuid, ready boolean,
@@ -47,8 +47,9 @@ CREATE FUNCTION private.is_org_admin() RETURNS boolean LANGUAGE sql STABLE AS $$
 $$;
 CREATE FUNCTION private.manages_user(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
 CREATE FUNCTION private.can_view_lead(_lead uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
-  SELECT EXISTS (SELECT 1 FROM public.leads WHERE id = _lead AND organization_id = private.current_org() AND deleted_at IS NULL)
+  SELECT EXISTS (SELECT 1 FROM public.leads WHERE id = _lead AND organization_id = private.current_org() AND deleted_at IS NULL AND (owner_id IS NULL OR owner_id = auth.uid() OR private.my_role() IN ('admin','developer')))
 $$;
+CREATE FUNCTION private.can_edit_lead(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT private.can_view_lead($1) $$;
 CREATE FUNCTION private.can_contribute_lead(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT private.can_view_lead($1) $$;
 CREATE FUNCTION private.write_audit(uuid, text, text, uuid, jsonb, jsonb) RETURNS void LANGUAGE sql AS $$
   INSERT INTO public.audit_logs VALUES ($1, auth.uid(), $2, $3, $4, $6)

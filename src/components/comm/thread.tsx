@@ -1,3 +1,4 @@
+import type { ConversationAccount } from "@/lib/comm/managed";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ export function Thread({
   onBack,
   onInfo,
   allowedToReply,
+  identity,
   archived = false,
   onLeave,
 }: {
@@ -31,6 +33,7 @@ export function Thread({
   onBack?: () => void;
   onInfo?: () => void;
   allowedToReply: boolean;
+  identity?: ConversationAccount | undefined;
   archived?: boolean;
   onLeave?: () => void;
 }) {
@@ -95,7 +98,7 @@ export function Thread({
           <p className="truncate text-xs text-muted-foreground">
             {conversation.channel === "whatsapp" ? `+${conversation.contact_address}` : conversation.contact_address}
             {conversation.subject && conversation.channel === "email" ? ` · ${conversation.subject}` : ""}
-            {account ? ` · via ${account.address}${account.status === "disconnected" ? " (history)" : ""}` : ""}
+            {identity ? ` · via ${identity.name} · ${identity.address}${identity.employee ? ` · ${identity.employee}` : ""}` : account ? ` · via ${account.address}` : ""}
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -130,7 +133,7 @@ export function Thread({
             key={m.id}
             m={m}
             conversation={conversation}
-            senderName={m.sender_id ? personName(people.get(m.sender_id)) : null}
+            senderName={m.sender_display_name ?? (m.sender_id ? personName(people.get(m.sender_id)) : m.direction === "outbound" ? identity?.employee ?? null : null)}
             onEmailAction={conversation.channel === "email" && canReply ? (how) => setPreset(emailPreset(m, how)) : undefined}
           />
         ))}

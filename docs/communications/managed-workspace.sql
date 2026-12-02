@@ -3,10 +3,54 @@
 BEGIN;
 
 ALTER TABLE public.comm_accounts DROP CONSTRAINT comm_accounts_check;
-ALTER TABLE public.comm_accounts ADD CONSTRAINT comm_accounts_owner_check
-  CHECK (channel = 'email' OR owner_id IS NULL);
-
+-- Keep account and sender attribution when an employee profile is removed.
+ALTER TABLE public.comm_accounts DROP CONSTRAINT comm_accounts_owner_id_fkey;
+ALTER TABLE public.comm_accounts ADD CONSTRAINT comm_accounts_owner_id_fkey
+  FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+ALTER TABLE public.comm_accounts ADD COLUMN former_employee_name text;
+ALTER TABLE public.comm_accounts ADD COLUMN employee_managed boolean NOT NULL DEFAULT false;
+UPDATE public.comm_accounts a SET former_employee_name = p.full_name, employee_managed = true
+  FROM public.profiles p WHERE p.id = a.owner_id;
 ALTER TABLE public.comm_messages ADD COLUMN reply_fingerprint text;
+ALTER TABLE public.comm_messages ADD COLUMN sender_display_name text;
+UPDATE public.comm_messages m SET sender_display_name = p.full_name FROM public.profiles p WHERE p.id = m.sender_id;
+CREATE FUNCTION private.comm_preserve_sender() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.sender_id IS NOT NULL THEN SELECT p.full_name INTO NEW.sender_display_name FROM public.profiles p WHERE p.id = NEW.sender_id; END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.comm_preserve_sender() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER comm_preserve_sender BEFORE INSERT ON public.comm_messages
+  FOR EACH ROW EXECUTE FUNCTION private.comm_preserve_sender();
+
+CREATE TABLE public.comm_lead_contacts (
+  lead_id uuid NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
+  organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  channel public.comm_channel NOT NULL,
+  address text NOT NULL,
+  PRIMARY KEY (lead_id, channel, address)
+);
+CREATE INDEX comm_lead_contacts_match_idx ON public.comm_lead_contacts(organization_id, channel, address);
+ALTER TABLE public.comm_lead_contacts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.comm_lead_contacts FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION private.comm_normalize_contact(_channel public.comm_channel, _input text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+ SELECT CASE WHEN _channel = 'email' THEN lower(btrim(_input))
+   WHEN d ~ '^01[0-9]{9}$' THEN '88' || d
+   WHEN d ~ '^00[0-9]{8,15}$' THEN substr(d, 3) ELSE d END
+ FROM (SELECT regexp_replace(_input, '[^0-9]', '', 'g') d) v
+$$;
+CREATE OR REPLACE FUNCTION private.comm_match_leads(_org uuid, _channel public.comm_channel, _contact text)
+RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+ SELECT COALESCE(array_agg(l.id ORDER BY l.id), '{}') FROM public.leads l
+ WHERE l.organization_id = _org AND l.deleted_at IS NULL AND (
+   private.comm_normalize_contact(_channel, CASE WHEN _channel = 'email' THEN l.email ELSE l.phone_normalized END)
+      = private.comm_normalize_contact(_channel, _contact)
+   OR EXISTS (SELECT 1 FROM public.comm_lead_contacts c WHERE c.lead_id = l.id AND c.organization_id = _org
+       AND c.channel = _channel AND c.address = private.comm_normalize_contact(_channel, _contact))
+ )
+$$;
 
 CREATE TABLE public.comm_channel_access (
   organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
@@ -53,6 +97,7 @@ CREATE FUNCTION private.comm_level(_org uuid, _user uuid, _channel public.comm_c
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT CASE
     WHEN NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = _user AND p.organization_id = _org AND p.status = 'active') THEN 'none'
+    WHEN _channel = 'whatsapp' THEN 'full'
     WHEN EXISTS (SELECT 1 FROM public.user_roles r WHERE r.user_id = _user AND r.organization_id = _org AND r.role = 'developer') THEN 'full'
     ELSE COALESCE((SELECT a.access_level FROM public.comm_channel_access a
       WHERE a.organization_id = _org AND a.employee_id = _user AND a.channel = _channel), 'none') END
@@ -74,13 +119,23 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT NOT EXISTS (SELECT 1 FROM unnest(private.comm_match_leads(_org, _channel, _contact)) lead_id
     WHERE NOT private.comm_target_allowed(_org, _user, 'lead', lead_id))
 $$;
+CREATE FUNCTION private.comm_lead_visible_as(_org uuid, _lead uuid, _user uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT CASE WHEN _user = auth.uid() THEN private.can_view_lead(_lead)
+    ELSE EXISTS (SELECT 1 FROM public.leads l WHERE l.id = _lead AND l.organization_id = _org
+      AND l.deleted_at IS NULL AND (l.owner_id = _user OR private.comm_developer(_org, _user))) END
+$$;
 CREATE FUNCTION private.comm_view_as(_conversation uuid, _user uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.comm_conversations c JOIN public.comm_accounts a
       ON a.id = c.account_id AND a.organization_id = c.organization_id AND a.channel = c.channel
     WHERE c.id = _conversation AND private.comm_level(c.organization_id, _user, c.channel) <> 'none'
-      AND (a.owner_id IS NULL OR a.owner_id = _user)
+      AND CASE WHEN c.channel = 'whatsapp' THEN
+        (CASE WHEN c.lead_id IS NULL THEN a.owner_id = _user
+               ELSE private.comm_lead_visible_as(c.organization_id, c.lead_id, _user) END)
+        ELSE (a.owner_id = _user OR (NOT a.employee_managed AND a.owner_id IS NULL
+          AND (c.lead_id IS NULL OR private.comm_lead_visible_as(c.organization_id, c.lead_id, _user)))) END
       AND private.comm_target_allowed(c.organization_id, _user, 'conversation', c.id)
       AND private.comm_target_allowed(c.organization_id, _user, 'lead', c.lead_id)
       AND private.comm_contact_allowed(c.organization_id, _user, c.channel, c.contact_address))
@@ -93,14 +148,16 @@ CREATE OR REPLACE FUNCTION private.can_reply_conversation(_c uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT private.can_view_conversation(_c) AND EXISTS (
     SELECT 1 FROM public.comm_conversations c JOIN public.comm_accounts a ON a.id = c.account_id
-    WHERE c.id = _c AND a.owner_id IS NULL AND a.status = 'connected'
+    WHERE c.id = _c AND a.status = 'connected' AND (c.lead_id IS NULL OR private.can_contribute_lead(c.lead_id))
+      AND CASE WHEN c.channel = 'whatsapp' THEN a.owner_id = auth.uid()
+               ELSE NOT a.employee_managed AND a.owner_id IS NULL END
       AND private.comm_level(c.organization_id, auth.uid(), c.channel) = 'full')
 $$;
 CREATE FUNCTION private.comm_account_visible(_account uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.comm_accounts a WHERE a.id = _account
     AND private.comm_level(a.organization_id, auth.uid(), a.channel) <> 'none'
-    AND (a.owner_id IS NULL OR a.owner_id = auth.uid()))
+    AND (a.owner_id = auth.uid() OR (a.channel = 'email' AND a.owner_id IS NULL AND NOT a.employee_managed)))
 $$;
 CREATE FUNCTION private.comm_admin_here()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -108,30 +165,29 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION private.comm_level(uuid,uuid,public.comm_channel), private.comm_developer(uuid,uuid),
   private.comm_target_allowed(uuid,uuid,text,uuid), private.comm_contact_allowed(uuid,uuid,public.comm_channel,text),
-  private.comm_view_as(uuid,uuid), private.comm_account_visible(uuid), private.comm_admin_here() FROM PUBLIC, anon, authenticated;
+  private.comm_lead_visible_as(uuid,uuid,uuid), private.comm_view_as(uuid,uuid), private.comm_account_visible(uuid), private.comm_admin_here() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.comm_account_visible(uuid), private.comm_admin_here() TO authenticated;
 DROP POLICY comm_accounts_read ON public.comm_accounts;
 CREATE POLICY comm_accounts_read ON public.comm_accounts FOR SELECT TO authenticated
   USING (organization_id = private.current_org() AND private.comm_account_visible(id));
 DROP POLICY whatsapp_events_admin_read ON public.whatsapp_webhook_events;
-CREATE POLICY whatsapp_events_admin_read ON public.whatsapp_webhook_events FOR SELECT TO authenticated
-  USING (organization_id = private.current_org() AND private.comm_admin_here());
+-- Raw provider payloads may include unrelated office conversations. Only workers read them.
+REVOKE SELECT ON public.whatsapp_webhook_events FROM anon, authenticated;
 ALTER POLICY comm_reads_own ON public.comm_reads USING (user_id = auth.uid() AND private.can_view_conversation(conversation_id));
 ALTER POLICY "Users read own notifications" ON public.notifications USING (
   user_id = auth.uid() AND organization_id = private.current_org()
   AND (entity_type IS DISTINCT FROM 'comm_conversation' OR private.can_view_conversation(entity_id)));
 -- Old pending inbox data is still account-isolated; disconnect personal transports without sharing their histories.
-UPDATE public.comm_accounts SET status = 'disconnected', sync_status = NULL WHERE owner_id IS NOT NULL;
-DELETE FROM public.comm_account_secrets s USING public.comm_accounts a
-  WHERE a.id = s.account_id AND a.owner_id IS NOT NULL;
--- Keep the most recently configured shared account for each channel, with every account and history retained.
-WITH ranked AS (
-  SELECT id, row_number() OVER (PARTITION BY organization_id, channel ORDER BY updated_at DESC, id DESC) AS rank
-  FROM public.comm_accounts WHERE owner_id IS NULL AND status <> 'disconnected'
-) UPDATE public.comm_accounts a SET status = 'disconnected', sync_status = NULL
-  FROM ranked r WHERE a.id = r.id AND r.rank > 1;
-CREATE UNIQUE INDEX comm_accounts_connected_shared_uq ON public.comm_accounts (organization_id, channel)
-  WHERE owner_id IS NULL AND status <> 'disconnected';
+UPDATE public.comm_accounts SET status = 'disconnected', sync_status = NULL
+  WHERE (channel = 'email' AND owner_id IS NOT NULL) OR (channel = 'whatsapp' AND owner_id IS NULL);
+CREATE UNIQUE INDEX comm_accounts_company_email_uq ON public.comm_accounts (organization_id)
+  WHERE channel = 'email' AND owner_id IS NULL AND status <> 'disconnected';
+CREATE UNIQUE INDEX comm_accounts_employee_wa_uq ON public.comm_accounts (organization_id, owner_id)
+  WHERE channel = 'whatsapp' AND owner_id IS NOT NULL AND status <> 'disconnected';
+DROP INDEX public.comm_accounts_address_uq;
+CREATE UNIQUE INDEX comm_accounts_address_scope_uq ON public.comm_accounts (organization_id, channel, lower(address), employee_managed);
+CREATE INDEX comm_accounts_phone_lookup_idx ON public.comm_accounts ((settings->>'phone_number_id'))
+  WHERE channel = 'whatsapp';
 
 CREATE FUNCTION public.comm_workspace_access() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -152,7 +208,7 @@ CREATE FUNCTION public.comm_set_employee_access(_employee uuid, _channel public.
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE o uuid := private.current_org();
 BEGIN
-  IF NOT private.comm_admin_here() OR private.comm_developer(o, _employee) OR NOT EXISTS (
+  IF _channel <> 'email' OR NOT private.comm_admin_here() OR private.comm_developer(o, _employee) OR NOT EXISTS (
     SELECT 1 FROM public.profiles WHERE id = _employee AND organization_id = o AND status = 'active')
   THEN RAISE EXCEPTION 'Developer access required for a member of this organization' USING ERRCODE = '42501'; END IF;
   INSERT INTO public.comm_channel_access (organization_id, employee_id, channel, access_level)
@@ -236,6 +292,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       SELECT 1 FROM public.comm_messages m WHERE m.conversation_id = c.id
         AND m.direction = 'outbound' AND m.status IN ('accepted','sent','delivered','read')
         AND COALESCE(m.provider_timestamp, m.created_at) >= c.last_inbound_at),
+    'inbox', EXISTS (SELECT 1 FROM public.comm_accounts a WHERE a.id = c.account_id AND
+      CASE WHEN c.channel = 'whatsapp' THEN a.owner_id = auth.uid() ELSE private.comm_account_visible(a.id) END),
+    'account', (SELECT jsonb_build_object('name', a.display_name, 'address', a.address,
+      'employee', COALESCE(p.full_name, a.former_employee_name), 'status', a.status)
+      FROM public.comm_accounts a LEFT JOIN public.profiles p ON p.id = a.owner_id WHERE a.id = c.account_id),
     'canReply', private.can_reply_conversation(c.id))), '{}')
   FROM public.comm_conversations c
   LEFT JOIN public.leads l ON l.id = c.lead_id AND l.organization_id = c.organization_id AND l.deleted_at IS NULL
@@ -248,35 +309,48 @@ $$;
 CREATE FUNCTION public.comm_switch_account(_actor uuid, _channel public.comm_channel, _display_name text,
   _address text, _settings jsonb, _ciphertext text DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE o uuid; account_id uuid; existing_owner uuid; address_key text := lower(btrim(_address));
+DECLARE o uuid; account_id uuid; existing_owner uuid;
+  address_key text := lower(btrim(_address)); employee text; phone text := _settings->>'phone_number_id';
 BEGIN
-  SELECT organization_id INTO o FROM public.profiles WHERE id = _actor AND status = 'active';
-  IF NOT private.comm_developer(o, _actor) THEN RAISE EXCEPTION 'Developer access required' USING ERRCODE = '42501'; END IF;
-  IF address_key IS NULL OR address_key = '' OR (_channel = 'email' AND COALESCE(_ciphertext, '') !~ '^v3:')
-     OR (_channel = 'whatsapp' AND COALESCE(_settings->>'phone_number_id', '') !~ '^[0-9]+$')
+  SELECT organization_id, full_name INTO o, employee FROM public.profiles WHERE id = _actor AND status = 'active';
+  IF o IS NULL OR (_channel = 'email' AND NOT private.comm_developer(o, _actor)) THEN
+    RAISE EXCEPTION 'Account connection is not permitted' USING ERRCODE = '42501'; END IF;
+  IF address_key IS NULL OR address_key = '' OR COALESCE(_ciphertext, '') !~ '^v3:' OR
+      (_channel = 'whatsapp' AND (COALESCE(phone, '') !~ '^[0-9]+$' OR COALESCE(_settings->>'waba_id', '') !~ '^[0-9]+$'))
   THEN RAISE EXCEPTION 'Verified provider configuration required' USING ERRCODE = '22023'; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended(o::text || ':' || _channel::text, 0));
+  IF _channel = 'whatsapp' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('wa-phone:' || phone, 0));
+    IF EXISTS (SELECT 1 FROM public.comm_accounts a WHERE a.channel = 'whatsapp' AND a.settings->>'phone_number_id' = phone
+      AND (a.organization_id <> o OR (a.owner_id IS DISTINCT FROM _actor AND a.employee_managed)))
+    THEN RAISE EXCEPTION 'This office number has another account owner' USING ERRCODE = '42501'; END IF;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(o::text || ':' || _channel::text || ':' || CASE WHEN _channel = 'whatsapp' THEN _actor::text ELSE '' END, 0));
   SELECT id, owner_id INTO account_id, existing_owner FROM public.comm_accounts
-    WHERE organization_id = o AND channel = _channel AND lower(address) = address_key FOR UPDATE;
-  IF existing_owner IS NOT NULL THEN
-    RAISE EXCEPTION 'This address belongs to a private legacy mailbox. Connect a separate company address.' USING ERRCODE = '42501';
+    WHERE organization_id = o AND channel = _channel AND lower(address) = address_key
+      AND employee_managed = (_channel = 'whatsapp') FOR UPDATE;
+  IF _channel = 'email' AND EXISTS (SELECT 1 FROM public.comm_accounts a WHERE a.organization_id = o
+    AND a.channel = 'email' AND lower(a.address) = address_key AND a.employee_managed) THEN
+    RAISE EXCEPTION 'This address belongs to a private mailbox. Connect a separate company address.' USING ERRCODE = '42501';
+  ELSIF _channel = 'whatsapp' AND account_id IS NOT NULL AND existing_owner IS DISTINCT FROM _actor THEN
+    RAISE EXCEPTION 'This number belongs to another sender or archived shared history' USING ERRCODE = '42501';
   END IF;
   WITH retired AS (
     UPDATE public.comm_accounts SET status = 'disconnected', sync_status = NULL
-    WHERE organization_id = o AND channel = _channel AND owner_id IS NULL AND id IS DISTINCT FROM account_id
+    WHERE organization_id = o AND channel = _channel AND id IS DISTINCT FROM account_id
+      AND owner_id IS NOT DISTINCT FROM CASE WHEN _channel = 'whatsapp' THEN _actor ELSE NULL END
       AND status <> 'disconnected' RETURNING id
   ) DELETE FROM public.comm_account_secrets s USING retired r WHERE s.account_id = r.id;
-  INSERT INTO public.comm_accounts (organization_id, channel, display_name, address, status, settings, created_by)
-  VALUES (o, _channel, left(btrim(_display_name), 120), address_key, 'connected', COALESCE(_settings, '{}'), _actor)
-  ON CONFLICT (organization_id, channel, lower(address)) DO UPDATE
+  INSERT INTO public.comm_accounts (organization_id, channel, display_name, address, status, settings, created_by, owner_id, employee_managed, former_employee_name)
+  VALUES (o, _channel, left(btrim(_display_name), 120), address_key, 'connected', COALESCE(_settings, '{}'), _actor,
+    CASE WHEN _channel = 'whatsapp' THEN _actor END, _channel = 'whatsapp', CASE WHEN _channel = 'whatsapp' THEN employee END)
+  ON CONFLICT (organization_id, channel, lower(address), employee_managed) DO UPDATE
     SET display_name = EXCLUDED.display_name, settings = EXCLUDED.settings, status = 'connected', last_error = NULL, sync_status = NULL
-    WHERE comm_accounts.owner_id IS NULL
+    WHERE comm_accounts.owner_id IS NOT DISTINCT FROM EXCLUDED.owner_id
+      AND comm_accounts.employee_managed = EXCLUDED.employee_managed
   RETURNING id INTO account_id;
   IF account_id IS NULL THEN RAISE EXCEPTION 'Account unavailable' USING ERRCODE = '42501'; END IF;
-  IF _channel = 'email' THEN
-    INSERT INTO public.comm_account_secrets AS s VALUES (account_id, _ciphertext, now())
-    ON CONFLICT ON CONSTRAINT comm_account_secrets_pkey DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = EXCLUDED.updated_at;
-  END IF;
+  INSERT INTO public.comm_account_secrets AS secret VALUES (account_id, _ciphertext, now())
+  ON CONFLICT ON CONSTRAINT comm_account_secrets_pkey DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = EXCLUDED.updated_at;
   INSERT INTO public.audit_logs (organization_id, actor_id, action, entity_type, entity_id, new_values)
     VALUES (o, _actor, 'communication.account_connected', 'comm_account', account_id, jsonb_build_object('channel', _channel, 'address', address_key));
   RETURN account_id;
@@ -285,16 +359,17 @@ CREATE OR REPLACE FUNCTION public.comm_disconnect_account(_account uuid) RETURNS
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE o uuid := private.current_org(); a public.comm_accounts;
 BEGIN
-  IF NOT private.comm_admin_here() THEN RAISE EXCEPTION 'Developer access required' USING ERRCODE = '42501'; END IF;
-  SELECT * INTO a FROM public.comm_accounts WHERE id = _account AND organization_id = o AND owner_id IS NULL;
+  SELECT * INTO a FROM public.comm_accounts WHERE id = _account AND organization_id = o
+    AND CASE WHEN channel = 'whatsapp' THEN owner_id = auth.uid()
+      ELSE owner_id IS NULL AND NOT employee_managed AND private.comm_admin_here() END;
   IF NOT FOUND THEN RAISE EXCEPTION 'Company account unavailable' USING ERRCODE = '42501'; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended(o::text || ':' || a.channel::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended(o::text || ':' || a.channel::text || ':' || COALESCE(a.owner_id::text, ''), 0));
   UPDATE public.comm_accounts SET status = 'disconnected', sync_status = NULL WHERE id = _account;
   DELETE FROM public.comm_account_secrets WHERE account_id = _account;
   PERFORM private.write_audit(o, 'communication.account_disconnected', 'comm_account', _account, NULL, jsonb_build_object('channel', a.channel));
 END $$;
 REVOKE ALL ON FUNCTION public.comm_register_account(public.comm_channel,text,text,jsonb), public.comm_assign(uuid,uuid)
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.comm_start_conversation(_account uuid, _contact text, _name text, _lead uuid, _subject text, _thread_key text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -302,10 +377,10 @@ DECLARE _a public.comm_accounts; _key text; _id uuid; _addr text; _matches uuid[
 BEGIN
   SELECT * INTO _a FROM public.comm_accounts WHERE id = _account;
   IF _a.id IS NULL OR _a.organization_id IS DISTINCT FROM private.current_org() OR _a.status <> 'connected'
-     OR _a.owner_id IS NOT NULL OR private.comm_level(_a.organization_id, auth.uid(), _a.channel) <> 'full'
+     OR (CASE WHEN _a.channel = 'whatsapp' THEN _a.owner_id IS DISTINCT FROM auth.uid() ELSE _a.owner_id IS NOT NULL OR _a.employee_managed END) OR private.comm_level(_a.organization_id, auth.uid(), _a.channel) <> 'full'
   THEN RAISE EXCEPTION 'Company account not available' USING ERRCODE = '42501'; END IF;
   IF _a.channel = 'whatsapp' THEN
-    _addr := regexp_replace(COALESCE(_contact, ''), '[^0-9]', '', 'g');
+    _addr := private.comm_normalize_contact(_a.channel, COALESCE(_contact, ''));
     IF length(_addr) < 8 OR length(_addr) > 15 THEN RAISE EXCEPTION 'Enter the number with its country code' USING ERRCODE = '22023'; END IF;
     _key := _addr;
   ELSE
@@ -315,9 +390,10 @@ BEGIN
   END IF;
   IF NOT private.comm_contact_allowed(_a.organization_id, auth.uid(), _a.channel, _addr) THEN
     RAISE EXCEPTION 'Client not available' USING ERRCODE = '42501'; END IF;
-  IF _lead IS NOT NULL AND NOT private.can_view_lead(_lead) THEN RAISE EXCEPTION 'Lead not found' USING ERRCODE = '42501'; END IF;
+  IF _lead IS NOT NULL AND NOT private.can_contribute_lead(_lead) THEN RAISE EXCEPTION 'Lead not found' USING ERRCODE = '42501'; END IF;
   _matches := private.comm_match_leads(_a.organization_id, _a.channel, _addr);
   IF _lead IS NULL AND cardinality(_matches) = 1 THEN _lead := _matches[1]; END IF;
+  IF _lead IS NOT NULL AND NOT private.can_contribute_lead(_lead) THEN RAISE EXCEPTION 'Lead is not available for sending' USING ERRCODE = '42501'; END IF;
   IF NOT private.comm_target_allowed(_a.organization_id, auth.uid(), 'lead', _lead) THEN
     RAISE EXCEPTION 'Lead not available' USING ERRCODE = '42501'; END IF;
   INSERT INTO public.comm_conversations (organization_id, account_id, channel, contact_address, contact_name, subject, thread_key, lead_id, lead_match, created_by)
@@ -386,9 +462,13 @@ CREATE OR REPLACE FUNCTION public.comm_link_lead(_conversation uuid, _lead uuid)
 DECLARE _c public.comm_conversations;
 BEGIN
   SELECT * INTO _c FROM public.comm_conversations WHERE id = _conversation FOR UPDATE;
-  IF _c.id IS NULL OR NOT private.can_view_conversation(_conversation) OR NOT private.comm_admin_here() THEN
+  IF _c.id IS NULL OR NOT private.can_view_conversation(_conversation) OR NOT (private.comm_admin_here() OR
+      (_c.channel = 'whatsapp' AND _c.lead_id IS NULL AND _lead IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.comm_accounts a WHERE a.id = _c.account_id AND a.owner_id = auth.uid()))) THEN
     RAISE EXCEPTION 'You cannot change this conversation' USING ERRCODE = '42501'; END IF;
-  IF _lead IS NOT NULL AND NOT private.can_view_lead(_lead) THEN
+  IF _c.channel = 'whatsapp' AND _c.lead_id IS NOT NULL AND _lead IS NULL THEN
+    RAISE EXCEPTION 'Choose the correct lead to move this business conversation' USING ERRCODE = '42501'; END IF;
+  IF _lead IS NOT NULL AND NOT private.can_contribute_lead(_lead) THEN
     RAISE EXCEPTION 'Lead not found' USING ERRCODE = '42501'; END IF;
   UPDATE public.comm_conversations SET lead_id = _lead, lead_match = CASE WHEN _lead IS NULL THEN 'none' ELSE 'manual' END
   WHERE id = _conversation;
@@ -403,11 +483,14 @@ DECLARE _a public.comm_accounts; _conv public.comm_conversations; _contact text;
 BEGIN
   SELECT * INTO _a FROM public.comm_accounts WHERE id = _account;
   IF _a.id IS NULL THEN RAISE EXCEPTION 'Unknown account'; END IF;
+  IF _a.channel = 'whatsapp' AND (_a.status = 'disconnected' OR _a.owner_id IS NULL OR NOT EXISTS
+    (SELECT 1 FROM public.profiles WHERE id = _a.owner_id AND organization_id = _a.organization_id AND status = 'active'))
+  THEN RETURN jsonb_build_object('created', false); END IF;
   IF (_m->>'provider_message_id') IS NOT NULL THEN
     SELECT id, conversation_id INTO _mid, _conv.id FROM public.comm_messages WHERE account_id = _account AND provider_message_id = _m->>'provider_message_id';
     IF _mid IS NOT NULL THEN RETURN jsonb_build_object('message_id', _mid, 'conversation_id', _conv.id, 'created', false); END IF;
   END IF;
-  _contact := CASE WHEN _a.channel = 'whatsapp' THEN regexp_replace(COALESCE(_m->>'contact_address', ''), '[^0-9]', '', 'g')
+  _contact := CASE WHEN _a.channel = 'whatsapp' THEN private.comm_normalize_contact(_a.channel, COALESCE(_m->>'contact_address', ''))
                    ELSE lower(trim(COALESCE(_m->>'contact_address', ''))) END;
   IF _contact = '' THEN RAISE EXCEPTION 'Missing contact'; END IF;
   _refs := ARRAY(SELECT jsonb_array_elements_text(COALESCE(_m->'references', '[]'::jsonb)));
@@ -430,8 +513,18 @@ BEGIN
       CASE WHEN cardinality(_matches) = 1 THEN 'auto' WHEN cardinality(_matches) > 1 THEN 'multiple' ELSE 'none' END)
     ON CONFLICT (account_id, thread_key) DO UPDATE SET contact_name = COALESCE(public.comm_conversations.contact_name, EXCLUDED.contact_name)
     RETURNING * INTO _conv;
-  ELSIF _conv.contact_name IS NULL AND NULLIF(_m->>'contact_name', '') IS NOT NULL THEN
-    UPDATE public.comm_conversations SET contact_name = _m->>'contact_name' WHERE id = _conv.id;
+  ELSE
+    SELECT * INTO _conv FROM public.comm_conversations WHERE id = _conv.id FOR UPDATE;
+    IF _conv.lead_id IS NULL AND _conv.lead_match IN ('none','multiple') THEN
+      _matches := private.comm_match_leads(_a.organization_id, _a.channel, _contact);
+      IF cardinality(_matches) = 1 THEN
+        UPDATE public.comm_conversations SET lead_id = _matches[1], lead_match = 'auto'
+          WHERE id = _conv.id AND lead_id IS NULL RETURNING * INTO _conv;
+      END IF;
+    END IF;
+    IF _conv.contact_name IS NULL AND NULLIF(_m->>'contact_name', '') IS NOT NULL THEN
+      UPDATE public.comm_conversations SET contact_name = _m->>'contact_name' WHERE id = _conv.id;
+    END IF;
   END IF;
   _prev := _conv.last_inbound_at;
   INSERT INTO public.comm_messages (organization_id, conversation_id, account_id, direction, provider_message_id, from_address,
@@ -656,7 +749,7 @@ CREATE FUNCTION public.comm_record_account_status(_account uuid, _delivery text,
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF _status NOT IN ('sent','delivered','read','failed') OR NOT EXISTS (
-    SELECT 1 FROM public.comm_accounts WHERE id = _account AND owner_id IS NULL AND channel = 'whatsapp')
+    SELECT 1 FROM public.comm_accounts WHERE id = _account AND channel = 'whatsapp')
   THEN RETURN; END IF;
   INSERT INTO public.comm_status_updates (account_id, delivery_id, item_index, provider_message_id, status, provider_timestamp, errors, recipient)
   VALUES (_account, _delivery, _idx, _pid, _status, _ts, _errors, _recipient) ON CONFLICT (delivery_id, item_index) DO NOTHING;
@@ -693,5 +786,77 @@ BEGIN
     jsonb_build_object('note_id', _n.id, 'author_id', _n.author_id), NULL);
 END $$;
 
+
+CREATE FUNCTION public.comm_lead_contacts(_lead uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('channel', channel, 'address', address) ORDER BY channel, address), '[]')
+  FROM public.comm_lead_contacts WHERE lead_id = _lead AND organization_id = private.current_org() AND private.can_view_lead(_lead)
+$$;
+CREATE FUNCTION public.comm_save_lead_contacts(_lead uuid, _entries jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE o uuid := private.current_org(); item jsonb; kind public.comm_channel; value text;
+BEGIN
+  IF NOT private.can_edit_lead(_lead) OR NOT EXISTS (SELECT 1 FROM public.leads WHERE id = _lead AND organization_id = o) THEN
+    RAISE EXCEPTION 'Lead access required' USING ERRCODE = '42501';
+  END IF;
+  IF jsonb_typeof(_entries) IS DISTINCT FROM 'array' OR jsonb_array_length(_entries) > 20 THEN
+    RAISE EXCEPTION 'Enter up to 20 additional contact addresses' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.leads WHERE id = _lead AND organization_id = o FOR UPDATE;
+  DELETE FROM public.comm_lead_contacts WHERE lead_id = _lead AND organization_id = o;
+  FOR item IN SELECT * FROM jsonb_array_elements(_entries) LOOP
+    kind := (item->>'channel')::public.comm_channel;
+    value := private.comm_normalize_contact(kind, item->>'address');
+    IF kind IS NULL OR value IS NULL OR length(value) > 254 OR
+        (kind = 'whatsapp' AND value !~ '^[1-9][0-9]{7,14}$') OR
+        (kind = 'email' AND value !~ '^[^@[:space:]<>]+@[^@[:space:]<>]+[.][^@[:space:]<>]+$')
+    THEN RAISE EXCEPTION 'Invalid lead contact' USING ERRCODE = '22023'; END IF;
+    INSERT INTO public.comm_lead_contacts VALUES (_lead, o, kind, value) ON CONFLICT DO NOTHING;
+  END LOOP;
+  PERFORM private.write_audit(o, 'communication.lead_contacts_updated', 'lead', _lead, NULL,
+    jsonb_build_object('additional_contacts', jsonb_array_length(_entries)));
+END $$;
+CREATE FUNCTION public.comm_employee_whatsapp_status() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE o uuid := private.current_org();
+BEGIN
+  IF NOT private.comm_admin_here() THEN RAISE EXCEPTION 'Developer access required' USING ERRCODE = '42501'; END IF;
+  RETURN COALESCE((SELECT jsonb_agg(jsonb_build_object('employeeId', p.id, 'name', p.full_name,
+    'status', CASE WHEN p.status <> 'active' THEN 'inactive' ELSE COALESCE(a.status, 'not connected') END) ORDER BY p.full_name)
+    FROM public.profiles p LEFT JOIN LATERAL (
+      SELECT status FROM public.comm_accounts a WHERE a.organization_id = o AND a.owner_id = p.id AND a.channel = 'whatsapp'
+      ORDER BY (a.status <> 'disconnected') DESC, a.updated_at DESC LIMIT 1
+    ) a ON true WHERE p.organization_id = o), '[]');
+END $$;
+REVOKE ALL ON FUNCTION private.comm_normalize_contact(public.comm_channel,text), private.comm_match_leads(uuid,public.comm_channel,text),
+  public.comm_lead_contacts(uuid), public.comm_save_lead_contacts(uuid,jsonb), public.comm_employee_whatsapp_status()
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.comm_lead_contacts(uuid), public.comm_save_lead_contacts(uuid,jsonb), public.comm_employee_whatsapp_status() TO authenticated;
+
+CREATE TRIGGER comm_account_ring_ins AFTER INSERT ON public.comm_accounts REFERENCING NEW TABLE AS new_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION public.comm_ring_doorbell();
+CREATE TRIGGER comm_account_ring_upd AFTER UPDATE ON public.comm_accounts REFERENCING NEW TABLE AS new_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION public.comm_ring_doorbell();
+CREATE FUNCTION private.comm_follow_lead_access() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM realtime.send('{}'::jsonb, 'changed', 'comm:' || NEW.organization_id::text, true);
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.comm_follow_lead_access() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER comm_lead_access_ring AFTER UPDATE OF owner_id, team_id, deleted_at ON public.leads
+  FOR EACH ROW WHEN (OLD.owner_id IS DISTINCT FROM NEW.owner_id OR OLD.team_id IS DISTINCT FROM NEW.team_id
+    OR OLD.deleted_at IS DISTINCT FROM NEW.deleted_at) EXECUTE FUNCTION private.comm_follow_lead_access();
+
+CREATE OR REPLACE FUNCTION public.comm_log_template_change(_action text, _name text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE a uuid;
+BEGIN
+  SELECT id INTO a FROM public.comm_accounts WHERE organization_id = private.current_org() AND owner_id = auth.uid()
+    AND channel = 'whatsapp' AND status = 'connected';
+  IF a IS NULL OR _action NOT IN ('created','deleted') OR COALESCE(_name, '') !~ '^[a-z0-9_]{1,512}$' THEN
+    RAISE EXCEPTION 'Active office account required' USING ERRCODE = '42501'; END IF;
+  PERFORM private.write_audit(private.current_org(), 'communication.template_' || _action, 'whatsapp_template', a, NULL,
+    jsonb_build_object('name', _name));
+END $$;
 
 COMMIT;

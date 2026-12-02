@@ -20,21 +20,20 @@ export async function runScheduledSync(request: Request) {
   const { data: accounts, error } = await supabaseAdmin
     .from("comm_accounts")
     .select("id, channel")
+    .eq("channel", "email")
     .is("owner_id", null)
     .eq("status", "connected")
     .order("last_synced_at", { ascending: true, nullsFirst: true })
     .limit(10);
   if (error) return new Response("Communications sync unavailable", { status: 503 });
   let failures = 0;
-  if (accounts.some((account) => account.channel === "whatsapp")) {
-    try {
-      await runRecovery({ events: 8, media: 3, deadline: Date.now() + 6500 });
-    } catch {
-      failures++;
-    }
+  try {
+    await runRecovery({ events: 8, media: 3, deadline: Date.now() + 6500 });
+  } catch {
+    failures++;
   }
   let imported = 0;
-  for (const account of accounts.filter((item) => item.channel === "email")) {
+  for (const account of accounts) {
     if (Date.now() > deadline) break;
     try {
       imported += (await syncMailbox(account.id, deadline)).imported;

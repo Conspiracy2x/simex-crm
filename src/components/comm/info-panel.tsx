@@ -79,7 +79,8 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
   const files = (msgs.data ?? []).flatMap((m) => m.comm_attachments);
 
   const isWa = conversation.channel === "whatsapp";
-  const canManage = me.isOwner && !!account && !account.owner_id;
+  const canManage = me.isOwner && conversation.channel === "email" && !!account && !account.owner_id;
+  const canLink = me.isOwner || (isWa && account?.owner_id === me.id && !conversation.lead_id);
   async function doLink(id: string | null) {
     setBusy(true);
     try {
@@ -126,13 +127,13 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
                 <Button asChild size="sm" variant="outline">
                   <Link to="/leads/$leadId" params={{ leadId: lead.data.id }}><ExternalLink /> Open lead</Link>
                 </Button>
-                {canManage && <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}><Link2Off /> Unlink</Button>}
+                {me.isOwner && !isWa && <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}><Link2Off /> Unlink</Button>}
               </div>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Linked to a lead you can't open.</p>
           )
-        ) : canManage ? (
+        ) : canLink ? (
           <div className="space-y-3">
             {conversation.lead_match === "multiple" && (
               <div className="space-y-2">

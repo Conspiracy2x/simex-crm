@@ -14,13 +14,12 @@ import { readBounded } from "./whatsapp.server";
 const maxBodyBytes = 4 * 1024 * 1024;
 
 export function verifyWebhook(request: Request) {
-  if (whatsappProvider() !== "meta") return new Response(null, { status: 405 });
   const challenge = verifyMetaChallenge(new URL(request.url));
   return challenge ? new Response(challenge) : new Response("Verification denied", { status: 403 });
 }
 
 async function deliveries(request: Request) {
-  if (whatsappProvider() === "meta") {
+  if (request.headers.has("x-hub-signature-256") || whatsappProvider() === "meta") {
     if (!process.env["META_WHATSAPP_APP_SECRET"]?.trim()) {
       return new Response("Not configured", { status: 503 });
     }
@@ -28,7 +27,7 @@ async function deliveries(request: Request) {
     if (!verifyMetaSignature(raw, request.headers.get("x-hub-signature-256"))) {
       return new Response("Invalid signature", { status: 401 });
     }
-    return metaDeliveries(JSON.parse(new TextDecoder().decode(raw)));
+    return metaDeliveries(JSON.parse(new TextDecoder().decode(raw)), true);
   }
   const secret = process.env["WHATSAPP_API_KEY"];
   if (!secret) return new Response("Not configured", { status: 503 });
@@ -48,13 +47,6 @@ async function deliveries(request: Request) {
 }
 
 export async function receiveWebhook(request: Request) {
-  let organizationId: string;
-  try {
-    organizationId = whatsappOrganization();
-  } catch {
-    return new Response("Not configured", { status: 503 });
-  }
-
   let incoming;
   try {
     incoming = await deliveries(request);
@@ -69,7 +61,7 @@ export async function receiveWebhook(request: Request) {
       delivery_id: deliveryId,
       event,
       payload: payload as NonNullable<Json>,
-      organization_id: organizationId,
+      organization_id: deliveryId.startsWith("meta:") ? null : whatsappOrganization(),
     })),
     { onConflict: "delivery_id", ignoreDuplicates: true },
   );
@@ -81,12 +73,11 @@ export async function receiveWebhook(request: Request) {
   // Persist the entire batch before attempting any provider or storage processing.
   const { data: rows, error: readError } = await supabaseAdmin
     .from("whatsapp_webhook_events")
-    .select("id, delivery_id, event, payload, processed_at, attempts")
+    .select("id, delivery_id, event, payload, processed_at, attempts, organization_id")
     .in(
       "delivery_id",
       incoming.slice(0, 4).map(({ deliveryId }) => deliveryId),
     )
-    .or(`organization_id.is.null,organization_id.eq.${organizationId}`)
     .is("processed_at", null)
     .limit(4);
   if (readError) return new Response("Storage unavailable", { status: 503 });

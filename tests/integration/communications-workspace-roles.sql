@@ -17,8 +17,8 @@ BEGIN IF NOT COALESCE(_ok, false) THEN RAISE EXCEPTION 'Failed: %', _label; END 
 
 SET ROLE service_role;
 SELECT set_config('test.email',public.comm_switch_account('a0000000-0000-4000-8000-000000000001','email','Company','company@example.invalid','{}','v3:fixture')::text,false);
-SELECT set_config('test.wa',public.comm_switch_account('a0000000-0000-4000-8000-000000000001','whatsapp','Company','8801700000011','{"phone_number_id":"51"}')::text,false);
-SELECT set_config('test.foreign',public.comm_switch_account('a0000000-0000-4000-8000-000000000004','whatsapp','Other','8801700000012','{"phone_number_id":"52"}')::text,false);
+SELECT set_config('test.wa',public.comm_switch_account('a0000000-0000-4000-8000-000000000001','whatsapp','Company','8801700000011','{"phone_number_id":"51","waba_id":"151"}','v3:fixture')::text,false);
+SELECT set_config('test.foreign',public.comm_switch_account('a0000000-0000-4000-8000-000000000004','whatsapp','Other','8801700000012','{"phone_number_id":"52","waba_id":"152"}','v3:fixture')::text,false);
 RESET ROLE;
 
 SET ROLE authenticated;
@@ -37,7 +37,10 @@ EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
 SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001',false);
 SELECT public.comm_set_employee_access('a0000000-0000-4000-8000-000000000002','email','full');
 SELECT public.comm_set_employee_access('a0000000-0000-4000-8000-000000000003','email','view');
-SELECT public.comm_set_employee_access('a0000000-0000-4000-8000-000000000003','whatsapp','full');
+DO $$ BEGIN
+  PERFORM public.comm_set_employee_access('a0000000-0000-4000-8000-000000000003','whatsapp','full');
+  RAISE EXCEPTION 'Developer changed an employee WhatsApp grant';
+EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
 SELECT public.workspace_assert((SELECT count(*) = 2 FROM public.comm_accounts),'Developer is tenant scoped');
 DO $$ BEGIN
   PERFORM public.comm_set_employee_access('a0000000-0000-4000-8000-000000000004','email','full');
@@ -45,7 +48,7 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
 SELECT public.comm_edit_reply(NULL,'Thanks','Thank you for contacting SIMEX.',false);
 SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000002',false);
-SELECT public.workspace_assert(public.comm_workspace_access() = '{"email":"full","whatsapp":"none"}'::jsonb,'channel access is independent');
+SELECT public.workspace_assert(public.comm_workspace_access() = '{"email":"full","whatsapp":"full"}'::jsonb,'channel access is independent');
 SELECT public.workspace_assert((SELECT count(*) = 1 FROM public.comm_accounts),'employee sees one authorized channel');
 -- Use a distinct thread key and let the lead link resolve automatically.
 SELECT set_config('test.thread',public.comm_start_conversation(current_setting('test.email')::uuid,'client@example.invalid',NULL,NULL,'Quote','<quote@example.invalid>')::text,false);
@@ -111,5 +114,69 @@ SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001'
 SELECT public.comm_set_employee_access('a0000000-0000-4000-8000-000000000002','email','none');
 SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000002',false);
 SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.comm_messages WHERE conversation_id = current_setting('test.thread')::uuid),'revocation hides existing history');
-SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.notifications WHERE type LIKE 'communication%'),'revocation hides communication notifications');
+SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.notifications WHERE entity_type = 'comm_conversation'),'revocation hides communication notifications');
+RESET ROLE;
+
+-- Employee-owned WhatsApp, lead scoping, additional contact matching, and handover.
+INSERT INTO public.leads (id, organization_id, owner_id, email, phone_normalized) VALUES
+  ('d0000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000002','lead-a@example.invalid','01710000001'),
+  ('d0000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000002','lead-b@example.invalid','01710000002');
+INSERT INTO public.comm_accounts (organization_id, channel, display_name, address, status, settings)
+VALUES ('10000000-0000-4000-8000-000000000001','whatsapp','Archived shared','8801700000081','disconnected','{"phone_number_id":"81"}');
+SET ROLE service_role;
+SELECT set_config('test.office_a',public.comm_switch_account('a0000000-0000-4000-8000-000000000002','whatsapp','Asha office','8801700000081','{"phone_number_id":"81","waba_id":"800"}','v3:fixture')::text,false);
+SELECT set_config('test.office_b',public.comm_switch_account('a0000000-0000-4000-8000-000000000003','whatsapp','Bela office','8801700000082','{"phone_number_id":"82","waba_id":"801"}','v3:fixture')::text,false);
+DO $$ BEGIN
+  PERFORM public.comm_switch_account('a0000000-0000-4000-8000-000000000003','whatsapp','Claim','8801700000081','{"phone_number_id":"81","waba_id":"800"}','v3:fixture');
+  RAISE EXCEPTION 'Employee claimed a coworker number';
+EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
+RESET ROLE;
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000002',false);
+SELECT public.comm_save_lead_contacts('d0000000-0000-4000-8000-000000000002',
+  '[{"channel":"whatsapp","address":"01712-000001"},{"channel":"email","address":"SECOND-A@Example.Invalid"}]');
+SELECT public.workspace_assert(jsonb_array_length(public.comm_lead_contacts('d0000000-0000-4000-8000-000000000002')) = 2,'multiple normalized contact addresses');
+RESET ROLE;
+SET ROLE service_role;
+SELECT set_config('test.lead_a_thread',public.comm_ingest(current_setting('test.office_a')::uuid,
+  '{"direction":"inbound","provider_message_id":"lead-a-in","contact_address":"8801712000001","body":"Lead A private business message"}')->>'conversation_id',false);
+SELECT set_config('test.lead_b_thread',public.comm_ingest(current_setting('test.office_a')::uuid,
+  '{"direction":"inbound","provider_message_id":"lead-b-in","contact_address":"8801710000002","body":"Lead B private business message"}')->>'conversation_id',false);
+SELECT set_config('test.office_unlinked',public.comm_ingest(current_setting('test.office_a')::uuid,
+  '{"direction":"inbound","provider_message_id":"unlinked-in","contact_address":"8801777777711","body":"Unrelated office message"}')->>'conversation_id',false);
+RESET ROLE;
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001',false);
+SELECT public.workspace_assert((SELECT count(*) = 1 FROM public.comm_conversations WHERE lead_id = 'd0000000-0000-4000-8000-000000000002'),'Lead A excludes unrelated or other lead messages');
+SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.comm_conversations WHERE id = current_setting('test.office_unlinked')::uuid),'Developer cannot read employee unrelated inbox');
+SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.comm_accounts WHERE id = current_setting('test.office_a')::uuid),'Developer cannot select employee account settings');
+SELECT public.workspace_assert(jsonb_array_length(public.comm_employee_whatsapp_status()) > 0,'Developer can monitor status only');
+SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000003',false);
+SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.comm_conversations WHERE id = current_setting('test.lead_a_thread')::uuid),'unassigned employee lacks lead history');
+RESET ROLE;
+UPDATE public.leads SET owner_id = 'a0000000-0000-4000-8000-000000000003' WHERE id = 'd0000000-0000-4000-8000-000000000002';
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000003',false);
+SELECT public.workspace_assert((SELECT count(*) = 1 FROM public.comm_conversations WHERE id = current_setting('test.lead_a_thread')::uuid),'new owner can read history');
+SELECT public.workspace_assert((public.comm_inbox_metadata(ARRAY[current_setting('test.lead_a_thread')::uuid])->current_setting('test.lead_a_thread')->>'canReply')::bool = false,'new owner cannot use predecessor account');
+DO $$ BEGIN
+  PERFORM public.comm_prepare_outbound(current_setting('test.lead_a_thread')::uuid,'Denied','',ARRAY['8801712000001'],'{}','{}','text',NULL,'{}','[]',NULL,'{}');
+  RAISE EXCEPTION 'New owner sent through the predecessor account';
+EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
+SELECT set_config('test.successor_thread',public.comm_start_conversation(current_setting('test.office_b')::uuid,
+  '01712-000001',NULL,'d0000000-0000-4000-8000-000000000002',NULL,NULL)::text,false);
+SELECT public.workspace_assert(current_setting('test.successor_thread') <> current_setting('test.lead_a_thread'),'new owner uses a separate employee WhatsApp conversation');
+SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000002',false);
+SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.comm_conversations WHERE id = current_setting('test.lead_a_thread')::uuid),'former owner loses transferred lead history');
+SELECT public.workspace_assert((SELECT count(*) = 1 FROM public.comm_conversations WHERE id = current_setting('test.office_unlinked')::uuid),'former owner still sees unrelated own inbox');
+SELECT public.comm_disconnect_account(current_setting('test.office_a')::uuid);
+RESET ROLE;
+SELECT public.workspace_assert((SELECT count(*) = 1 FROM public.comm_messages WHERE conversation_id = current_setting('test.lead_a_thread')::uuid),'disconnect retained original message');
+SELECT public.workspace_assert((SELECT count(*) = 0 FROM public.comm_account_secrets WHERE account_id = current_setting('test.office_a')::uuid),'disconnect removed only office credential');
+DELETE FROM public.profiles WHERE id = 'a0000000-0000-4000-8000-000000000002';
+SELECT public.workspace_assert((SELECT owner_id IS NULL AND former_employee_name = 'Asha'
+  FROM public.comm_accounts WHERE id = current_setting('test.office_a')::uuid),'employee removal preserves historical account attribution');
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000003',false);
+SELECT public.workspace_assert((SELECT count(*) = 1 FROM public.comm_messages WHERE conversation_id = current_setting('test.lead_a_thread')::uuid),'employee removal preserves transferred lead history');
 RESET ROLE;

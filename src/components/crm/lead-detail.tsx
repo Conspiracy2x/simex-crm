@@ -1,7 +1,7 @@
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
 import { LeadCommunications } from "@/components/comm/lead-communications";
-import { leadCommEventsOptions } from "@/lib/comm/data";
+import { leadCommEventsOptions, useCommDoorbell } from "@/lib/comm/data";
 import { PersonIdentity } from "./person-avatar";
 import { useMemo, useState } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -138,6 +138,7 @@ function LeadDetailInner({
   const navigate = useNavigate();
   const invalidate = useInvalidateLead();
   const detail = useQuery(leadDetailQueryOptions(lead.id));
+  useCommDoorbell(lead.organization_id);
   const commEvents = useQuery(leadCommEventsOptions(lead.id));
   const timeline = useMemo(() => {
     type Activity = NonNullable<typeof detail.data>["activities"][number];
@@ -588,7 +589,7 @@ function LeadDetailInner({
             <AssetWorkspace category="picture" leadId={lead.id} />
           </TabsContent>
           <TabsContent value="messages" className="mt-0">
-            <LeadCommunications lead={lead} />
+            <LeadCommunications key={lead.id} lead={lead} canEdit={canEdit} />
           </TabsContent>
           <TabsContent value="activity" className="mt-0">
             {detail.isLoading ? (

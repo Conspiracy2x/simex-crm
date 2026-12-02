@@ -18,11 +18,12 @@ import {
 import { useMe } from "@/hooks/use-me";
 import { errMsg } from "@/lib/crm";
 import {
-  connectMailbox, connectWhatsApp, configuredWhatsAppNumbers, refreshCommunications, requestWhatsAppHistory, updateMailboxSignature,
+  connectMailbox, connectWhatsApp, refreshCommunications, requestWhatsAppHistory, updateMailboxSignature,
 } from "@/lib/communications.functions";
 import { commAccountsOptions, workspaceAccessOptions, type CommAccount } from "@/lib/comm/data";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { NotificationPrefsCard, TemplatesCard } from "./settings-extra";
+import { workspaceRpc } from "@/lib/comm/managed";
 import { WorkspaceManagement } from "./workspace-management";
 
 export const DEFAULT_MAIL_SERVER = { host: "premium149.web-hosting.com", imapPort: 993, smtpPort: 465 };
@@ -67,7 +68,7 @@ function Disconnect({ a, label }: { a: CommAccount; label: string }) {
             <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>
             <AlertDialogDescription>
               Existing conversations stay in the CRM. Replies are blocked until it is connected again.
-              {a.channel === "whatsapp" && " This disconnects the CRM only; the provider connection stays active. Incoming deliveries can be recovered after reconnection."}
+              {a.channel === "whatsapp" && " The number stays active in Meta. CRM messaging stops, and the stored access token is removed."}
               {a.channel === "email" && " The stored mailbox password is deleted."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -85,124 +86,24 @@ function Disconnect({ a, label }: { a: CommAccount; label: string }) {
 
 export function CommunicationSettings() {
   const me = useMe();
-  const qc = useQueryClient();
   const access = useQuery(workspaceAccessOptions);
-  const { data: accounts = [], isLoading, error } = useQuery({ ...commAccountsOptions, enabled: me.isOwner && !!access.data });
-  const wa = accounts.find((a) => a.channel === "whatsapp" && a.status !== "disconnected");
+  const { data: accounts = [], error } = useQuery({ ...commAccountsOptions, enabled: !!access.data });
   const companyBox = accounts.find((a) => a.channel === "email" && !a.owner_id && a.status !== "disconnected");
-  const inactiveAccounts = accounts.filter((a) => !a.owner_id && a.status === "disconnected");
+  const inactiveAccounts = accounts.filter((a) => a.channel === "email" && !a.owner_id && a.status === "disconnected");
   const [switchMailbox, setSwitchMailbox] = useState(false);
-  const connectWa = useServerFn(connectWhatsApp);
-  const history = useServerFn(requestWhatsAppHistory);
-  const loadNumbers = useServerFn(configuredWhatsAppNumbers);
-  const [phone, setPhone] = useState("");
-  const numbers = useQuery({
-    queryKey: ["comm", "provider-numbers"],
-    enabled: me.isOwner && !!access.data,
-    retry: false,
-    staleTime: 60_000,
-    queryFn: () => loadNumbers(),
-  });
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const lastEvent = useQuery({
-    queryKey: ["comm", "webhook-health"],
-    enabled: me.isOwner && !!access.data,
-    queryFn: async () => {
-      const [{ data: last }, { count: pending }] = await Promise.all([
-        supabase.from("whatsapp_webhook_events").select("received_at, event").order("received_at", { ascending: false }).limit(1).maybeSingle(),
-        supabase.from("whatsapp_webhook_events").select("id", { count: "exact", head: true }).is("processed_at", null),
-      ]);
-      return { last, pending: pending ?? 0 };
-    },
-  });
-
-  async function run(key: string, fn: () => Promise<{ ok: boolean; error?: string; info?: string }>, success: string) {
-    setBusy(key);
-    try {
-      const r = await fn();
-      if (!r.ok) throw new Error(r.error);
-      await qc.invalidateQueries({ queryKey: ["comm"] });
-      toast.success(r.info ?? success);
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
+  const wa = accounts.find((a) => a.channel === "whatsapp" && a.owner_id === me.id && a.status !== "disconnected")
+    ?? accounts.find((a) => a.channel === "whatsapp" && a.owner_id === me.id);
   if (access.isPending) return <Loading />;
   if (access.error || error) return <ErrorState error={access.error ?? error} />;
-  if (!access.data) return <p>Company communications require the workspace database update.</p>;
-  if (!me.isOwner) return <NotificationPrefsCard />;
-
-  const waSettings = (wa?.settings ?? {}) as Record<string, unknown>;
-  const waConnectedAt = typeof waSettings["connected_at"] === "string" ? waSettings["connected_at"] : null;
-  const selectedPhone = phone || (typeof waSettings["phone_number_id"] === "string" ? waSettings["phone_number_id"] : numbers.data?.[0]?.id) || "";
-  const differentPhone = !!wa && !!phone && phone !== waSettings["phone_number_id"];
-  const connect = () => connectWa({ data: selectedPhone && numbers.data?.length ? { phoneId: selectedPhone } : {} });
-  const historyOpen = waConnectedAt ? Date.now() - Date.parse(waConnectedAt) < 24 * 3600_000 : false;
+  if (!access.data) return <p>Communications require the workspace database update.</p>;
 
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5 text-primary" /> WhatsApp Business</CardTitle>
-          <CardDescription>One business number for the organization. The Developer connects it. Employee access is managed separately.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
-          {!!numbers.data?.length && <Select value={selectedPhone} onValueChange={setPhone}>
-            <SelectTrigger className="w-full" aria-label="Configured WhatsApp number"><SelectValue placeholder="Choose a number" /></SelectTrigger>
-            <SelectContent>{numbers.data.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent>
-          </Select>}
-          {isLoading ? <Loader2 className="size-4 animate-spin" /> : wa ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusPill a={wa} />
-                <span className="font-medium">{wa.display_name}</span>
-                <span className="text-muted-foreground">+{wa.address}</span>
-              </div>
-              {wa.last_error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{wa.last_error}</p>}
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-                <dt className="text-muted-foreground">Also on the phone app</dt><dd>{waSettings["is_on_biz_app"] ? "Yes — messages sent from the phone appear here too" : "No"}</dd>
-                <dt className="text-muted-foreground">Quality rating</dt><dd>{String(waSettings["quality_rating"] ?? "—")}</dd>
-                {me.isOwner && (
-                  <>
-                    <dt className="text-muted-foreground">Last delivery received</dt>
-                    <dd>{lastEvent.data?.last ? <TimeAgo date={lastEvent.data.last.received_at} /> : "None yet"}</dd>
-                    <dt className="text-muted-foreground">Waiting to retry</dt><dd>{lastEvent.data?.pending ?? 0}</dd>
-                  </>
-                )}
-              </dl>
-              {me.isOwner && (
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant={wa.status === "disconnected" ? "default" : "outline"} disabled={busy !== null} onClick={() => run("wa", connect, differentPhone ? "WhatsApp number switched" : "WhatsApp details refreshed")}>
-                    {busy === "wa" ? <Loader2 className="animate-spin" /> : wa.status === "disconnected" ? <PlugZap /> : <RefreshCw />} {differentPhone ? "Switch WhatsApp number" : "Refresh details"}
-                  </Button>
-                  {wa.status !== "disconnected" && !!waSettings["is_on_biz_app"] && (
-                    <Button size="sm" variant="outline" disabled={busy === "hist" || !historyOpen}
-                      title={historyOpen ? undefined : "WhatsApp only allows this within 24 hours of connecting the number"}
-                      onClick={() => run("hist", () => history(), "History import requested")}>
-                      {busy === "hist" && <Loader2 className="animate-spin" />} Import past chats
-                    </Button>
-                  )}
-                  {wa.status !== "disconnected" && <Disconnect a={wa} label="WhatsApp" />}
-                </div>
-              )}
-            </>
-          ) : me.isOwner ? (
-            <div className="space-y-3">
-              <p>Connect the WhatsApp Business number configured for this CRM environment to send and receive messages.</p>
-              <Button disabled={busy === "wa"} onClick={() => run("wa", connect, "WhatsApp connected")}>
-                {busy === "wa" ? <Loader2 className="animate-spin" /> : <PlugZap />} Connect WhatsApp
-              </Button>
-            </div>
-          ) : (
-            <p className="text-muted-foreground">WhatsApp isn't connected yet. Ask the Developer to connect it.</p>
-          )}
-        </CardContent>
-      </Card>
-
+      <OfficeWhatsApp key={wa?.id ?? "unconnected"} account={wa} />
+      <NotificationPrefsCard />
+      {wa?.status === "connected" && <TemplatesCard key={wa.id} />}
+      {me.isOwner && <>
+      <WhatsAppOversight />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> Company mailbox</CardTitle>
@@ -217,10 +118,6 @@ export function CommunicationSettings() {
         </CardContent>
       </Card>
 
-      <NotificationPrefsCard />
-
-      {me.isOwner && wa && wa.status !== "disconnected" && <TemplatesCard />}
-
       <WorkspaceManagement />
       {inactiveAccounts.length > 0 && <Card className="xl:col-span-2">
         <CardHeader><CardTitle>Previous company accounts</CardTitle></CardHeader>
@@ -231,15 +128,94 @@ export function CommunicationSettings() {
         </CardContent>
       </Card>}
 
-      <Card className="xl:col-span-2">
-        <CardHeader><CardTitle>Setup notes</CardTitle></CardHeader>
-        <CardContent className="space-y-2 text-sm text-muted-foreground">
-          <p><strong className="text-foreground">WhatsApp:</strong> incoming messages reach the CRM through the configured WhatsApp webhook. Ask a Developer to check the provider setup if messages do not arrive. Replies are free within 24 hours of the customer's last message; after that, or for a first message, use a template approved in WhatsApp Manager (approval can take up to 48 hours). Marketing templates are charged by Meta.</p>
-          <p><strong className="text-foreground">Email:</strong> mailboxes on your hosting (for example {DEFAULT_MAIL_SERVER.host}) connect with the mailbox address and password. Gmail and Google Workspace connect with an app password (Google Account → Security → App passwords). Microsoft 365 and Outlook.com no longer allow password sign-in for mail apps, so they can't be connected yet. Incoming mail is checked while Communications is open (every 2 minutes) and when you press refresh; sent mail is also copied to your Sent folder.</p>
-          <p>Passwords and API keys are stored encrypted on the server and are never shown in the browser.</p>
-        </CardContent>
-      </Card>
+      </>}
     </div>
+  );
+}
+
+function WhatsAppOversight() {
+  const connections = useQuery({
+    queryKey: ["comm", "employee-whatsapp-status"],
+    queryFn: async () => {
+      const { data, error } = await workspaceRpc(supabase, "comm_employee_whatsapp_status", undefined);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  return (
+    <Card>
+      <CardHeader><CardTitle>Office WhatsApp connections</CardTitle>
+        <CardDescription>Employee connection status. Open a lead profile to see its business history.</CardDescription></CardHeader>
+      <CardContent className="space-y-2">
+        {connections.isPending && <Loading />}
+        {connections.error && <ErrorState error={connections.error} />}
+        {connections.data?.map((row) => <div key={row.employeeId} className="flex flex-wrap justify-between gap-2 border-b py-2 text-sm">
+          <span>{row.name}</span><Badge variant="outline">{row.status}</Badge>
+        </div>)}
+      </CardContent>
+    </Card>
+  );
+}
+
+function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
+  const qc = useQueryClient();
+  const connect = useServerFn(connectWhatsApp);
+  const history = useServerFn(requestWhatsAppHistory);
+  const settings = account?.settings as Record<string, unknown> | null | undefined;
+  const [phone, setPhone] = useState(String(settings?.["phone_number_id"] ?? ""));
+  const [waba, setWaba] = useState(String(settings?.["waba_id"] ?? ""));
+  const [token, setToken] = useState("");
+  const [coexistence, setCoexistence] = useState(settings?.["is_on_biz_app"] === true);
+  const [showForm, setShowForm] = useState(account?.status !== "connected");
+  const [busy, setBusy] = useState(false);
+  async function run(action: "connect" | "history") {
+    setBusy(true);
+    try {
+      const result = action === "connect" ? await connect({ data: { phone, waba, token, coexistence } }) : await history();
+      if (!result.ok) throw new Error(result.error);
+      if (action === "connect") { setToken(""); setShowForm(false); }
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      toast.success(result.info ?? "Office WhatsApp connected");
+    } catch (error) {
+      toast.error(errMsg(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5" />My office WhatsApp</CardTitle>
+        <CardDescription>Use your office number. Lead-linked business messages are retained and visible to authorized management and the team members responsible for the lead.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {account && <div className="flex flex-wrap items-center gap-2">
+          <StatusPill a={account} /><span>{account.display_name} · +{account.address}</span>
+        </div>}
+        {account?.last_error && <p className="text-destructive">{account.last_error}</p>}
+        {account?.status === "connected" && <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setShowForm((v) => !v)}>{showForm ? "Cancel" : "Reconnect or switch"}</Button>
+          <Disconnect a={account} label="office WhatsApp" />
+          {settings?.["is_on_biz_app"] === true && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void run("history")}>Request eligible phone history</Button>
+          )}
+        </div>}
+        {showForm && <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void run("connect"); }}>
+          <Label htmlFor="wa-phone-id">Meta Phone Number ID</Label>
+          <Input id="wa-phone-id" inputMode="numeric" value={phone} onChange={(event) => setPhone(event.target.value)} required />
+          <Label htmlFor="wa-business-id">WhatsApp Business Account ID</Label>
+          <Input id="wa-business-id" inputMode="numeric" value={waba} onChange={(event) => setWaba(event.target.value)} required />
+          <Label htmlFor="wa-token">Meta access token</Label>
+          <Input id="wa-token" type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} required />
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={coexistence} onChange={(event) => setCoexistence(event.target.checked)} />
+            This number was onboarded with Meta Business Coexistence
+          </label>
+          <Button size="sm" type="submit" disabled={busy}>{busy ? "Verifying with Meta…" : "Connect office number"}</Button>
+          <p className="text-xs text-muted-foreground">Enter credentials issued for the SIMEX Meta app and your office number.</p>
+        </form>}
+      </CardContent>
+    </Card>
   );
 }
 

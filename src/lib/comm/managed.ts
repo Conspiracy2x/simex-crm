@@ -15,8 +15,18 @@ export type InboxMetadata = Record<
     followUp: string | null;
     canReply: boolean;
     needsReply: boolean;
+    inbox: boolean;
+    account: ConversationAccount;
   }
 >;
+export type LeadContact = { channel: CommChannel; address: string };
+export type ConversationAccount = {
+  name: string;
+  address: string;
+  employee: string | null;
+  status: string;
+};
+export type EmployeeWhatsAppStatus = { employeeId: string; name: string; status: string };
 export type ReusableReply = { id: string; title: string; body: string };
 export type ResponsePerformance = {
   employeeId: string;
@@ -46,6 +56,9 @@ type WorkspaceRPCs = {
     null,
   ];
   comm_inbox_metadata: [{ _ids: string[] }, InboxMetadata];
+  comm_lead_contacts: [{ _lead: string }, LeadContact[]];
+  comm_save_lead_contacts: [{ _lead: string; _entries: LeadContact[] }, null];
+  comm_employee_whatsapp_status: [undefined, EmployeeWhatsAppStatus[]];
   comm_replies: [undefined, ReusableReply[]];
   comm_edit_reply: [{ _id: string | null; _title: string; _body: string; _delete: boolean }, null];
   comm_response_performance: [undefined, ResponsePerformance[]];

@@ -4,8 +4,9 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
 import { MAX_ATTACHMENT_BYTES, toWhatsappRecipient } from "./rules";
 import { parseWhatsAppChange } from "./whatsapp-payload";
-import { metaPhoneIds, whatsappOrganization, whatsappProvider } from "./meta-whatsapp.server";
-import { downloadWhatsAppMedia, sendWhatsApp, waErrorMessage, waRequest } from "./whatsapp.server";
+import { whatsappOrganization, type EmployeeMeta } from "./meta-whatsapp.server";
+import { loadEmployeeWhatsApp } from "./employee-whatsapp.server";
+import { downloadWhatsAppMedia, sendWhatsApp, waErrorMessage } from "./whatsapp.server";
 
 type EventRow = {
   id: string;
@@ -14,6 +15,7 @@ type EventRow = {
   payload: Json;
   processed_at: string | null;
   attempts: number;
+  organization_id?: string | null;
 };
 
 export function backoffMinutes(attempts: number) {
@@ -24,46 +26,66 @@ function safeName(name: string) {
   return name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "attachment";
 }
 
-function accountPhone(settings: unknown) {
-  const id = (settings as Record<string, unknown> | null)?.["phone_number_id"];
-  return typeof id === "string" ? id : undefined;
+function entryBusinessId(payload: Json) {
+  const entry = (payload as { entry?: { id?: string }[] } | null)?.entry?.[0]?.id;
+  return typeof entry === "string" && /^\d+$/.test(entry) ? entry : null;
 }
 
-async function whatsappAccount(phoneNumberId: string | null, statusesOnly: boolean) {
-  const organizationId = whatsappOrganization();
-  const direct = whatsappProvider() === "meta";
-  if (direct && (!phoneNumberId || !metaPhoneIds().includes(phoneNumberId))) return null;
+async function whatsappAccounts(phone: string, waba: string | null, legacy: boolean) {
   let query = supabaseAdmin
     .from("comm_accounts")
-    .select("id, organization_id, address, settings, status")
-    .eq("organization_id", organizationId)
-    .eq("channel", "whatsapp");
-  if (!statusesOnly) query = query.neq("status", "disconnected");
+    .select("id, organization_id, address, settings, status, owner_id")
+    .eq("channel", "whatsapp")
+    .eq("settings->>phone_number_id", phone);
+  if (legacy) query = query.eq("organization_id", whatsappOrganization()).is("owner_id", null);
+  else if (waba) query = query.eq("settings->>waba_id", waba);
+  else return [];
   const { data, error } = await query;
   if (error) throw new Error("WhatsApp account lookup failed");
-  const matches = (data ?? []).filter(
-    (a) => !phoneNumberId || accountPhone(a.settings) === phoneNumberId,
-  );
-  if (matches.length > 1) throw new Error("WhatsApp account configuration is ambiguous");
-  return matches[0] ?? null;
+  return data ?? [];
 }
 
 /** Applies one stored delivery. Throws when it must be retried. */
 export async function applyEvent(row: EventRow) {
   const parsed = parseWhatsAppChange(row.event, row.payload);
-  const orgId = whatsappOrganization();
-  const hasMessages = parsed.messages.length > 0 || parsed.accountEvent !== null;
-  const account =
-    hasMessages || parsed.statuses.length
-      ? await whatsappAccount(parsed.phoneNumberId, !hasMessages)
-      : null;
-  if ((hasMessages || parsed.statuses.length) && !account) {
-    throw new Error("No matching WhatsApp account in the configured organization");
+  const legacy = !row.delivery_id.startsWith("meta:");
+  const accounts =
+    parsed.phoneNumberId &&
+    (parsed.messages.length || parsed.statuses.length || parsed.accountEvent)
+      ? await whatsappAccounts(parsed.phoneNumberId, entryBusinessId(row.payload), legacy)
+      : [];
+  if (
+    !legacy &&
+    parsed.phoneNumberId &&
+    entryBusinessId(row.payload) &&
+    accounts.length === 0 &&
+    (parsed.messages.length || parsed.statuses.length) &&
+    row.attempts < 10
+  ) {
+    throw new Error("Waiting for the verified office account to finish connecting.");
   }
+  const live = accounts.filter((entry) => entry.owner_id && entry.status !== "disconnected");
+  if (live.length > 1) throw new Error("Office WhatsApp number matches multiple active accounts.");
+  const account = live[0];
+  const orgId = account?.organization_id ?? accounts[0]?.organization_id ?? row.organization_id;
   for (const [i, s] of parsed.statuses.entries()) {
-    if (!account) break;
+    if (!accounts.length) continue;
+    const { data: known, error: messageError } = await supabaseAdmin
+      .from("comm_messages")
+      .select("account_id")
+      .eq("provider_message_id", s.provider_message_id)
+      .in(
+        "account_id",
+        accounts.map((item) => item.id),
+      )
+      .limit(2);
+    if (messageError) throw new Error("WhatsApp delivery status could not be matched.");
+    // Do not update either history if the provider ID is ambiguous.
+    const target =
+      known?.length === 1 ? known[0]?.account_id : known?.length === 0 ? account?.id : undefined;
+    if (!target) continue;
     const { error } = await workspaceRpc(supabaseAdmin, "comm_record_account_status", {
-      _account: account.id,
+      _account: target,
       _delivery: row.delivery_id,
       _idx: i,
       _pid: s.provider_message_id,
@@ -74,7 +96,7 @@ export async function applyEvent(row: EventRow) {
     });
     if (error) throw new Error(`Status update failed: ${error.message}`);
   }
-  if (account && hasMessages) {
+  if (account && (parsed.messages.length || parsed.accountEvent)) {
     for (const m of parsed.messages) {
       const { error } = await supabaseAdmin.rpc("comm_ingest", {
         _account: account.id,
@@ -103,7 +125,11 @@ export async function applyEvent(row: EventRow) {
     }
   }
   if (parsed.errors.length)
-    console.error("WhatsApp account notice", row.delivery_id, JSON.stringify(parsed.errors));
+    console.error(
+      "WhatsApp account reported provider errors",
+      row.delivery_id,
+      parsed.errors.length,
+    );
   const { error } = await supabaseAdmin
     .from("whatsapp_webhook_events")
     .update({
@@ -139,11 +165,9 @@ export async function runRecovery(
   opts: { events?: number; media?: number; deadline?: number; excludeEventIds?: string[] } = {},
 ) {
   const deadline = opts.deadline ?? Date.now() + 8000;
-  const organizationId = whatsappOrganization();
   let query = supabaseAdmin
     .from("whatsapp_webhook_events")
-    .select("id, delivery_id, event, payload, processed_at, attempts")
-    .or(`organization_id.is.null,organization_id.eq.${organizationId}`)
+    .select("id, delivery_id, event, payload, processed_at, attempts, organization_id")
     .is("processed_at", null)
     .lte("next_attempt_at", new Date().toISOString())
     .order("next_attempt_at")
@@ -163,8 +187,10 @@ export async function runRecovery(
 export async function processPendingMedia(limit: number, deadline: number) {
   const { data } = await supabaseAdmin
     .from("comm_attachments")
-    .select("id, organization_id, message_id, file_name, mime_type, provider_media_id, attempts")
-    .eq("organization_id", whatsappOrganization())
+    .select(
+      "id, organization_id, message_id, file_name, mime_type, provider_media_id, attempts, comm_messages!inner(account_id, comm_accounts!inner(status))",
+    )
+    .eq("comm_messages.comm_accounts.status", "connected")
     .eq("status", "pending")
     .not("provider_media_id", "is", null)
     .lte("next_attempt_at", new Date().toISOString())
@@ -174,7 +200,13 @@ export async function processPendingMedia(limit: number, deadline: number) {
   for (const a of data ?? []) {
     if (Date.now() > deadline) break;
     try {
-      const r = await downloadWhatsAppMedia(a.provider_media_id!, MAX_ATTACHMENT_BYTES);
+      const link = a.comm_messages as unknown as { account_id: string };
+      const credentials = await loadEmployeeWhatsApp(link.account_id);
+      const r = await downloadWhatsAppMedia(
+        a.provider_media_id!,
+        MAX_ATTACHMENT_BYTES,
+        credentials,
+      );
       if (r.tooLarge) {
         await supabaseAdmin
           .from("comm_attachments")
@@ -252,7 +284,7 @@ export async function sendPreparedWhatsApp(messageId: string, template: Template
   const { data: msg, error } = await supabaseAdmin
     .from("comm_messages")
     .select(
-      "id, body, organization_id, account_id, conversation_id, comm_conversations!inner(contact_address), comm_attachments(id, bucket, storage_path, file_name, mime_type)",
+      "id, body, sender_id, organization_id, account_id, conversation_id, comm_conversations!inner(contact_address), comm_attachments(id, bucket, storage_path, file_name, mime_type)",
     )
     .eq("id", messageId)
     .single();
@@ -261,32 +293,10 @@ export async function sendPreparedWhatsApp(messageId: string, template: Template
     (msg.comm_conversations as unknown as { contact_address: string }).contact_address,
   );
   let payload: Record<string, unknown>;
-  let phone: string | undefined;
+  let credentials: EmployeeMeta;
   try {
-    if (msg.organization_id !== whatsappOrganization())
-      throw new Error("WhatsApp is not available for this organization");
-    const { data: account } = await supabaseAdmin
-      .from("comm_accounts")
-      .select("status, settings")
-      .eq("organization_id", msg.organization_id)
-      .eq("channel", "whatsapp")
-      .eq("id", msg.account_id)
-      .maybeSingle();
-    phone = accountPhone(account?.settings);
-    if (
-      account?.status !== "connected" ||
-      (whatsappProvider() === "meta" && (!phone || !metaPhoneIds().includes(phone)))
-    ) {
-      throw new Error("Connect the configured business number before sending");
-    }
-    if (whatsappProvider() === "lovable") {
-      const connection = await waRequest("/phone_number?fields=id");
-      if (!connection.ok || (connection.body as { id?: string } | null)?.id !== phone) {
-        throw new Error(
-          "The Lovable connector number changed. Ask the Developer to reconnect it in SIMEX CRM.",
-        );
-      }
-    }
+    if (!msg.sender_id) throw new Error("The employee responsible for this send is unavailable.");
+    credentials = await loadEmployeeWhatsApp(msg.account_id, msg.sender_id);
     const att = msg.comm_attachments?.[0];
     if (template) {
       payload = {
@@ -334,13 +344,25 @@ export async function sendPreparedWhatsApp(messageId: string, template: Template
   }
   let r;
   try {
-    r = await sendWhatsApp(payload, phone);
+    r = await sendWhatsApp(payload, credentials);
   } catch {
     const message = "WhatsApp did not confirm the send. Check the conversation before retrying.";
     await markOutbound(messageId, null, false, message);
     return { ok: false as const, error: message };
   }
   if (!r.ok) {
+    const errorCode = (r.body as { error?: { code?: number } } | null)?.error?.code;
+    if (r.status === 401 || errorCode === 190 || errorCode === 102) {
+      await supabaseAdmin
+        .from("comm_accounts")
+        .update({
+          status: "error",
+          last_error: "Meta rejected the access token. Reconnect this office number.",
+        })
+        .eq("id", msg.account_id)
+        .eq("owner_id", msg.sender_id)
+        .eq("status", "connected");
+    }
     const m = waErrorMessage(r);
     await markOutbound(messageId, null, false, m);
     return { ok: false as const, error: m };

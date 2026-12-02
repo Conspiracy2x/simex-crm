@@ -6,30 +6,32 @@ import { missingWorkspace, workspaceRpc } from "./managed";
 
 export type CommAccount = Tables<"comm_accounts">;
 export type Conversation = Tables<"comm_conversations">;
-export type CommMessage = Tables<"comm_messages"> & { comm_attachments: Tables<"comm_attachments">[] };
+export type CommMessage = Tables<"comm_messages"> & { sender_display_name?: string | null; comm_attachments: Tables<"comm_attachments">[] };
 export type CommAttachment = Tables<"comm_attachments">;
 export type Channel = "whatsapp" | "email";
 
+async function listCommAccounts() {
+  const { data, error } = await supabase.from("comm_accounts").select("*").order("channel").order("created_at");
+  if (error) throw error;
+  return data ?? [];
+}
+
 export const commAccountsOptions = queryOptions({
   queryKey: ["comm", "accounts"],
-  queryFn: async () => {
-    const { data, error } = await supabase
-      .from("comm_accounts")
-      .select("*")
-      .order("channel")
-      .order("created_at");
-    if (error) throw error;
-    return data ?? [];
-  },
+  queryFn: listCommAccounts,
 });
 
 export const conversationsOptions = queryOptions({
   queryKey: ["comm", "conversations"],
   queryFn: async () => {
+    const accounts = await listCommAccounts();
+    const eligible = accounts.filter((a) => a.channel === "whatsapp" ? !!a.owner_id : !a.owner_id);
+    if (!eligible.length) return { conversations: [], reads: new Map<string, string>(), archived: new Map<string, string>(), metadata: {} };
     const [{ data, error }, { data: reads, error: e2 }] = await Promise.all([
       supabase
         .from("comm_conversations")
         .select("*, leads!comm_conversations_lead_id_fkey(owner_id)")
+        .in("account_id", eligible.map((a) => a.id))
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(500),
       supabase.from("comm_reads").select("conversation_id, last_read_at, archived_at"),

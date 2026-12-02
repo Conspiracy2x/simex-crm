@@ -1,6 +1,12 @@
 /** WhatsApp Business transport, with a legacy connector fallback for cutover. */
 import { createServerOnlyFn } from "@tanstack/react-start";
-import { metaMediaRequest, metaRequest, whatsappProvider } from "./meta-whatsapp.server";
+import {
+  employeeMetaTarget,
+  metaMediaRequest,
+  metaRequest,
+  whatsappProvider,
+  type EmployeeMeta,
+} from "./meta-whatsapp.server";
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/whatsapp";
 
@@ -22,12 +28,14 @@ export type WaResult = { ok: boolean; status: number; body: unknown; text: strin
 export async function waRequest(
   path: string,
   init: RequestInit = {},
-  selected?: string,
+  selected?: string | EmployeeMeta,
 ): Promise<WaResult> {
   const target =
-    whatsappProvider() === "meta"
-      ? metaRequest(path, selected)
-      : { url: `${GATEWAY_URL}${path}`, headers: waHeaders() };
+    typeof selected === "object"
+      ? employeeMetaTarget(path, selected)
+      : whatsappProvider() === "meta"
+        ? metaRequest(path, selected)
+        : { url: `${GATEWAY_URL}${path}`, headers: waHeaders() };
   const headers = new Headers(target.headers);
   new Headers(init.headers).forEach((value, name) => headers.set(name, value));
   const res = await fetch(target.url, {
@@ -57,7 +65,10 @@ export function waErrorMessage(r: WaResult, action = "rejected the message") {
   return `WhatsApp ${action} (${r.status}${err?.code ? `, code ${err.code}` : ""}): ${msg || "no details"}`;
 }
 
-export async function sendWhatsApp(payload: Record<string, unknown>, selected?: string) {
+export async function sendWhatsApp(
+  payload: Record<string, unknown>,
+  selected?: string | EmployeeMeta,
+) {
   return waRequest(
     "/messages",
     {
@@ -94,16 +105,20 @@ export async function readBounded(res: Response, maxBytes: number) {
   return out;
 }
 
-export async function downloadWhatsAppMedia(mediaId: string, maxBytes: number) {
-  const meta = await waRequest(`/media/${encodeURIComponent(mediaId)}`);
+export async function downloadWhatsAppMedia(
+  mediaId: string,
+  maxBytes: number,
+  account?: EmployeeMeta,
+) {
+  const meta = await waRequest(`/media/${encodeURIComponent(mediaId)}`, {}, account);
   if (!meta.ok) throw new Error(`Media lookup failed (${meta.status})`);
   const info = meta.body as { url?: string; mime_type?: string; file_size?: number } | null;
   if (!info?.url) throw new Error("Media URL missing");
   if (info.file_size && info.file_size > maxBytes)
     return { tooLarge: true as const, size: info.file_size };
   const target =
-    whatsappProvider() === "meta"
-      ? metaMediaRequest(info.url)
+    account || whatsappProvider() === "meta"
+      ? metaMediaRequest(info.url, account)
       : {
           url: `${GATEWAY_URL}/media_download`,
           headers: waHeaders({ "X-WhatsApp-Media-URL": info.url }),

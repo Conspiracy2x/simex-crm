@@ -1,113 +1,84 @@
-# Communications configuration
+# Lead-centric communications
 
-## Workspace upgrade
+## Staging and migration
 
-The application expects the managed company communications schema on its target Supabase project.
-Review [managed-workspace.sql](./communications/managed-workspace.sql) with the connected Lovable
-project. Have Lovable generate the migration according to AGENTS.md and apply it only to an
-isolated Supabase environment for the first run. The proposal lives outside the managed migrations
-directory. No existing migration should be edited.
+Review [managed-workspace.sql](./communications/managed-workspace.sql) in Lovable and generate the
+managed migration according to AGENTS.md. The proposal replaces the unapplied centralized WhatsApp
+proposal. It assumes the two existing communications migrations (20261201071851 and 20261201081445),
+the existing lead and reminder schema, and no application of the earlier proposal. Apply and test
+in an isolated Supabase environment first.
 
-Important migration behavior:
+- Historical shared WhatsApp senders are archived with their original messages, lead links, timestamps,
+  and attachments. A verified employee can reconnect the number to a separate employee-owned account.
+  Unlinked legacy conversations are withheld from developer and employee inboxes.
+- Private legacy email accounts are disconnected. Credentials and messages are retained, and personal
+  email history remains private to its original owner. Connect a distinct corporate mailbox.
+- Employee WhatsApp account rows survive employee removal. The employee name on account history
+  and the sender on existing and new messages are preserved. Suspended employees cannot use their
+  connection. Begin employee onboarding after the schema is in place.
+- The existing lead-transfer workflow remains the authority for ownership, team and collaborator
+  access. It already reassigns applicable open tasks and preserves completed work. Communications
+  history uses the same live access checks. Realtime sends an organization-scoped invalidation
+  signal without publishing messages or lead details.
+- Email grants remain Developer-managed and start at No Access for non-Developers. A Developer can
+  restrict corporate email conversations. A lead-linked conversation also follows lead access.
+- Additional normalized phone numbers and email addresses are scoped to the lead. Multiple leads can
+  share an address. Ambiguous matches remain unlinked until corrected by an authorized user.
 
-- Shared WhatsApp and email grants start at **No Access** for non-Developers. The Developer can set
-  View Only or Full Communication separately. Configure grants before handing the workspace to staff.
-- Existing personal mailbox accounts are retired and their stored passwords removed. The original owner
-  can read their existing personal history if granted email access. Those threads do not become shared.
-  Use a distinct company mailbox address. Save a staging snapshot and review the legacy inventory
-  before applying the migration. A rollback cannot restore deleted mailbox credentials from the app.
-- Existing company conversations remain on their original sender records. A switch disconnects the
-  previous account and preserves its history. The inbox's Sender account filter includes historical accounts.
-- Assignments are responsibility labels. Lead permissions and conversation restrictions combine with
-  channel grants. A Developer may grant someone view access without permitting them to reply.
-- Test access, revocation, account switching, sync, follow-ups and delivery receipts with separate
-  Developer, Admin and employee sessions in Vercel Preview before requesting production approval.
+The local PostgreSQL fixture is loaded in this order: the disposable foundation fixture
+(`tests/integration/communications-workspace-foundation.sql`), the two existing communications
+migrations, the workspace proposal, then `tests/integration/communications-workspace-roles.sql`.
+Use an empty test database. Run the real application integration suite against isolated Supabase
+before release.
 
-The local SQL integration fixture uses a disposable PostgreSQL instance. Apply
-`tests/integration/communications-workspace-foundation.sql`, both existing communications migrations
-(`20261201071851` and `20261201081445`), the workspace proposal above, then
-`tests/integration/communications-workspace-roles.sql`. The fixture creates stub platform roles and
-simplified tables. Run it in a fresh test database only and use real staging Supabase for full integration.
+## Official office WhatsApp setup
 
-## Deployment and provider selection
+1. Set the SIMEX Meta app's server-only `META_WHATSAPP_APP_ID`, `META_WHATSAPP_APP_SECRET`,
+   `META_WHATSAPP_API_VERSION`, and `META_WHATSAPP_VERIFY_TOKEN` in the deployment environment.
+   Configure the verified callback at `/api/public/whatsapp/webhook` and subscribe to WhatsApp
+   message and delivery events. Enable supported coexistence events in Meta as appropriate.
+2. Register each office number with Meta Cloud API. For Business Coexistence, complete Meta's eligible
+   WhatsApp Business app onboarding. This workspace connects already authorized numbers. It does not
+   enroll phone numbers or run Embedded Signup from the CRM.
+3. The employee signs in to SIMEX CRM and enters their Meta Phone Number ID, WhatsApp Business Account
+   ID and a token authorized for the CRM's Meta app. Limit token access to that employee's legitimate
+   business assets. The server checks the number and WABA through Meta, subscribes the app, and
+   accepts the connection only after it sees the configured app subscription.
+4. Test inbound messages, outbound sends, read/delivery updates, media, and approved templates.
+   For Coexistence, explicitly check CRM sends and mobile message echoes for the same number.
+   History import availability and coverage depend on Meta's onboarding and policy.
+5. Use a fresh browser profile, sign in to the CRM, and repeat the connection and send test on
+   the Vercel preview domain. The employee flow calls official Meta endpoints using the validated
+   per-account token. It does not require Lovable to supply a key or an editor session.
 
-SIMEX CRM uses a Supabase session on the published hostname. Provider keys are read at call time
-from the server. The Lovable editor can use its preview auth broker and connector. Vercel can use
-direct Meta and does not need a Lovable session or Lovable key for that mode.
+The browser submits credentials over HTTPS. Only encrypted per-account ciphertext is kept in the
+server-only Supabase secret table. Set `COMM_MAILBOX_ENCRYPTION_KEY` to the stable 32-byte base64url
+key used by v3 encryption. WhatsApp binds ciphertext to organization, employee, WABA and phone;
+corporate email binds it to the mailbox settings. Keep the key out of browser build variables.
+`COMM_CREDENTIALS_KEY` is only for legacy v1 mailbox records. Legacy v2 still uses its original
+service-role key for decoding.
 
-Configure the following per environment. Use the public and server Supabase variables from
-[Deployment](./DEPLOYMENT.md). Keep the service-role key and the following credentials server-only.
+If Lovable-forwarded legacy receipts are still needed during cutover, retain its existing archive
+settings for those deliveries only. Lovable editor preview and the Vercel deployment can both use
+direct Meta for employee accounts. Never reuse a production credential in a preview environment.
 
-| Setting | Purpose |
-| --- | --- |
-| `WHATSAPP_PROVIDER` | `meta` (default) for direct Cloud API or `lovable` for the existing connector. |
-| `WHATSAPP_ORGANIZATION_ID` | UUID of the SIMEX organization in the environment's Supabase project. Required for either provider. |
-| `META_WHATSAPP_API_VERSION` | Supported Graph API version for your Meta app, in the format `v<number>.0`. |
-| `META_WHATSAPP_WABA_ID`, `META_WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Business Account and phone resource IDs in Meta. The runtime and webhook identity are scoped to these IDs. |
-| `META_WHATSAPP_ADDITIONAL_PHONE_IDS` | Optional comma-separated registered numbers in the same WABA, selectable by the Developer. |
-| `META_WHATSAPP_ACCESS_TOKEN` | Server token for the approved business account, with permissions for the message and template operations you use. |
-| `META_WHATSAPP_APP_SECRET`, `META_WHATSAPP_VERIFY_TOKEN` | Meta app secret used to verify signed deliveries and a distinct secret you choose for callback verification. |
-| `META_WHATSAPP_COEXISTENCE` | Optional. Set `true` only after confirming the number supports phone-app coexistence. |
-| `LOVABLE_API_KEY`, `WHATSAPP_API_KEY` | Required only in connector mode. Configure them on the backend serving that preview. The connector connection key also verifies its forwarded deliveries. |
-| `COMM_MAILBOX_ENCRYPTION_KEY` | A stable 32-byte random key encoded as unpadded base64url. Use it for new mailbox credentials, and keep a secure recovery copy. |
-| `COMM_CREDENTIALS_KEY` | Original v1 mailbox key if v1 records still exist. v2 passwords continue to use the exact original `SUPABASE_SERVICE_ROLE_KEY` for decryption. |
-| `COMM_IMAP_ENDPOINTS`, `COMM_SMTP_ENDPOINTS` | Optional comma-separated allowlists of approved exact `host:port` pairs. The defaults cover the configured SIMEX hosting mailbox and Gmail. Setting an override replaces that list for its protocol. |
+## Corporate email
 
-### Direct Meta setup and verification
+Only the Developer connects or switches the corporate sender and manages email grants. Authorized
+employees sign in to SIMEX CRM and use the connected sender. The employee who sent each outgoing
+message is recorded. Provide the company IMAP/SMTP server and supported password or app password.
+Microsoft 365 OAuth is outside the existing IMAP/SMTP connector. Supabase Auth mail for login links
+and password resets is configured independently.
 
-1. Start with a test WABA/number and isolated Supabase. Set the direct Meta values in Vercel
-   Preview. Use the app's approved API version and server token.
-2. Register `https://<preview-host>/api/public/whatsapp/webhook` as the Meta callback, set the
-   verification token, and subscribe the app to the intended WABA events. The GET challenge
-   and POST signature are separate. If Preview has deployment protection, use an approved
-   staging callback that Meta can reach.
-3. Sign into the CRM as the Developer. Open Communications settings, then connect or
-   refresh the configured business number. The existing registration is reused when its address
-   matches. Keep the provider identity and organization aligned if you migrate a number.
-4. Receive a real message, send a reply and a test template, review delivery receipts and media,
-   and try a repeated delivery. Verify phone-app echoes and history separately if the number is
-   eligible for coexistence. Verify the same published hostname from a fresh browser profile.
-5. Promote only after those checks pass. Preserve the Lovable test connection for editor work.
-   If rollback is needed, select `lovable`, restore that environment's connector variables and
-   point the connector at the appropriate callback. Coordinate active subscriptions during cutover.
+## Scheduled sync
 
-The literal legacy error `LOVABLE_API_KEY is not configured` indicates the server selected
-connector mode and lacks its runtime key. A fresh private window needs a CRM sign-in. Direct Meta
-production uses its own server variables and reports missing Meta config separately.
+For unattended sync, set a server-only `CRON_SECRET` of at least 32 characters and configure an
+approved scheduler to send GET with `Authorization: Bearer <secret>` to
+`/api/internal/communications/sync`. The endpoint handles corporate email and durable WhatsApp
+recovery. A schedule is not installed automatically.
 
-### Mailboxes
+## Provider references
 
-The company mailbox uses encrypted IMAP/SMTP. Employees send through the centrally connected
-mailbox and sign into the CRM only. Supabase Auth mail is a separate configuration for verification
-and reset emails. Verify IMAP 993, SMTP 465/587 and TLS with a dedicated staging mailbox. Use a
-provider-supported app password where required. Microsoft 365 OAuth is outside the current
-IMAP/SMTP connector.
-
-Existing v1/v2 passwords can still be read with their original keys and an approved provider
-endpoint. A newly connected or reconnected mailbox uses v3 and binds its encrypted password to the
-organization, owner, mailbox address, username and approved server endpoints. If a v2 service key
-must rotate, plan a controlled reconnect or re-encryption with the original key available first.
-Never change an approved mail endpoint without checking its ownership and network destination.
-
-## Scheduled synchronization
-
-Inbox refresh syncs the visible company mailbox. The server also provides a dedicated handler for
-unattended sync and pending WhatsApp recovery at `/api/internal/communications/sync`. Set a
-server-only `CRON_SECRET` of at least 32 characters and configure an approved scheduler to send
-`GET` with an `Authorization: Bearer <secret>` header. Add a Vercel Cron entry only after confirming
-the deployment plan supports the desired cadence. No schedule is created by default.
-
-## Follow-ups and delivery
-
-The database workspace migration extends the existing hourly CRM reminder job to send one
-deduplicated follow-up notice to each eligible assignee. No new database cron schedule is required.
-Direct Meta mode switches between configured phone numbers in the same business account. For
-Lovable connector mode, change the linked number in Lovable and reconnect from the Developer workspace.
-Webhook delivery and SMTP acceptance are distinct from the customer reading a message. Verify live
-provider delivery and receipts in staging, including old-account receipts after a switch.
-
-## References
-
-- [Meta WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/)
-- [Meta webhook verification](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
-- [Vercel SMTP transport](https://vercel.com/kb/guide/serverless-functions-and-smtp)
+- [Meta Cloud API phone numbers](https://www.postman.com/meta/whatsapp-business-platform/request/e9ady51/get-phone-numbers)
+- [Meta WABA subscriptions](https://www.postman.com/meta/whatsapp-business-platform/request/26gui66/subscribe-to-a-waba)
+- [Vercel Cron security](https://vercel.com/docs/cron-jobs/manage-cron-jobs)

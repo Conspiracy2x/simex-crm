@@ -354,7 +354,7 @@ export function LeadFormDialog({
                 }
               >
                 {gpsPending && "Finding your location…"}
-                {!gpsPending && location.kind === "short" && "Looking up the locality��"}
+                {!gpsPending && location.kind === "short" && "Looking up the locality…"}
                 {!gpsPending && location.kind === "invalid" && location.message}
                 {!gpsPending &&
                   location.kind === "ready" &&

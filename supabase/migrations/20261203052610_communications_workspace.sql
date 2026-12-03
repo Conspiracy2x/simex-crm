@@ -1,4 +1,4 @@
--- Review in Lovable and generate a managed migration from this proposal.
+-- Install the lead-centric Communications workspace.
 -- Requires the two existing communications migrations.
 BEGIN;
 

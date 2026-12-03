@@ -2,11 +2,11 @@
 
 ## Staging and migration
 
-Review [managed-workspace.sql](./communications/managed-workspace.sql) in Lovable and generate the
-managed migration according to AGENTS.md. The proposal replaces the unapplied centralized WhatsApp
-proposal. It assumes the two existing communications migrations (20261201071851 and 20261201081445),
-the existing lead and reminder schema, and no application of the earlier proposal. Apply and test
-in an isolated Supabase environment first.
+The [Communications workspace migration](../supabase/migrations/20261203052610_communications_workspace.sql)
+requires the existing communications migrations `20261201071851` and `20261201081445` and the existing
+lead and reminder schema. Apply it once through the Supabase migration workflow. Before a production
+rollout, verify the migration history and target project, confirm a current backup, and obtain explicit
+approval for the production schema change.
 
 - Historical shared WhatsApp senders are archived with their original messages, lead links, timestamps,
   and attachments. A verified employee can reconnect the number to a separate employee-owned account.
@@ -27,9 +27,9 @@ in an isolated Supabase environment first.
 
 The local PostgreSQL fixture is loaded in this order: the disposable foundation fixture
 (`tests/integration/communications-workspace-foundation.sql`), the two existing communications
-migrations, the workspace proposal, then `tests/integration/communications-workspace-roles.sql`.
-Use an empty test database. Run the real application integration suite against isolated Supabase
-before release.
+migrations, the workspace migration, then `tests/integration/communications-workspace-roles.sql`.
+Use an empty test database. Run the real application integration suite with a local or isolated
+Supabase instance and synthetic accounts.
 
 ## Official office WhatsApp setup
 

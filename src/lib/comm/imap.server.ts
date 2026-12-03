@@ -33,7 +33,9 @@ export class ImapClient {
       this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d;
       this.pump();
     });
-    sock.on("error", (e) => this.fail(new ImapError(`Mail server connection failed: ${e.message}`)));
+    sock.on("error", (e) =>
+      this.fail(new ImapError(`Mail server connection failed: ${e.message}`)),
+    );
     sock.on("close", () => this.fail(new ImapError("Mail server closed the connection")));
   }
 
@@ -119,34 +121,36 @@ export class ImapClient {
     if (this.closed) return Promise.reject(this.failure ?? new ImapError("Connection closed"));
     if (this.pending) return Promise.reject(new ImapError("Another command is running"));
     const tag = `A${++this.tagN}`;
-    return new Promise<{ status: string; text: string; untagged: Untagged[] }>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending = null;
-        reject(new ImapError("Mail server timed out"));
-        this.destroy();
-      }, opts.timeoutMs ?? 30000);
-      this.pending = {
-        tag,
-        untagged: [],
-        resolve: (v) => {
-          clearTimeout(timer);
-          resolve(v);
-        },
-        reject: (e) => {
-          clearTimeout(timer);
-          reject(e);
-        },
-        ...(opts.literal
-          ? {
-              onContinue: () => {
-                this.sock.write(opts.literal!);
-                this.sock.write("\r\n");
-              },
-            }
-          : {}),
-      };
-      this.sock.write(`${tag} ${command}\r\n`);
-    });
+    return new Promise<{ status: string; text: string; untagged: Untagged[] }>(
+      (resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pending = null;
+          reject(new ImapError("Mail server timed out"));
+          this.destroy();
+        }, opts.timeoutMs ?? 30000);
+        this.pending = {
+          tag,
+          untagged: [],
+          resolve: (v) => {
+            clearTimeout(timer);
+            resolve(v);
+          },
+          reject: (e) => {
+            clearTimeout(timer);
+            reject(e);
+          },
+          ...(opts.literal
+            ? {
+                onContinue: () => {
+                  this.sock.write(opts.literal!);
+                  this.sock.write("\r\n");
+                },
+              }
+            : {}),
+        };
+        this.sock.write(`${tag} ${command}\r\n`);
+      },
+    );
   }
 
   async run(command: string, opts?: { literal?: Buffer; timeoutMs?: number }) {
@@ -210,14 +214,19 @@ export class ImapClient {
   }
 
   async fetchRaw(uid: number, headerOnly = false) {
-    const rows = await this.run(`UID FETCH ${uid} (UID BODY.PEEK[${headerOnly ? "HEADER" : ""}])`, { timeoutMs: 45000 });
+    const rows = await this.run(`UID FETCH ${uid} (UID BODY.PEEK[${headerOnly ? "HEADER" : ""}])`, {
+      timeoutMs: 45000,
+    });
     for (const r of rows) if (r.literals[0] && /UID \d+/i.test(r.text)) return r.literals[0];
     for (const r of rows) if (r.literals[0]) return r.literals[0];
     return null;
   }
 
   async append(folder: string, message: Buffer) {
-    await this.run(`APPEND ${imapQuote(folder)} (\\Seen) {${message.length}}`, { literal: message, timeoutMs: 45000 });
+    await this.run(`APPEND ${imapQuote(folder)} (\\Seen) {${message.length}}`, {
+      literal: message,
+      timeoutMs: 45000,
+    });
   }
 
   async logout() {
@@ -245,6 +254,8 @@ export function pickSentFolder(folders: { flags: string; name: string }[]) {
 
 /** IMAP SINCE dates are day-month-year in English. */
 export function imapDate(d: Date) {
-  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
+  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][
+    d.getUTCMonth()
+  ];
   return `${d.getUTCDate()}-${m}-${d.getUTCFullYear()}`;
 }

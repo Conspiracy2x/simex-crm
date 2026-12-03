@@ -29,15 +29,22 @@ function ForgotPassword() {
     e.preventDefault();
     const email = String(new FormData(e.currentTarget).get("email") ?? "").trim();
     setBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
     setBusy(false);
     if (error) return void toast.error(error.message);
     setSent(true);
   }
   return (
-    <AuthLayout title="Reset your password" subtitle="We'll email you a secure link to choose a new password.">
+    <AuthLayout
+      title="Reset your password"
+      subtitle="We'll email you a secure link to choose a new password."
+    >
       {sent ? (
-        <p className="rounded-xl border bg-card p-5 text-sm">If an account exists for that email, a reset link is on its way.</p>
+        <p className="rounded-xl border bg-card p-5 text-sm">
+          If an account exists for that email, a reset link is on its way.
+        </p>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -49,7 +56,12 @@ function ForgotPassword() {
           </Button>
         </form>
       )}
-      <Link to="/auth" className="mt-6 inline-block text-sm font-medium text-primary hover:underline">Back to sign in</Link>
+      <Link
+        to="/auth"
+        className="mt-6 inline-block text-sm font-medium text-primary hover:underline"
+      >
+        Back to sign in
+      </Link>
     </AuthLayout>
   );
 }

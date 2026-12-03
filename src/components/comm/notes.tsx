@@ -12,7 +12,13 @@ import { notesOptions } from "@/lib/comm/data";
 import { Section, fmtDate } from "@/components/crm/common";
 
 /** Shared internal notes on a conversation. They stay inside the CRM and are never sent to the customer. */
-export function ConversationNotes({ conversationId, canWrite }: { conversationId: string; canWrite: boolean }) {
+export function ConversationNotes({
+  conversationId,
+  canWrite,
+}: {
+  conversationId: string;
+  canWrite: boolean;
+}) {
   const me = useMe();
   const people = usePeopleMap();
   const qc = useQueryClient();
@@ -23,7 +29,10 @@ export function ConversationNotes({ conversationId, canWrite }: { conversationId
   async function add() {
     if (!canWrite || !text.trim()) return;
     setBusy(true);
-    const { error } = await supabase.rpc("comm_add_note", { _conversation: conversationId, _body: text });
+    const { error } = await supabase.rpc("comm_add_note", {
+      _conversation: conversationId,
+      _body: text,
+    });
     setBusy(false);
     if (error) return void toast.error(errMsg(error));
     setText("");
@@ -38,7 +47,8 @@ export function ConversationNotes({ conversationId, canWrite }: { conversationId
   return (
     <Section title="Internal notes">
       <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Lock className="size-3.5 shrink-0" /> Visible to your team in the CRM only — never sent to the customer.
+        <Lock className="size-3.5 shrink-0" /> Visible to your team in the CRM only — never sent to
+        the customer.
       </p>
       {notes.isLoading && <Loader2 className="size-4 animate-spin" />}
       <ul className="space-y-2" data-testid="comm-notes">
@@ -46,9 +56,16 @@ export function ConversationNotes({ conversationId, canWrite }: { conversationId
           <li key={n.id} className="rounded-md border bg-warning/5 p-2 text-sm">
             <p className="whitespace-pre-wrap break-words">{n.body}</p>
             <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[11px] text-muted-foreground">
-              <span className="truncate">{personName(people.get(n.author_id ?? ""))} · {fmtDate(n.created_at, true)}</span>
+              <span className="truncate">
+                {personName(people.get(n.author_id ?? ""))} · {fmtDate(n.created_at, true)}
+              </span>
               {canWrite && (n.author_id === me.id || me.isOwner) && (
-                <button type="button" aria-label="Delete note" onClick={() => void remove(n.id)} className="hover:text-destructive">
+                <button
+                  type="button"
+                  aria-label="Delete note"
+                  onClick={() => void remove(n.id)}
+                  className="hover:text-destructive"
+                >
                   <Trash2 className="size-3.5" />
                 </button>
               )}
@@ -56,15 +73,23 @@ export function ConversationNotes({ conversationId, canWrite }: { conversationId
           </li>
         ))}
       </ul>
-      {canWrite && <div className="mt-2 grid gap-2">
-        <Textarea aria-label="New internal note" placeholder="Add a note for your team…" rows={2} maxLength={4000}
-          value={text} onChange={(e) => setText(e.target.value)} />
-        <div>
-          <Button size="sm" variant="outline" onClick={add} disabled={busy || !text.trim()}>
-            {busy && <Loader2 className="animate-spin" />} Add note
-          </Button>
+      {canWrite && (
+        <div className="mt-2 grid gap-2">
+          <Textarea
+            aria-label="New internal note"
+            placeholder="Add a note for your team…"
+            rows={2}
+            maxLength={4000}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div>
+            <Button size="sm" variant="outline" onClick={add} disabled={busy || !text.trim()}>
+              {busy && <Loader2 className="animate-spin" />} Add note
+            </Button>
+          </div>
         </div>
-      </div>}
+      )}
     </Section>
   );
 }

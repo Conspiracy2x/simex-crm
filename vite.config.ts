@@ -12,6 +12,12 @@ const supabaseConfiguration: Plugin = {
       env["VITE_SUPABASE_PUBLISHABLE_KEY"],
       ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
     );
+    if (
+      new URL(browser.url).hostname === "mmeqyxtliivvxwzrahtd.supabase.co" &&
+      (command === "serve" || env["VERCEL_ENV"] !== "production")
+    ) {
+      throw new Error("Use a disposable Supabase project for local development and preview.");
+    }
     if (env["VERCEL"] === "1" || env["SUPABASE_URL"] || env["SUPABASE_PUBLISHABLE_KEY"]) {
       const server = readSupabaseConfig(env["SUPABASE_URL"], env["SUPABASE_PUBLISHABLE_KEY"], [
         "SUPABASE_URL",

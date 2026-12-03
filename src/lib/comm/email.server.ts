@@ -197,15 +197,17 @@ async function importOne(
 /** Imports new mail since the stored cursor. First sync brings in the last 30 days (newest 40 per folder). */
 export async function syncMailbox(accountId: string, deadline = Date.now() + 25000) {
   const lockCutoff = new Date(Date.now() - 5 * 60000).toISOString();
-  const { data: locked } = await supabaseAdmin
+  const { data: locked, error: lockError } = await supabaseAdmin
     .from("comm_accounts")
     .update({ sync_status: "syncing" })
     .eq("id", accountId)
     .eq("status", "connected")
     .or(`sync_status.is.null,sync_status.neq.syncing,updated_at.lt.${lockCutoff}`)
     .select("id");
-  if (!locked?.length) return { imported: 0, skipped: true };
+  if (lockError) throw new Error("The mailbox sync could not acquire a database lock.");
+  if (!locked?.length) return { imported: 0, skipped: true, partial: false };
   let imported = 0;
+  let partial = false;
   try {
     const { account, password } = await accountWithPassword(accountId);
     const s = mailSettings(account.settings);
@@ -226,7 +228,10 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         ...(sent ? [[sent, "sent"] as [string, "sent"]] : []),
       ];
       for (const [name, kind] of folders) {
-        if (Date.now() > deadline) break;
+        if (Date.now() > deadline) {
+          partial = true;
+          break;
+        }
         const box = await imap.select(name);
         const prev = cursor[name];
         const fresh = !prev || prev.v !== box.uidValidity;
@@ -236,9 +241,13 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
             )
           : (await imap.search(`UID ${prev.last + 1}:*`)).filter((u) => u > prev.last).slice(0, 40);
         const sizes = await imap.sizes(uids);
+        partial ||= uids.length === 40;
         let last = fresh ? 0 : prev.last;
         for (const uid of uids) {
-          if (Date.now() > deadline) break;
+          if (Date.now() > deadline) {
+            partial = true;
+            break;
+          }
           const big = (sizes.get(uid) ?? 0) > MAX_EMAIL_FETCH_BYTES;
           const raw = await imap.fetchRaw(uid, big);
           if (!raw)
@@ -269,12 +278,13 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
     } finally {
       await imap.logout();
     }
-    await supabaseAdmin
+    const { error: completeError } = await supabaseAdmin
       .from("comm_accounts")
       .update({ sync_status: "idle", last_synced_at: new Date().toISOString(), last_error: null })
       .eq("id", accountId)
       .eq("status", "connected");
-    return { imported, skipped: false };
+    if (completeError) throw new Error("The mailbox sync result could not be saved.");
+    return { imported, skipped: false, partial };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
     await supabaseAdmin

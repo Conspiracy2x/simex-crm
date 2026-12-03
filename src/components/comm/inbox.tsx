@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Inbox as InboxIcon, Loader2, PenSquare, RefreshCw, Search, Settings2 } from "lucide-react";
@@ -11,16 +11,36 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { refreshCommunications } from "@/lib/communications.functions";
-import { commAccountsOptions, contactLabel, conversationDetailOptions, conversationsOptions, myDraftsOptions, useCommDoorbell, workspaceAccessOptions, type Conversation } from "@/lib/comm/data";
-import { inFolder, isUnread, type Folder } from "@/lib/comm/rules";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  commAccountsOptions,
+  contactLabel,
+  conversationDetailOptions,
+  conversationsOptions,
+  useCommDoorbell,
+  workspaceAccessOptions,
+} from "@/lib/comm/data";
+import { type Folder, mailboxSyncLabel } from "@/lib/comm/rules";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { ChannelIcon } from "./parts";
 import { Thread } from "./thread";
 import { InfoPanel } from "./info-panel";
 import { NewConversationDialog } from "./new-conversation";
 
-export const INBOX_QUEUES = ["all", "mine", "unassigned", "unread", "needs-reply", "follow-ups"] as const;
+export const INBOX_QUEUES = [
+  "all",
+  "mine",
+  "unassigned",
+  "unread",
+  "needs-reply",
+  "follow-ups",
+] as const;
 type InboxQueue = (typeof INBOX_QUEUES)[number];
 const QUEUE_LABELS: Record<InboxQueue, string> = {
   all: "All Conversations",
@@ -54,14 +74,26 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const qc = useQueryClient();
   const navigate = useNavigate({ from: "/communications/" });
   const access = useQuery(workspaceAccessOptions);
-  const hasAccess = !!access.data && (access.data.email !== "none" || access.data.whatsapp !== "none");
+  const hasAccess =
+    !!access.data && (access.data.email !== "none" || access.data.whatsapp !== "none");
   const canStart = access.data?.email === "full" || access.data?.whatsapp === "full";
   const accounts = useQuery({ ...commAccountsOptions, enabled: hasAccess });
-  const convs = useQuery({ ...conversationsOptions, enabled: hasAccess });
-  const drafts = useQuery({ ...myDraftsOptions, enabled: hasAccess });
-  const detail = useQuery({ ...conversationDetailOptions(search.c), enabled: !!search.c && hasAccess });
+  const detail = useQuery({
+    ...conversationDetailOptions(search.c),
+    enabled: !!search.c && hasAccess,
+  });
   const queue = search.queue ?? (search.mine ? "mine" : search.unread ? "unread" : "all");
   const folder: Folder = search.box ?? "inbox";
+  const convs = useInfiniteQuery({
+    ...conversationsOptions({
+      folder,
+      queue,
+      channel: search.channel === "all" ? null : (search.channel ?? null),
+      account: search.account ?? null,
+      search: search.q ?? "",
+    }),
+    enabled: hasAccess,
+  });
   const refresh = useServerFn(refreshCommunications);
   const [syncing, setSyncing] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -72,114 +104,104 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const setSearch = (patch: Partial<InboxSearch>) =>
     navigate({ to: ".", search: (prev: InboxSearch) => ({ ...prev, ...patch }), replace: true });
 
-  async function sync(manual: boolean) {
+  async function sync() {
     setSyncing(true);
     try {
-      const r = await refresh({ data: { mail: true } });
-      await qc.invalidateQueries({ queryKey: ["comm"] });
-      if (manual) {
-        if (r.errors.length) toast.error(r.errors.join("\n"));
-        else toast.success(r.imported ? `${r.imported} new email${r.imported === 1 ? "" : "s"}` : "Everything is up to date");
-      }
-    } catch (e) {
-      if (manual) toast.error((e as Error).message);
+      const result = await refresh({ data: { mail: true } });
+      await qc.invalidateQueries({ queryKey: ["comm", "conversations"] });
+      await qc.invalidateQueries({ queryKey: ["comm", "accounts"] });
+      if (result.errors.length) toast.error(result.errors.join("\n"));
+      else if (result.state === "current") toast.success(mailboxSyncLabel(result));
+      else toast.info(mailboxSyncLabel(result));
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Communications could not be refreshed.",
+      );
     } finally {
       setSyncing(false);
     }
   }
   useEffect(() => {
-    if (!hasAccess) return;
-    void sync(false);
-    const t = setInterval(() => void sync(false), 120_000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasAccess]);
-  useEffect(() => {
-    const t = setTimeout(() => { if ((search.q ?? "") !== q) setSearch({ q: q || undefined }); }, 250);
+    const t = setTimeout(() => {
+      if ((search.q ?? "") !== q) setSearch({ q: q || undefined });
+    }, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  const accountsById = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data]);
-  const list = useMemo(() => {
-    const term = (search.q ?? "").toLowerCase().trim();
-    const reads = convs.data?.reads ?? new Map<string, string>();
-    const archived = convs.data?.archived ?? new Map<string, string>();
-    const draftMap = drafts.data ?? new Map<string, string>();
-    const rows = (convs.data?.conversations ?? [])
-      .map((c) => ({
-        c,
-        unread: isUnread(c.last_inbound_at, reads.get(c.id)),
-        draft: draftMap.has(c.id),
-        assigned: convs.data?.metadata[c.id]?.assigned ?? false,
-        hasAssignment: convs.data?.metadata[c.id]?.hasAssignment ?? false,
-        followUp: convs.data?.metadata[c.id]?.followUp,
-        needsReply: convs.data?.metadata[c.id]?.needsReply ?? false,
-      }))
-      .filter(({ c, unread, draft, assigned, hasAssignment, followUp, needsReply }) =>
-        inFolder(folder, c, { archivedAt: archived.get(c.id), hasDraft: draft }) &&
-        (!search.channel || search.channel === "all" || c.channel === search.channel) &&
-        (!search.account || c.account_id === search.account) &&
-        (queue !== "unread" || unread) &&
-        (queue !== "mine" || assigned) &&
-        (queue !== "unassigned" || !hasAssignment) &&
-        (queue !== "needs-reply" || needsReply) &&
-        (queue !== "follow-ups" || !!followUp) &&
-        (!term ||
-          [c.contact_name, c.contact_address, c.subject, c.last_message_preview].some((v) => (v ?? "").toLowerCase().includes(term))),
-      );
-    const at = (c: Conversation) =>
-      Date.parse((folder === "sent" ? c.last_outbound_at : folder === "drafts" ? draftMap.get(c.id) : c.last_message_at) ?? "") || 0;
-    return rows.sort((a, b) =>
-      (folder === "inbox" ? Number(b.assigned) - Number(a.assigned) : 0) ||
-      (queue === "follow-ups" ? Date.parse(a.followUp ?? "") - Date.parse(b.followUp ?? "") : 0) ||
-      at(b.c) - at(a.c),
-    );
-  }, [convs.data, drafts.data, folder, search.channel, search.account, queue, search.q]);
+  const accountsById = useMemo(
+    () => new Map((accounts.data ?? []).map((a) => [a.id, a])),
+    [accounts.data],
+  );
+  const list = convs.data?.pages.flatMap((page) => page.rows) ?? [];
   const selected = detail.isSuccess ? detail.data?.conversation : undefined;
-  const isArchivedSel = !!selected && !inFolder("inbox", selected, { archivedAt: convs.data?.archived.get(selected.id), hasDraft: false });
-  const noAccounts = accounts.data && accounts.data.filter((a) => a.status !== "disconnected").length === 0;
+  const isArchivedSel = detail.data?.archived ?? false;
+  const noAccounts =
+    accounts.data && accounts.data.filter((a) => a.status !== "disconnected").length === 0;
 
   if (access.isPending) return <Loading />;
   if (access.error) return <ErrorState error={access.error} />;
-  if (!hasAccess) return (
-    <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">
-      {!access.data ? "Company communications require the workspace database update." : "Ask the Developer for WhatsApp or email access."}
-    </div>
-  );
+  if (!hasAccess)
+    return (
+      <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">
+        {!access.data
+          ? "Company communications require the workspace database update."
+          : "Ask the Developer for WhatsApp or email access."}
+      </div>
+    );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b bg-card px-4 py-3 sm:px-6">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold">Communications</h1>
-          <p className="hidden text-sm text-muted-foreground sm:block">WhatsApp and email with clients, linked to your leads.</p>
+          <p className="hidden text-sm text-muted-foreground sm:block">
+            WhatsApp and email with clients, linked to your leads.
+          </p>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button variant="outline" size="icon" onClick={() => sync(true)} disabled={syncing} aria-label="Check for new messages">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => sync()}
+            disabled={syncing}
+            aria-label="Check for new messages"
+          >
             {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           </Button>
           <Button variant="outline" size="icon" asChild aria-label="Communication settings">
-            <Link to="/communications/settings"><Settings2 /></Link>
+            <Link to="/communications/settings">
+              <Settings2 />
+            </Link>
           </Button>
-          <Button disabled={!canStart} onClick={() => setNewOpen(true)}><PenSquare /> <span className="hidden sm:inline">New message</span></Button>
+          <Button disabled={!canStart} onClick={() => setNewOpen(true)}>
+            <PenSquare /> <span className="hidden sm:inline">New message</span>
+          </Button>
         </div>
       </div>
       {noAccounts && (
         <div className="shrink-0 border-b bg-accent/40 px-4 py-2 text-sm sm:px-6">
           No communication accounts are connected yet.{" "}
-          <Link to="/communications/settings" className="font-medium underline">Open settings</Link> to connect WhatsApp or your mailbox.
+          <Link to="/communications/settings" className="font-medium underline">
+            Open settings
+          </Link>{" "}
+          to connect WhatsApp or your mailbox.
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_20rem]">
-        <aside className={cn("flex min-h-0 flex-col border-r bg-card", selected && "hidden lg:flex")} data-testid="comm-list">
+        <aside
+          className={cn("flex min-h-0 flex-col border-r bg-card", selected && "hidden lg:flex")}
+          data-testid="comm-list"
+        >
           <div className="space-y-2 border-b p-3">
             <nav aria-label="Folders" className="grid grid-cols-4 gap-1 rounded-md bg-muted p-1">
               {FOLDERS.map((f) => (
                 <button
                   key={f.value}
                   type="button"
-                  onClick={() => setSearch({ box: f.value === "inbox" ? undefined : f.value, c: undefined })}
+                  onClick={() =>
+                    setSearch({ box: f.value === "inbox" ? undefined : f.value, c: undefined })
+                  }
                   aria-current={folder === f.value ? "page" : undefined}
                   className={cn(
                     "rounded px-1 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
@@ -192,40 +214,90 @@ export function Inbox({ search }: { search: InboxSearch }) {
             </nav>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input aria-label="Search conversations" placeholder="Search name, number, email…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
+              <Input
+                aria-label="Search conversations"
+                placeholder="Search name, number, email…"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                className="pl-8"
+              />
             </div>
-            <ToggleGroup type="single" variant="outline" size="sm" value={search.channel ?? "all"} onValueChange={(v) => v && setSearch({ channel: v === "all" ? undefined : (v as InboxSearch["channel"]) })} className="grid w-full grid-cols-3">
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={search.channel ?? "all"}
+              onValueChange={(v) =>
+                v && setSearch({ channel: v === "all" ? undefined : (v as InboxSearch["channel"]) })
+              }
+              className="grid w-full grid-cols-3"
+            >
               <ToggleGroupItem value="all">All</ToggleGroupItem>
               <ToggleGroupItem value="whatsapp">WhatsApp</ToggleGroupItem>
               <ToggleGroupItem value="email">Email</ToggleGroupItem>
             </ToggleGroup>
-            {(accounts.data?.length ?? 0) > 1 && <Select value={search.account ?? "all"} onValueChange={(value) => setSearch({ account: value === "all" ? undefined : value })}>
-              <SelectTrigger className="w-full" aria-label="Sender account"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="all">All sender accounts</SelectItem>
-                {accounts.data?.map((item) => <SelectItem key={item.id} value={item.id}>{item.address}{item.status === "disconnected" ? " (history)" : ""}</SelectItem>)}
-              </SelectContent>
-            </Select>}
-            <Select value={queue} onValueChange={(value) => setSearch({ queue: value as InboxQueue, mine: undefined, unread: undefined })}>
-              <SelectTrigger aria-label="Conversation queue" className="w-full"><SelectValue /></SelectTrigger>
+            {(accounts.data?.length ?? 0) > 1 && (
+              <Select
+                value={search.account ?? "all"}
+                onValueChange={(value) =>
+                  setSearch({ account: value === "all" ? undefined : value })
+                }
+              >
+                <SelectTrigger className="w-full" aria-label="Sender account">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All sender accounts</SelectItem>
+                  {accounts.data?.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.address}
+                      {item.status === "disconnected" ? " (history)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <Select
+              value={queue}
+              onValueChange={(value) =>
+                setSearch({ queue: value as InboxQueue, mine: undefined, unread: undefined })
+              }
+            >
+              <SelectTrigger aria-label="Conversation queue" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                {INBOX_QUEUES.map((value) => <SelectItem key={value} value={value}>{QUEUE_LABELS[value]}</SelectItem>)}
+                {INBOX_QUEUES.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {QUEUE_LABELS[value]}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {convs.isLoading && <Loading />}
-            {convs.error && <div className="p-3"><ErrorState error={convs.error} /></div>}
+            {convs.error && (
+              <div className="p-3">
+                <ErrorState error={convs.error} />
+              </div>
+            )}
             {list.length === 0 && !convs.isLoading && (
               <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
                 <InboxIcon className="size-8" />
-                {folder === "drafts" ? "No drafts. Unsent replies are saved here automatically."
-                  : folder === "archived" ? "Nothing archived. Archived conversations return to the inbox when the customer writes again."
-                  : folder === "sent" ? "No sent conversations match these filters."
-                  : convs.data?.conversations.length ? "No conversations match these filters." : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
+                {folder === "drafts"
+                  ? "No drafts. Unsent replies are saved here automatically."
+                  : folder === "archived"
+                    ? "Nothing archived. Archived conversations return to the inbox when the customer writes again."
+                    : folder === "sent"
+                      ? "No sent conversations match these filters."
+                      : search.q || queue !== "all"
+                        ? "No conversations match these filters."
+                        : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
               </div>
             )}
             <ul>
-              {list.map(({ c, unread, draft, assigned }) => (
+              {list.map(({ conversation: c, unread, draft, assigned }) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -238,26 +310,67 @@ export function Inbox({ search }: { search: InboxSearch }) {
                   >
                     <ChannelIcon channel={c.channel} className="mt-0.5 size-4" />
                     <span className="min-w-0">
-                      <span className={cn("block truncate text-sm", unread ? "font-semibold" : "font-medium")}>{contactLabel(c)}</span>
-                      {c.channel === "email" && c.subject && <span className="block truncate text-xs">{c.subject}</span>}
+                      <span
+                        className={cn(
+                          "block truncate text-sm",
+                          unread ? "font-semibold" : "font-medium",
+                        )}
+                      >
+                        {contactLabel(c)}
+                      </span>
+                      {c.channel === "email" && c.subject && (
+                        <span className="block truncate text-xs">{c.subject}</span>
+                      )}
                       <span className="block truncate text-xs text-muted-foreground">
-                        {c.last_direction === "outbound" ? "You: " : ""}{c.last_message_preview ?? "No messages yet"}
+                        {c.last_direction === "outbound" ? "You: " : ""}
+                        {c.last_message_preview ?? "No messages yet"}
                       </span>
                       <span className="mt-1 flex flex-wrap gap-1">
-                        {c.lead_id && <span className="rounded bg-primary/10 px-1.5 text-[10px] font-medium text-primary">Lead</span>}
-                        {!c.lead_id && c.lead_match === "multiple" && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Choose lead</span>}
-                        {draft && <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">Draft</span>}
-                        {assigned && <span className="rounded bg-muted px-1.5 text-[10px] font-medium">Assigned to you</span>}
+                        {c.lead_id && (
+                          <span className="rounded bg-primary/10 px-1.5 text-[10px] font-medium text-primary">
+                            Lead
+                          </span>
+                        )}
+                        {!c.lead_id && c.lead_match === "multiple" && (
+                          <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">
+                            Choose lead
+                          </span>
+                        )}
+                        {draft && (
+                          <span className="rounded bg-warning/15 px-1.5 text-[10px] font-medium text-warning">
+                            Draft
+                          </span>
+                        )}
+                        {assigned && (
+                          <span className="rounded bg-muted px-1.5 text-[10px] font-medium">
+                            Assigned to you
+                          </span>
+                        )}
                       </span>
                     </span>
                     <span className="flex flex-col items-end gap-1 text-[11px] text-muted-foreground">
                       <TimeAgo date={c.last_message_at} />
-                      {unread && <span className="size-2.5 rounded-full bg-primary" aria-label="Unread" />}
+                      {unread && (
+                        <span className="size-2.5 rounded-full bg-primary" aria-label="Unread" />
+                      )}
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
+            {convs.hasNextPage && (
+              <div className="p-3 text-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={convs.isFetchingNextPage}
+                  onClick={() => void convs.fetchNextPage()}
+                >
+                  {convs.isFetchingNextPage ? "Loading…" : "Load more"}
+                </Button>
+              </div>
+            )}
           </div>
         </aside>
         <section className={cn("min-h-0 min-w-0", !selected && "hidden lg:block")}>
@@ -272,22 +385,40 @@ export function Inbox({ search }: { search: InboxSearch }) {
               onLeave={() => setSearch({ c: undefined })}
               onInfo={() => setInfoOpen(true)}
             />
-          ) : search.c && detail.isPending ? <Loading /> : search.c && detail.error ? (
+          ) : search.c && detail.isPending ? (
+            <Loading />
+          ) : search.c && detail.error ? (
             <ErrorState error={detail.error} />
           ) : search.c && detail.isSuccess ? (
-            <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">This conversation doesn't exist or you no longer have access to it.</div>
+            <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">
+              This conversation doesn't exist or you no longer have access to it.
+            </div>
           ) : (
-            <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">Choose a conversation to read and reply.</div>
+            <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">
+              Choose a conversation to read and reply.
+            </div>
           )}
         </section>
         <aside className="hidden min-h-0 overflow-y-auto border-l bg-card xl:block">
-          {selected ? <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} allowedToReply={detail.data?.metadata?.canReply === true} /> : null}
+          {selected ? (
+            <InfoPanel
+              conversation={selected}
+              account={accountsById.get(selected.account_id)}
+              allowedToReply={detail.data?.metadata?.canReply === true}
+            />
+          ) : null}
         </aside>
       </div>
       <Sheet open={infoOpen && !!selected} onOpenChange={setInfoOpen}>
         <SheetContent side="right" className="w-full max-w-sm overflow-y-auto p-0 xl:hidden">
           <SheetTitle className="px-4 pt-4">Conversation details</SheetTitle>
-          {selected && <InfoPanel conversation={selected} account={accountsById.get(selected.account_id)} allowedToReply={detail.data?.metadata?.canReply === true} />}
+          {selected && (
+            <InfoPanel
+              conversation={selected}
+              account={accountsById.get(selected.account_id)}
+              allowedToReply={detail.data?.metadata?.canReply === true}
+            />
+          )}
         </SheetContent>
       </Sheet>
       <NewConversationDialog open={newOpen} onOpenChange={setNewOpen} />

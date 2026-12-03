@@ -22,7 +22,7 @@ export function PersonAvatar({
     queryKey: ["avatar", path],
     enabled: !!path,
     staleTime: 10 * 60000,
-        queryFn: async () => {
+    queryFn: async () => {
       if (!path) return null;
       // Download with the signed-in session (checked by storage rules each time)
       // instead of issuing a reusable signed link.

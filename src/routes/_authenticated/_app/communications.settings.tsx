@@ -8,9 +8,15 @@ export const Route = createFileRoute("/_authenticated/_app/communications/settin
   head: () => ({
     meta: [
       { title: "Communication settings · SIMEX CRM" },
-      { name: "description", content: "Connect WhatsApp Business and work mailboxes to SIMEX CRM." },
+      {
+        name: "description",
+        content: "Connect WhatsApp Business and work mailboxes to SIMEX CRM.",
+      },
       { property: "og:title", content: "Communication settings · SIMEX CRM" },
-      { property: "og:description", content: "Connect WhatsApp Business and work mailboxes to SIMEX CRM." },
+      {
+        property: "og:description",
+        content: "Connect WhatsApp Business and work mailboxes to SIMEX CRM.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -22,7 +28,9 @@ export const Route = createFileRoute("/_authenticated/_app/communications/settin
         description="Connection status, synchronization and setup for WhatsApp and email."
         actions={
           <Button variant="outline" asChild>
-            <Link to="/communications"><ArrowLeft /> Back to inbox</Link>
+            <Link to="/communications">
+              <ArrowLeft /> Back to inbox
+            </Link>
           </Button>
         }
       />

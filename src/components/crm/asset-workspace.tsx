@@ -290,8 +290,8 @@ export function AssetWorkspace({
           <DialogHeader>
             <DialogTitle>Share {sharing?.asset.name}</DialogTitle>
             <DialogDescription>
-              "Share to apps" sends a copy of the file. The link only opens for signed-in
-              members who can still see this lead.
+              "Share to apps" sends a copy of the file. The link only opens for signed-in members
+              who can still see this lead.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">

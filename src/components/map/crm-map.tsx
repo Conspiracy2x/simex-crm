@@ -121,11 +121,12 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
+    const markers = leadMarkers.current;
     return () => {
       ro.disconnect();
       m.remove();
       map.current = null;
-      leadMarkers.current.clear();
+      markers.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -316,12 +317,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   useEffect(() => {
     if (props.selectedEmployeeId)
       reveal(empLayer.current, empMarkers.current.get(props.selectedEmployeeId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedEmployeeId, props.employees]);
   useEffect(() => {
     if (props.selectedTaskId)
       reveal(taskLayer.current, taskMarkers.current.get(props.selectedTaskId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedTaskId, props.tasks]);
   // activities
   useEffect(() => {

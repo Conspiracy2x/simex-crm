@@ -10,21 +10,43 @@ export type TransferReason = E["transfer_reason"];
 export type CollaboratorRole = E["collaborator_role"];
 export type ActivityType = E["activity_type"];
 export type TaskStatus = E["task_status"];
-export type Tables<T extends keyof Database["public"]["Tables"]> = Database["public"]["Tables"][T]["Row"];
+export type Tables<T extends keyof Database["public"]["Tables"]> =
+  Database["public"]["Tables"][T]["Row"];
 
 export const LEAD_STATUSES: { value: LeadStatus; label: string; color: string; cls: string }[] = [
   { value: "new", label: "New", color: "var(--st-new)", cls: "bg-st-new" },
   { value: "contacted", label: "Contacted", color: "var(--st-contacted)", cls: "bg-st-contacted" },
   { value: "qualified", label: "Qualified", color: "var(--st-qualified)", cls: "bg-st-qualified" },
-  { value: "site_visit_scheduled", label: "Site Visit Scheduled", color: "var(--st-visit)", cls: "bg-st-visit" },
-  { value: "site_visit_completed", label: "Site Visit Completed", color: "var(--st-visited)", cls: "bg-st-visited" },
-  { value: "proposal_sent", label: "Proposal / Quotation Sent", color: "var(--st-proposal)", cls: "bg-st-proposal" },
-  { value: "negotiation", label: "Negotiation", color: "var(--st-negotiation)", cls: "bg-st-negotiation" },
+  {
+    value: "site_visit_scheduled",
+    label: "Site Visit Scheduled",
+    color: "var(--st-visit)",
+    cls: "bg-st-visit",
+  },
+  {
+    value: "site_visit_completed",
+    label: "Site Visit Completed",
+    color: "var(--st-visited)",
+    cls: "bg-st-visited",
+  },
+  {
+    value: "proposal_sent",
+    label: "Proposal / Quotation Sent",
+    color: "var(--st-proposal)",
+    cls: "bg-st-proposal",
+  },
+  {
+    value: "negotiation",
+    label: "Negotiation",
+    color: "var(--st-negotiation)",
+    cls: "bg-st-negotiation",
+  },
   { value: "on_hold", label: "On Hold", color: "var(--st-hold)", cls: "bg-st-hold" },
   { value: "won", label: "Won", color: "var(--st-won)", cls: "bg-st-won" },
   { value: "lost", label: "Lost", color: "var(--st-lost)", cls: "bg-st-lost" },
 ];
-export const statusMeta = (s: LeadStatus) => LEAD_STATUSES.find((x) => x.value === s) ?? LEAD_STATUSES[0]!;
+export const statusMeta = (s: LeadStatus) =>
+  LEAD_STATUSES.find((x) => x.value === s) ?? LEAD_STATUSES[0]!;
 
 export const PRIORITIES: { value: LeadPriority; label: string; cls: string }[] = [
   { value: "low", label: "Low", cls: "text-muted-foreground" },
@@ -87,7 +109,14 @@ export const ACTIVITY_LABEL: Record<ActivityType, string> = {
   status_change: "Status change",
   collaborator_change: "Collaborators",
 };
-export const MANUAL_ACTIVITY_TYPES: ActivityType[] = ["call", "meeting", "visit", "note", "email", "check_in"];
+export const MANUAL_ACTIVITY_TYPES: ActivityType[] = [
+  "call",
+  "meeting",
+  "visit",
+  "note",
+  "email",
+  "check_in",
+];
 
 export const TASK_STATUSES: { value: TaskStatus; label: string }[] = [
   { value: "pending", label: "Pending" },
@@ -97,7 +126,11 @@ export const TASK_STATUSES: { value: TaskStatus; label: string }[] = [
 ];
 
 export function isTaskOverdue(t: { status: TaskStatus; due_at: string | null }, now = Date.now()) {
-  return (t.status === "pending" || t.status === "in_progress") && !!t.due_at && new Date(t.due_at).getTime() < now;
+  return (
+    (t.status === "pending" || t.status === "in_progress") &&
+    !!t.due_at &&
+    new Date(t.due_at).getTime() < now
+  );
 }
 
 export function leadCode(n: number | null | undefined) {
@@ -107,7 +140,9 @@ export function leadCode(n: number | null | undefined) {
 export function initials(name: string | null | undefined, fallback = "?") {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return fallback;
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "")).toUpperCase();
+  return (
+    (parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "")
+  ).toUpperCase();
 }
 
 /** BDT amount in the Bangladeshi Lakh/Crore system, e.g. 10,000,000 → ৳1 Crore. Display only. */
@@ -115,14 +150,20 @@ export function formatMoney(v: number | null | undefined) {
   if (v == null || !Number.isFinite(v)) return "—";
   const sign = v < 0 ? "-" : "";
   const a = Math.abs(v);
-  const short = (n: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n);
+  const short = (n: number) =>
+    new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n);
   if (a >= 1e7) return `${sign}৳${short(a / 1e7)} Crore`;
   if (a >= 1e5) return `${sign}৳${short(a / 1e5)} Lakh`;
   return `${sign}৳${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(a)}`;
 }
 
 export function errMsg(e: unknown) {
-  if (e && typeof e === "object" && "message" in e && typeof (e as { message: unknown }).message === "string")
+  if (
+    e &&
+    typeof e === "object" &&
+    "message" in e &&
+    typeof (e as { message: unknown }).message === "string"
+  )
     return (e as { message: string }).message;
   return "Something went wrong";
 }

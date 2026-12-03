@@ -3,13 +3,26 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AlertTriangle, Crosshair, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PRIORITIES, errMsg, formatMoney, type LeadPriority } from "@/lib/crm";
 import { useMe } from "@/hooks/use-me";
 import { useTeams } from "@/hooks/use-directory";
@@ -26,7 +39,13 @@ import {
 } from "@/lib/plus-code";
 import { fromLocalInput, toLocalInput } from "./common";
 
-type Dup = { id: string; name: string; company_name: string | null; accessible: boolean; match: string };
+type Dup = {
+  id: string;
+  name: string;
+  company_name: string | null;
+  accessible: boolean;
+  match: string;
+};
 
 type LeadLocation = { text: string } & (
   | { kind: "ready"; point: LocationPoint | null }
@@ -40,7 +59,12 @@ function locationFromPoint(point: LocationPoint | null): LeadLocation {
 }
 
 export function LeadFormDialog({
-  open, onOpenChange, lead, initialCoords, onSaved, initialValues,
+  open,
+  onOpenChange,
+  lead,
+  initialCoords,
+  onSaved,
+  initialValues,
 }: {
   initialValues?: { name?: string; phone?: string; email?: string };
   open: boolean;
@@ -66,12 +90,22 @@ export function LeadFormDialog({
 
   function blank() {
     return {
-      name: initialValues?.name ?? "", company_name: "", contact_person: "", phone: initialValues?.phone ?? "",
-      email: initialValues?.email ?? "", address: "",
+      name: initialValues?.name ?? "",
+      company_name: "",
+      contact_person: "",
+      phone: initialValues?.phone ?? "",
+      email: initialValues?.email ?? "",
+      address: "",
       source: "",
       priority: "normal" as LeadPriority,
-      team_id: me.profile.primary_team_id ?? "", next_follow_up_at: "", description: "",
-      lead_date: new Date().toISOString().slice(0, 10), project_type: "", estimated_value: "", boq_status: "", boq_notes: "",
+      team_id: me.profile.primary_team_id ?? "",
+      next_follow_up_at: "",
+      description: "",
+      lead_date: new Date().toISOString().slice(0, 10),
+      project_type: "",
+      estimated_value: "",
+      boq_status: "",
+      boq_notes: "",
     };
   }
 
@@ -82,14 +116,22 @@ export function LeadFormDialog({
     setGpsPending(false);
     if (lead) {
       setF({
-        name: lead.name, company_name: lead.company_name ?? "", contact_person: lead.contact_person ?? "",
+        name: lead.name,
+        company_name: lead.company_name ?? "",
+        contact_person: lead.contact_person ?? "",
         phone: lead.phone ?? "",
         email: lead.email ?? "",
         address: lead.address ?? "",
-        source: lead.source ?? "", priority: lead.priority, team_id: lead.team_id ?? "",
-        next_follow_up_at: toLocalInput(lead.next_follow_up_at), description: lead.description ?? "", lead_date: lead.lead_date ?? "",
-        project_type: lead.project_type ?? "", estimated_value: lead.estimated_value?.toString() ?? "",
-        boq_status: lead.boq_status ?? "", boq_notes: lead.boq_notes ?? "",
+        source: lead.source ?? "",
+        priority: lead.priority,
+        team_id: lead.team_id ?? "",
+        next_follow_up_at: toLocalInput(lead.next_follow_up_at),
+        description: lead.description ?? "",
+        lead_date: lead.lead_date ?? "",
+        project_type: lead.project_type ?? "",
+        estimated_value: lead.estimated_value?.toString() ?? "",
+        boq_status: lead.boq_status ?? "",
+        boq_notes: lead.boq_notes ?? "",
       });
       setLocation(
         locationFromPoint(
@@ -165,12 +207,19 @@ export function LeadFormDialog({
     }
   }
 
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
-  const teamChoices = teams.filter((t) => t.is_active && (me.isAdmin || me.managedTeamIds.includes(t.id) || t.id === me.profile.primary_team_id));
+  const set =
+    (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setF((s) => ({ ...s, [k]: e.target.value }));
+  const teamChoices = teams.filter(
+    (t) =>
+      t.is_active &&
+      (me.isAdmin || me.managedTeamIds.includes(t.id) || t.id === me.profile.primary_team_id),
+  );
   const canChooseTeam = !editing && (me.isAdmin || me.managedTeamIds.length > 0);
 
   function useMyLocation() {
-    if (!navigator.geolocation) return void toast.error("Location is not available in this browser");
+    if (!navigator.geolocation)
+      return void toast.error("Location is not available in this browser");
     const request = ++gpsRequest.current;
     setGpsPending(true);
     getPosition(
@@ -194,7 +243,8 @@ export function LeadFormDialog({
     if (busy || gpsPending || location.kind !== "ready") return;
     const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
-    if (value !== null && (Number.isNaN(value) || value < 0)) return void toast.error("Estimated value must be a positive number");
+    if (value !== null && (Number.isNaN(value) || value < 0))
+      return void toast.error("Estimated value must be a positive number");
 
     setBusy(true);
     try {
@@ -202,7 +252,9 @@ export function LeadFormDialog({
       const emailChanged = !editing || (lead?.email ?? "") !== f.email.trim().toLowerCase();
       if ((f.phone.trim() || f.email.trim()) && (phoneChanged || emailChanged) && !confirmDup) {
         const { data, error } = await supabase.rpc("find_lead_duplicates", {
-          _phone: f.phone.trim(), _email: f.email.trim(), ...(lead ? { _exclude_id: lead.id } : {}),
+          _phone: f.phone.trim(),
+          _email: f.email.trim(),
+          ...(lead ? { _exclude_id: lead.id } : {}),
         });
         if (error) throw error;
         if (data && data.length > 0) {
@@ -239,12 +291,20 @@ export function LeadFormDialog({
       } else {
         const { data, error } = await supabase
           .from("leads")
-          .insert({ ...payload, team_id: f.team_id || null, organization_id: me.profile.organization_id, created_by: me.id })
+          .insert({
+            ...payload,
+            team_id: f.team_id || null,
+            organization_id: me.profile.organization_id,
+            created_by: me.id,
+          })
           .select("id")
           .single();
         if (error) throw error;
         toast.success("Lead created", {
-          action: { label: "Open", onClick: () => navigate({ to: "/leads/$leadId", params: { leadId: data.id } }) },
+          action: {
+            label: "Open",
+            onClick: () => navigate({ to: "/leads/$leadId", params: { leadId: data.id } }),
+          },
         });
         invalidate(data.id);
         onSaved?.(data.id, point);
@@ -263,16 +323,28 @@ export function LeadFormDialog({
         <DialogHeader>
           <DialogTitle>{editing ? "Edit lead" : "Add lead"}</DialogTitle>
           <DialogDescription>
-            {editing ? "Ownership, team and status are changed with their own actions." : "New leads start as New, Normal priority and unassigned."}
+            {editing
+              ? "Ownership, team and status are changed with their own actions."
+              : "New leads start as New, Normal priority and unassigned."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2">
-            <F label="Lead name *" className="sm:col-span-2"><Input value={f.name} onChange={set("name")} required maxLength={200} /></F>
-            <F label="Company"><Input value={f.company_name} onChange={set("company_name")} /></F>
-            <F label="Contact person"><Input value={f.contact_person} onChange={set("contact_person")} /></F>
-            <F label="Phone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></F>
-            <F label="Email"><Input value={f.email} onChange={set("email")} type="email" /></F>
+            <F label="Lead name *" className="sm:col-span-2">
+              <Input value={f.name} onChange={set("name")} required maxLength={200} />
+            </F>
+            <F label="Company">
+              <Input value={f.company_name} onChange={set("company_name")} />
+            </F>
+            <F label="Contact person">
+              <Input value={f.contact_person} onChange={set("contact_person")} />
+            </F>
+            <F label="Phone">
+              <Input value={f.phone} onChange={set("phone")} inputMode="tel" />
+            </F>
+            <F label="Email">
+              <Input value={f.email} onChange={set("email")} type="email" />
+            </F>
             <F label="Address" className="sm:col-span-2">
               {editing ? (
                 <Input value={f.address} onChange={set("address")} />
@@ -383,42 +455,112 @@ export function LeadFormDialog({
                 </ul>
               )}
             </F>
-            <F label="Lead source"><Input value={f.source} onChange={set("source")} placeholder="Referral, website, walk-in…" /></F>
+            <F label="Lead source">
+              <Input
+                value={f.source}
+                onChange={set("source")}
+                placeholder="Referral, website, walk-in…"
+              />
+            </F>
             <F label="Priority">
-              <Select value={f.priority} onValueChange={(v) => setF((s) => ({ ...s, priority: v as LeadPriority }))}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
+              <Select
+                value={f.priority}
+                onValueChange={(v) => setF((s) => ({ ...s, priority: v as LeadPriority }))}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRIORITIES.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             </F>
             {canChooseTeam && (
               <F label="Owning team">
-                <Select value={f.team_id} onValueChange={(v) => setF((s) => ({ ...s, team_id: v }))}>
-                  <SelectTrigger className="w-full"><SelectValue placeholder="Primary team" /></SelectTrigger>
-                  <SelectContent>{teamChoices.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
+                <Select
+                  value={f.team_id}
+                  onValueChange={(v) => setF((s) => ({ ...s, team_id: v }))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Primary team" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {teamChoices.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </F>
             )}
-            <F label="Lead date"><Input type="date" value={f.lead_date} onChange={set("lead_date")} /></F>
-            <F label="Next follow-up"><Input type="datetime-local" value={f.next_follow_up_at} onChange={set("next_follow_up_at")} /></F>
-            <F label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={set("description")} rows={3} /></F>
+            <F label="Lead date">
+              <Input type="date" value={f.lead_date} onChange={set("lead_date")} />
+            </F>
+            <F label="Next follow-up">
+              <Input
+                type="datetime-local"
+                value={f.next_follow_up_at}
+                onChange={set("next_follow_up_at")}
+              />
+            </F>
+            <F label="Description" className="sm:col-span-2">
+              <Textarea value={f.description} onChange={set("description")} rows={3} />
+            </F>
           </div>
           <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project details (optional)</p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Project details (optional)
+            </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <F label="Project type"><Input value={f.project_type} onChange={set("project_type")} placeholder="Residential, commercial…" /></F>
-              <F label="Estimated value (BDT ৳)"><Input placeholder="e.g. 500000" value={f.estimated_value} onChange={set("estimated_value")} inputMode="decimal" />{f.estimated_value.trim() !== "" && Number.isFinite(Number(f.estimated_value)) && <p className="mt-1 text-xs text-muted-foreground">= {formatMoney(Number(f.estimated_value))}</p>}</F>
-              <F label="BOQ status"><Input value={f.boq_status} onChange={set("boq_status")} placeholder="Not started, draft, sent…" /></F>
-              <F label="BOQ notes" className="sm:col-span-3"><Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} /></F>
+              <F label="Project type">
+                <Input
+                  value={f.project_type}
+                  onChange={set("project_type")}
+                  placeholder="Residential, commercial…"
+                />
+              </F>
+              <F label="Estimated value (BDT ৳)">
+                <Input
+                  placeholder="e.g. 500000"
+                  value={f.estimated_value}
+                  onChange={set("estimated_value")}
+                  inputMode="decimal"
+                />
+                {f.estimated_value.trim() !== "" && Number.isFinite(Number(f.estimated_value)) && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    = {formatMoney(Number(f.estimated_value))}
+                  </p>
+                )}
+              </F>
+              <F label="BOQ status">
+                <Input
+                  value={f.boq_status}
+                  onChange={set("boq_status")}
+                  placeholder="Not started, draft, sent…"
+                />
+              </F>
+              <F label="BOQ notes" className="sm:col-span-3">
+                <Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} />
+              </F>
             </div>
           </div>
 
           {dups && dups.length > 0 && (
             <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
-              <p className="flex items-center gap-2 font-medium"><AlertTriangle className="size-4 text-warning" /> Possible duplicate</p>
+              <p className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="size-4 text-warning" /> Possible duplicate
+              </p>
               <ul className="mt-2 space-y-1">
                 {dups.map((d) => (
                   <li key={d.id}>
-                    {d.name}{d.company_name ? ` · ${d.company_name}` : ""} <span className="text-muted-foreground">(same {d.match})</span>
+                    {d.name}
+                    {d.company_name ? ` · ${d.company_name}` : ""}{" "}
+                    <span className="text-muted-foreground">(same {d.match})</span>
                   </li>
                 ))}
               </ul>
@@ -430,7 +572,14 @@ export function LeadFormDialog({
           )}
 
           <DialogFooter className="sticky bottom-0 -mx-4 flex-col-reverse gap-2 border-t bg-background px-4 pt-3 sm:mx-0 sm:flex-row sm:border-0 sm:px-0">
-            <Button type="button" variant="ghost" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full sm:w-auto"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
             <Button
               type="submit"
               className="w-full sm:w-auto"
@@ -438,7 +587,8 @@ export function LeadFormDialog({
                 busy || gpsPending || location.kind !== "ready" || (!!dups?.length && !confirmDup)
               }
             >
-              {busy && <Loader2 className="animate-spin" />} {editing ? "Save changes" : "Create lead"}
+              {busy && <Loader2 className="animate-spin" />}{" "}
+              {editing ? "Save changes" : "Create lead"}
             </Button>
           </DialogFooter>
         </form>

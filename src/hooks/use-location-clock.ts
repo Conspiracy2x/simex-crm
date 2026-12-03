@@ -10,7 +10,9 @@ export function useLocationClock(locations: ReadonlyArray<{ recorded_at: string 
       clearTimeout(timer);
       const time = Date.now();
       setNow(time);
-      const expiries = locations.map((l) => Date.parse(l.recorded_at) + MEMBER_LOCATION_MAX_AGE_MS).filter((expiry) => Number.isFinite(expiry) && expiry > time);
+      const expiries = locations
+        .map((l) => Date.parse(l.recorded_at) + MEMBER_LOCATION_MAX_AGE_MS)
+        .filter((expiry) => Number.isFinite(expiry) && expiry > time);
       const delay = Math.min(60_000, ...expiries.map((expiry) => expiry - time));
       timer = setTimeout(tick, Math.max(1, delay));
     };

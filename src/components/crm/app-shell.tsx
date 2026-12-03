@@ -194,7 +194,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const userMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-full" aria-label="Account menu">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-10 shrink-0 rounded-full"
+          aria-label="Account menu"
+        >
           <PersonAvatar person={me.profile} className="size-9 border" />
         </Button>
       </DropdownMenuTrigger>

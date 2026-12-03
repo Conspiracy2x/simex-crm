@@ -4,11 +4,24 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { errMsg } from "@/lib/crm";
 import { startConversation } from "@/lib/communications.functions";
 import { commAccountsOptions, workspaceAccessOptions } from "@/lib/comm/data";
@@ -20,14 +33,21 @@ export function NewConversationDialog({
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  preset?: { channel?: "whatsapp" | "email"; contact?: string; name?: string; leadId?: string | null } | undefined;
+  preset?:
+    | { channel?: "whatsapp" | "email"; contact?: string; name?: string; leadId?: string | null }
+    | undefined;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const start = useServerFn(startConversation);
   const { data: accounts = [] } = useQuery(commAccountsOptions);
   const { data: access } = useQuery(workspaceAccessOptions);
-  const usable = accounts.filter((a) => a.status === "connected" && (a.channel === "whatsapp" ? !!a.owner_id : !a.owner_id) && access?.[a.channel] === "full");
+  const usable = accounts.filter(
+    (a) =>
+      a.status === "connected" &&
+      (a.channel === "whatsapp" ? !!a.owner_id : !a.owner_id) &&
+      access?.[a.channel] === "full",
+  );
   const [accountId, setAccountId] = useState("");
   const [contact, setContact] = useState("");
   const [name, setName] = useState("");
@@ -82,27 +102,39 @@ export function NewConversationDialog({
           </DialogDescription>
         </DialogHeader>
         {usable.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Ask the Developer to connect a company account and grant Full Communication.</p>
+          <p className="text-sm text-muted-foreground">
+            Ask the Developer to connect a company account and grant Full Communication.
+          </p>
         ) : (
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="nc-account">Send from</Label>
               <Select value={accountId} onValueChange={setAccountId}>
-                <SelectTrigger id="nc-account"><SelectValue placeholder="Choose an account" /></SelectTrigger>
+                <SelectTrigger id="nc-account">
+                  <SelectValue placeholder="Choose an account" />
+                </SelectTrigger>
                 <SelectContent>
                   {usable.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
-                      {a.channel === "whatsapp" ? `WhatsApp · ${a.display_name}` : `Email · ${a.address}`}
+                      {a.channel === "whatsapp"
+                        ? `WhatsApp · ${a.display_name}`
+                        : `Email · ${a.address}`}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="nc-contact">{account?.channel === "email" ? "Email address" : "WhatsApp number"}</Label>
-              <Input id="nc-contact" value={contact} onChange={(e) => setContact(e.target.value)}
+              <Label htmlFor="nc-contact">
+                {account?.channel === "email" ? "Email address" : "WhatsApp number"}
+              </Label>
+              <Input
+                id="nc-contact"
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
                 placeholder={account?.channel === "email" ? "client@example.com" : "+8801XXXXXXXXX"}
-                inputMode={account?.channel === "email" ? "email" : "tel"} />
+                inputMode={account?.channel === "email" ? "email" : "tel"}
+              />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="nc-name">Contact name (optional)</Label>
@@ -111,13 +143,19 @@ export function NewConversationDialog({
             {account?.channel === "email" && (
               <div className="grid gap-1.5">
                 <Label htmlFor="nc-subject">Subject</Label>
-                <Input id="nc-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+                <Input
+                  id="nc-subject"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                />
               </div>
             )}
           </div>
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
           <Button onClick={submit} disabled={busy || !account || contact.trim().length < 3}>
             {busy && <Loader2 className="animate-spin" />} Continue
           </Button>

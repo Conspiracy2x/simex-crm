@@ -6,12 +6,13 @@
  * Run: SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_PUBLISHABLE_KEY=... bun tests/integration/permissions.e2e.ts
  * Never run it with production credentials you are not allowed to write test data into.
  */
+import { requireLocalSupabase } from "./local-target";
 import { runEnhancementChecks } from "./enhancements.e2e";
 import { runTeamDeletionChecks } from "./team-deletion.e2e";
 import { runCommunicationChecks } from "./communications.e2e";
 import { runManagedCommunicationChecks } from "./managed-communications.e2e";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-const URL = process.env.SUPABASE_URL!,
+const URL = requireLocalSupabase(process.env.SUPABASE_URL),
   SR = process.env.SUPABASE_SERVICE_ROLE_KEY!,
   PK = process.env.SUPABASE_PUBLISHABLE_KEY!;
 const admin = createClient(URL, SR, { auth: { persistSession: false } });
@@ -606,14 +607,31 @@ try {
   const workspace = await O.rpc("comm_workspace_access");
   if (workspace.error?.code === "PGRST202" || workspace.error?.code === "42883") {
     await runCommunicationChecks({
-      privileged: admin, admin: A, manager: M, emp1: E1, emp2: E2, emp3: E3,
-      emp1Id: e1.id, emp2Id: e2.id, organizationId: org, tag, check: ok,
+      privileged: admin,
+      admin: A,
+      manager: M,
+      emp1: E1,
+      emp2: E2,
+      emp3: E3,
+      emp1Id: e1.id,
+      emp2Id: e2.id,
+      organizationId: org,
+      tag,
+      check: ok,
     });
   } else {
     if (workspace.error) throw workspace.error;
     await runManagedCommunicationChecks({
-      privileged: admin, developer: O, admin: A, emp1: E1, emp2: E2,
-      emp1Id: e1.id, emp2Id: e2.id, organizationId: org, tag, check: ok,
+      privileged: admin,
+      developer: O,
+      admin: A,
+      emp1: E1,
+      emp2: E2,
+      emp1Id: e1.id,
+      emp2Id: e2.id,
+      organizationId: org,
+      tag,
+      check: ok,
     });
   }
   const rE = (await E1.rpc("get_report_summary", {})).data as { total: number };

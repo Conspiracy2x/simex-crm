@@ -48,7 +48,10 @@ const registerSchema = z
     password: z.string().min(8, "Use at least 8 characters").max(72),
     confirm: z.string(),
   })
-  .refine((v) => v.password === v.confirm, { message: "Passwords do not match", path: ["confirm"] });
+  .refine((v) => v.password === v.confirm, {
+    message: "Passwords do not match",
+    path: ["confirm"],
+  });
 
 function AuthPage() {
   const search = Route.useSearch();
@@ -68,7 +71,11 @@ function AuthPage() {
     });
     setBusy(false);
     if (error) {
-      toast.error(error.message === "Email not confirmed" ? "Please verify your email first — check your inbox." : error.message);
+      toast.error(
+        error.message === "Email not confirmed"
+          ? "Please verify your email first — check your inbox."
+          : error.message,
+      );
       return;
     }
     navigate({ to: safePath(search.redirect), replace: true });
@@ -94,7 +101,10 @@ function AuthPage() {
     const { data, error } = await supabase.auth.signUp({
       email: parsed.data.email,
       password: parsed.data.password,
-      options: { emailRedirectTo: `${window.location.origin}/pending`, data: { full_name: parsed.data.fullName } },
+      options: {
+        emailRedirectTo: `${window.location.origin}/pending`,
+        data: { full_name: parsed.data.fullName },
+      },
     });
     setBusy(false);
     if (error) {
@@ -110,15 +120,25 @@ function AuthPage() {
 
   if (sentTo) {
     return (
-      <AuthLayout title="Check your email" subtitle="One more step before an administrator can review your access.">
+      <AuthLayout
+        title="Check your email"
+        subtitle="One more step before an administrator can review your access."
+      >
         <div className="rounded-xl border bg-card p-5">
           <MailCheck className="size-6 text-primary" />
           <p className="mt-3 text-sm">
-            We sent a verification link to <span className="font-medium">{sentTo}</span>. After you verify, your
-            registration goes to an administrator for approval.
+            We sent a verification link to <span className="font-medium">{sentTo}</span>. After you
+            verify, your registration goes to an administrator for approval.
           </p>
         </div>
-        <Button variant="ghost" className="mt-4 px-0" onClick={() => { setSentTo(null); setTab("login"); }}>
+        <Button
+          variant="ghost"
+          className="mt-4 px-0"
+          onClick={() => {
+            setSentTo(null);
+            setTab("login");
+          }}
+        >
           Back to sign in
         </Button>
       </AuthLayout>
@@ -128,7 +148,11 @@ function AuthPage() {
   return (
     <AuthLayout
       title={tab === "login" ? "Welcome back" : "Request access"}
-      subtitle={tab === "login" ? "Sign in to open your map workspace." : "Register, verify your email, then wait for approval."}
+      subtitle={
+        tab === "login"
+          ? "Sign in to open your map workspace."
+          : "Register, verify your email, then wait for approval."
+      }
     >
       <Tabs value={tab} onValueChange={(v) => setTab(v as "login" | "register")}>
         <TabsList className="grid w-full grid-cols-2">
@@ -144,11 +168,20 @@ function AuthPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="login-password">Password</Label>
-                <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-medium text-primary hover:underline"
+                >
                   Forgot password?
                 </Link>
               </div>
-              <Input id="login-password" name="password" type="password" autoComplete="current-password" required />
+              <Input
+                id="login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
             </div>
             <Button type="submit" className="w-full" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />} Sign in
@@ -158,9 +191,27 @@ function AuthPage() {
         <TabsContent value="register">
           <form onSubmit={onRegister} className="mt-4 space-y-4" noValidate>
             <Field id="fullName" label="Full name" error={errors["fullName"]} autoComplete="name" />
-            <Field id="email" label="Email" type="email" error={errors["email"]} autoComplete="email" />
-            <Field id="password" label="Password" type="password" error={errors["password"]} autoComplete="new-password" />
-            <Field id="confirm" label="Confirm password" type="password" error={errors["confirm"]} autoComplete="new-password" />
+            <Field
+              id="email"
+              label="Email"
+              type="email"
+              error={errors["email"]}
+              autoComplete="email"
+            />
+            <Field
+              id="password"
+              label="Password"
+              type="password"
+              error={errors["password"]}
+              autoComplete="new-password"
+            />
+            <Field
+              id="confirm"
+              label="Confirm password"
+              type="password"
+              error={errors["confirm"]}
+              autoComplete="new-password"
+            />
             <Button type="submit" className="w-full" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />} Create account
             </Button>
@@ -171,11 +222,29 @@ function AuthPage() {
   );
 }
 
-function Field({ id, label, type = "text", error, autoComplete }: { id: string; label: string; type?: string; error?: string | undefined; autoComplete?: string }) {
+function Field({
+  id,
+  label,
+  type = "text",
+  error,
+  autoComplete,
+}: {
+  id: string;
+  label: string;
+  type?: string;
+  error?: string | undefined;
+  autoComplete?: string;
+}) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={`reg-${id}`}>{label}</Label>
-      <Input id={`reg-${id}`} name={id} type={type} autoComplete={autoComplete} aria-invalid={!!error} />
+      <Input
+        id={`reg-${id}`}
+        name={id}
+        type={type}
+        autoComplete={autoComplete}
+        aria-invalid={!!error}
+      />
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );

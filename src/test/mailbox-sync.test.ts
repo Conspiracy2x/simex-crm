@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
+  lockError: false,
   fetchRaw: vi.fn<(uid: number) => Promise<Buffer | null>>(),
 }));
 
@@ -38,8 +39,17 @@ vi.mock("@/integrations/supabase/client.server", () => {
             fixture.updates.push(data);
             return chain;
           },
-          then: (resolve: (value: { data: { id: string }[] }) => void) =>
-            resolve({ data: [account] }),
+          then: (
+            resolve: (value: {
+              data: { id: string }[] | null;
+              error?: { message: string };
+            }) => void,
+          ) =>
+            resolve(
+              fixture.lockError
+                ? { data: null, error: { message: "fixture failure" } }
+                : { data: [account] },
+            ),
         };
         return chain;
       },
@@ -71,6 +81,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   fixture.fetchRaw.mockReset();
   fixture.updates.length = 0;
+  fixture.lockError = false;
 });
 
 it("leaves the remaining messages pending when initial sync reaches its deadline", async () => {
@@ -93,4 +104,12 @@ it("keeps the cursor when a candidate message cannot be fetched", async () => {
 
   await expect(syncMailbox("mailbox")).rejects.toThrow("the next sync will retry it");
   expect(fixture.updates.some((update) => "sync_cursor" in update)).toBe(false);
+});
+
+it("reports a database lock error without attempting IMAP", async () => {
+  const { syncMailbox } = await import("@/lib/comm/email.server");
+  fixture.lockError = true;
+
+  await expect(syncMailbox("mailbox")).rejects.toThrow("could not acquire a database lock");
+  expect(fixture.fetchRaw).not.toHaveBeenCalled();
 });

@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarPlus, ExternalLink, Link2, Link2Off, Loader2, Search, UserPlus } from "lucide-react";
+import {
+  CalendarPlus,
+  ExternalLink,
+  Link2,
+  Link2Off,
+  Loader2,
+  Search,
+  UserPlus,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,26 +18,53 @@ import { useMe } from "@/hooks/use-me";
 import { TargetControls } from "./workspace-management";
 import { usePeopleMap, personName } from "@/hooks/use-directory";
 import { errMsg, leadCode, type Tables } from "@/lib/crm";
-import { contactLabel, messagesOptions, type CommAccount, type Conversation } from "@/lib/comm/data";
+import {
+  contactLabel,
+  messagesOptions,
+  type CommAccount,
+  type Conversation,
+} from "@/lib/comm/data";
 import { KV, Section, StatusBadge, TimeAgo } from "@/components/crm/common";
 import { LeadFormDialog } from "@/components/crm/lead-form";
 import { TaskDialog } from "@/components/crm/task-dialog";
 import { AttachmentChip } from "./parts";
 import { ConversationNotes } from "./notes";
 
-type LeadLite = Pick<Tables<"leads">, "id" | "name" | "company_name" | "phone" | "email" | "status" | "owner_id" | "lead_number" | "team_id">;
+type LeadLite = Pick<
+  Tables<"leads">,
+  | "id"
+  | "name"
+  | "company_name"
+  | "phone"
+  | "email"
+  | "status"
+  | "owner_id"
+  | "lead_number"
+  | "team_id"
+>;
 const LEAD_COLS = "id, name, company_name, phone, email, status, owner_id, lead_number, team_id";
 
 function useLinkLead() {
   const qc = useQueryClient();
   return async (conversationId: string, leadId: string | null) => {
-    const { error } = await supabase.rpc("comm_link_lead", { _conversation: conversationId, _lead: leadId as string });
+    const { error } = await supabase.rpc("comm_link_lead", {
+      _conversation: conversationId,
+      _lead: leadId as string,
+    });
     if (error) throw error;
     await qc.invalidateQueries({ queryKey: ["comm"] });
   };
 }
 
-export function InfoPanel({ conversation, account, allowedToReply }: { conversation: Conversation; account: CommAccount | undefined; allowedToReply: boolean }) {
+export function InfoPanel({
+  conversation,
+  account,
+  allowedToReply,
+}: {
+  conversation: Conversation;
+  account: CommAccount | undefined;
+  allowedToReply: boolean;
+}) {
   const me = useMe();
   const people = usePeopleMap();
   const qc = useQueryClient();
@@ -42,7 +77,11 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
     queryKey: ["comm", "lead-card", conversation.lead_id],
     enabled: !!conversation.lead_id,
     queryFn: async () => {
-      const { data, error } = await supabase.from("leads").select(LEAD_COLS).eq("id", conversation.lead_id!).maybeSingle();
+      const { data, error } = await supabase
+        .from("leads")
+        .select(LEAD_COLS)
+        .eq("id", conversation.lead_id!)
+        .maybeSingle();
       if (error) throw error;
       return data as LeadLite | null;
     },
@@ -52,9 +91,10 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
     enabled: !conversation.lead_id && conversation.lead_match === "multiple",
     queryFn: async () => {
       let q = supabase.from("leads").select(LEAD_COLS).is("deleted_at", null).limit(10);
-      q = conversation.channel === "whatsapp"
-        ? q.like("phone_normalized", `%${conversation.contact_address.slice(-10)}`)
-        : q.ilike("email", conversation.contact_address);
+      q =
+        conversation.channel === "whatsapp"
+          ? q.like("phone_normalized", `%${conversation.contact_address.slice(-10)}`)
+          : q.ilike("email", conversation.contact_address);
       const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as LeadLite[];
@@ -75,11 +115,14 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
       return data ?? [];
     },
   });
-  const msgs = useQuery(messagesOptions(conversation.id));
-  const files = (msgs.data ?? []).flatMap((m) => m.comm_attachments);
+  const msgs = useInfiniteQuery(messagesOptions(conversation.id));
+  const files = (msgs.data?.pages ?? []).flatMap((page) =>
+    page.rows.flatMap((m) => m.comm_attachments),
+  );
 
   const isWa = conversation.channel === "whatsapp";
-  const canManage = me.isOwner && conversation.channel === "email" && !!account && !account.owner_id;
+  const canManage =
+    me.isOwner && conversation.channel === "email" && !!account && !account.owner_id;
   const canLink = me.isOwner || (isWa && account?.owner_id === me.id && !conversation.lead_id);
   async function doLink(id: string | null) {
     setBusy(true);
@@ -97,9 +140,13 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
       <Section title="Contact">
         <dl>
           <KV label="Name">{contactLabel(conversation)}</KV>
-          <KV label={isWa ? "WhatsApp" : "Email"}>{isWa ? `+${conversation.contact_address}` : conversation.contact_address}</KV>
+          <KV label={isWa ? "WhatsApp" : "Email"}>
+            {isWa ? `+${conversation.contact_address}` : conversation.contact_address}
+          </KV>
           <KV label="Account">{account ? `${account.display_name}` : "—"}</KV>
-          <KV label="Last message"><TimeAgo date={conversation.last_message_at} /></KV>
+          <KV label="Last message">
+            <TimeAgo date={conversation.last_message_at} />
+          </KV>
         </dl>
       </Section>
 
@@ -113,21 +160,31 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
                 <div className="min-w-0">
                   <div className="truncate font-medium">{lead.data.name}</div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {leadCode(lead.data.lead_number)} {lead.data.company_name ? `· ${lead.data.company_name}` : ""}
+                    {leadCode(lead.data.lead_number)}{" "}
+                    {lead.data.company_name ? `· ${lead.data.company_name}` : ""}
                   </div>
                 </div>
                 <StatusBadge status={lead.data.status} />
               </div>
-              <div className="text-xs text-muted-foreground">Owner: {personName(people.get(lead.data.owner_id ?? ""))}</div>
+              <div className="text-xs text-muted-foreground">
+                Owner: {personName(people.get(lead.data.owner_id ?? ""))}
+              </div>
               <p className="text-xs text-muted-foreground">
-                {conversation.lead_match === "auto" ? "Matched automatically by contact details." : "Linked by a team member."}
-
+                {conversation.lead_match === "auto"
+                  ? "Matched automatically by contact details."
+                  : "Linked by a team member."}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button asChild size="sm" variant="outline">
-                  <Link to="/leads/$leadId" params={{ leadId: lead.data.id }}><ExternalLink /> Open lead</Link>
+                  <Link to="/leads/$leadId" params={{ leadId: lead.data.id }}>
+                    <ExternalLink /> Open lead
+                  </Link>
                 </Button>
-                {me.isOwner && !isWa && <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}><Link2Off /> Unlink</Button>}
+                {me.isOwner && !isWa && (
+                  <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}>
+                    <Link2Off /> Unlink
+                  </Button>
+                )}
               </div>
             </div>
           ) : (
@@ -144,11 +201,18 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
               </div>
             )}
             <LeadSearch onPick={(id) => doLink(id)} disabled={busy} />
-            <Button size="sm" variant="outline" className="w-full" onClick={() => setLeadOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full"
+              onClick={() => setLeadOpen(true)}
+            >
               <UserPlus /> Create lead from this contact
             </Button>
           </div>
-        ) : <p className="text-sm text-muted-foreground">No lead linked.</p>}
+        ) : (
+          <p className="text-sm text-muted-foreground">No lead linked.</p>
+        )}
       </Section>
 
       {canManage && (
@@ -163,7 +227,9 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
         title="Follow-up tasks"
         actions={
           conversation.lead_id ? (
-            <Button size="sm" variant="ghost" onClick={() => setTaskOpen(true)}><CalendarPlus /> New</Button>
+            <Button size="sm" variant="ghost" onClick={() => setTaskOpen(true)}>
+              <CalendarPlus /> New
+            </Button>
           ) : null
         }
       >
@@ -176,7 +242,9 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
             {tasks.data!.map((t) => (
               <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <span className="truncate">{t.title}</span>
-                <span className="text-xs text-muted-foreground"><TimeAgo date={t.due_at} /></span>
+                <span className="text-xs text-muted-foreground">
+                  <TimeAgo date={t.due_at} />
+                </span>
               </li>
             ))}
           </ul>
@@ -187,7 +255,11 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
         {files.length === 0 ? (
           <p className="text-sm text-muted-foreground">No attachments yet.</p>
         ) : (
-          <div className="grid gap-1.5">{files.map((a) => <AttachmentChip key={a.id} a={a} />)}</div>
+          <div className="grid gap-1.5">
+            {files.map((a) => (
+              <AttachmentChip key={a.id} a={a} />
+            ))}
+          </div>
         )}
       </Section>
 
@@ -204,7 +276,9 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
         onOpenChange={setLeadOpen}
         initialValues={{
           name: conversation.contact_name ?? "",
-          ...(isWa ? { phone: `+${conversation.contact_address}` } : { email: conversation.contact_address }),
+          ...(isWa
+            ? { phone: `+${conversation.contact_address}` }
+            : { email: conversation.contact_address }),
         }}
         onSaved={(id) => void doLink(id)}
       />
@@ -212,7 +286,15 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
   );
 }
 
-function LeadOption({ lead, onPick, disabled }: { lead: LeadLite; onPick: () => void; disabled: boolean }) {
+function LeadOption({
+  lead,
+  onPick,
+  disabled,
+}: {
+  lead: LeadLite;
+  onPick: () => void;
+  disabled: boolean;
+}) {
   return (
     <button
       type="button"
@@ -242,7 +324,9 @@ function LeadSearch({ onPick, disabled }: { onPick: (id: string) => void; disabl
         .from("leads")
         .select(LEAD_COLS)
         .is("deleted_at", null)
-        .or(`name.ilike.%${term}%,company_name.ilike.%${term}%,phone.ilike.%${term}%,email.ilike.%${term}%`)
+        .or(
+          `name.ilike.%${term}%,company_name.ilike.%${term}%,phone.ilike.%${term}%,email.ilike.%${term}%`,
+        )
         .limit(8);
       if (error) throw error;
       return (data ?? []) as LeadLite[];
@@ -252,10 +336,21 @@ function LeadSearch({ onPick, disabled }: { onPick: (id: string) => void; disabl
     <div className="space-y-2">
       <div className="relative">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input aria-label="Find a lead to link" placeholder="Find a lead to link…" value={text} onChange={(e) => setText(e.target.value)} className="pl-8" />
+        <Input
+          aria-label="Find a lead to link"
+          placeholder="Find a lead to link…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="pl-8"
+        />
       </div>
-      {term.length >= 2 && (results.data ?? []).map((l) => <LeadOption key={l.id} lead={l} onPick={() => onPick(l.id)} disabled={disabled} />)}
-      {term.length >= 2 && results.data?.length === 0 && <p className="text-xs text-muted-foreground">No matching leads you can see.</p>}
+      {term.length >= 2 &&
+        (results.data ?? []).map((l) => (
+          <LeadOption key={l.id} lead={l} onPick={() => onPick(l.id)} disabled={disabled} />
+        ))}
+      {term.length >= 2 && results.data?.length === 0 && (
+        <p className="text-xs text-muted-foreground">No matching leads you can see.</p>
+      )}
     </div>
   );
 }

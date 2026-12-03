@@ -89,7 +89,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "SIMEX CRM" },
       { name: "description", content: "Map-first CRM for construction and real estate teams." },
       { property: "og:title", content: "SIMEX CRM" },
-      { property: "og:description", content: "Map-first CRM for construction and real estate teams." },
+      {
+        property: "og:description",
+        content: "Map-first CRM for construction and real estate teams.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

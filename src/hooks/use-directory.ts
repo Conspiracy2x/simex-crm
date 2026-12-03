@@ -66,7 +66,9 @@ export function useOrgSettings() {
   return useQuery(orgSettingsQueryOptions);
 }
 
-export function personName(p: { full_name?: string | null; email?: string | null } | null | undefined) {
+export function personName(
+  p: { full_name?: string | null; email?: string | null } | null | undefined,
+) {
   if (!p) return "—";
   return p.full_name?.trim() || p.email || "—";
 }

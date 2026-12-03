@@ -29,14 +29,14 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
-## Shared Lovable and Codex workflow
+## SIMEX CRM development and release
 
-- GitHub is the source of truth. Develop with Codex on `main` and keep the app compatible with Lovable. Refresh from `main` before editing. Review and validate changes before pushing because a push to the configured Vercel production branch can trigger a production deployment.
-- Keep the Lovable editor metadata, build wrapper, preview auth and optional connector usable. The deployed application signs in through Supabase and can run WhatsApp through Meta directly. Keep provider selection per environment.
-- Prefer the checked-in Bun lockfile in Lovable, CI and Vercel. Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run lint` and the Vercel-targeted build before release.
-- Local development and Vercel Preview use isolated Supabase and test provider accounts. Confirm the resolved app and server projects match before passing credentials or starting integration fixtures.
-- For SIMEX CRM development on `main`, prepare new database migrations with Codex and the Supabase CLI. Treat this as the repository's exception to the Lovable database workflow above. Keep existing migration files immutable, review RLS and grants, and validate with a disposable local database or an isolated Supabase project before an approved production rollout.
-- Store secrets in the platform serving that environment. Production uses server-only Vercel secrets; Lovable preview uses its own Secrets when needed. Keep all non-public values out of `VITE_*`. See [deployment](docs/DEPLOYMENT.md) and [communications setup](docs/COMMUNICATIONS.md).
+- Develop with Codex on `Conspiracy2x/simex-crm` branch `main`. Do not create another development branch or send work to Lovable. Preserve its generated files and build compatibility.
+- Release through reviewed changes to `boop-lama/simex-crm` with explicit approval. Keep the existing Vercel project connected to upstream. Production uses the original Supabase project.
+- Use disposable local database fixtures and test provider accounts. Never point mutating tests, local CRM development, or previews at production.
+- Prepare new SQL migrations with the Supabase CLI and keep prior migrations immutable. This is the repository's exception to the Lovable database workflow above. Require explicit approval for production migrations, provider changes, historical linking and event replay.
+- Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run test:db`, `bun run lint` and a Vercel-targeted build before release.
+- Store production credentials only in the trusted server runtime. Keep privileged values out of `VITE_*`. See [deployment](docs/DEPLOYMENT.md) and [Communications](docs/COMMUNICATIONS.md).
 
 ## Project rules (SIMEX CRM)
 - Sensitive workflows (approval, role/team changes, assign/transfer, status change, collaborators, territories, CSV import) go through `SECURITY DEFINER` SQL functions called with `supabase.rpc`; why: one place enforces permissions and writes audit/history rows.

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { syncMailbox } from "./email.server";
+import { workspaceRpc } from "./managed";
 import { runRecovery } from "./processing.server";
 
 export function isScheduledSyncAuthorized(value: string | null, secret: string | undefined) {
@@ -25,21 +26,37 @@ export async function runScheduledSync(request: Request) {
     .eq("status", "connected")
     .order("last_synced_at", { ascending: true, nullsFirst: true })
     .limit(10);
-  if (error) return new Response("Communications sync unavailable", { status: 503 });
-  let failures = 0;
+  let failures = error ? 1 : 0;
+  let recovered = 0;
+  let media = 0;
   try {
-    await runRecovery({ events: 8, media: 3, deadline: Date.now() + 6500 });
+    const result = await runRecovery({ events: 8, media: 3, deadline: Date.now() + 6500 });
+    recovered = result.events;
+    media = result.media;
+    failures += result.failures;
   } catch {
     failures++;
   }
   let imported = 0;
-  for (const account of accounts) {
+  let partialMailboxes = 0;
+  let busyMailboxes = 0;
+  for (const account of accounts ?? []) {
     if (Date.now() > deadline) break;
     try {
-      imported += (await syncMailbox(account.id, deadline)).imported;
+      const result = await syncMailbox(account.id, deadline);
+      imported += result.imported;
+      if (result.partial) partialMailboxes++;
+      if (result.skipped) busyMailboxes++;
     } catch {
       failures++;
     }
   }
-  return Response.json({ imported, failures }, { status: failures ? 503 : 200 });
+  const heartbeat = await workspaceRpc(supabaseAdmin, "comm_record_sync_run", {
+    _failures: failures,
+  });
+  if (heartbeat.error) failures++;
+  return Response.json(
+    { imported, recovered, media, partialMailboxes, busyMailboxes, failures },
+    { status: failures ? 503 : 200 },
+  );
 }

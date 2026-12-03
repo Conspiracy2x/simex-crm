@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { canSendFreeform, EMAIL_RE } from "./comm/rules";
-import { missingWorkspace, workspaceRpc } from "./comm/managed";
+import { missingWorkspace, workspaceRpc, type WorkspaceHealth } from "./comm/managed";
 
 type Result = { ok: true; id?: string; info?: string } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
@@ -640,35 +640,86 @@ export const updateMailboxSignature = createServerFn({ method: "POST" })
     }
   });
 
-/** Syncs the company mailbox visible through RLS and retries WhatsApp deliveries for Developers. */
+/** Runs an on-demand sync of the company mailbox visible through RLS. */
 export const refreshCommunications = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ mail: z.boolean().default(true) }).parse(d ?? {}))
-  .handler(async ({ data, context }): Promise<{ imported: number; errors: string[] }> => {
-    const deadline = Date.now() + 25000;
-    const errors: string[] = [];
-    let imported = 0;
-    const organization = await activeOrganization(context);
-    if (!organization) return { imported, errors: ["Not allowed"] };
-    if (data.mail) {
-      const { data: boxes } = await context.supabase
-        .from("comm_accounts")
-        .select("id, address")
-        .eq("channel", "email")
-        .eq("organization_id", organization)
-        .is("owner_id", null)
-        .eq("status", "connected");
-      const { syncMailbox } = await import("./comm/email.server");
-      for (const b of boxes ?? []) {
-        if (Date.now() > deadline) break;
-        try {
-          imported += (await syncMailbox(b.id, deadline)).imported;
-        } catch (e) {
-          errors.push(
-            "The company mailbox could not sync. Ask the Developer to check integration health.",
-          );
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      imported: number;
+      errors: string[];
+      state: "current" | "partial" | "busy" | "disconnected" | "failed";
+    }> => {
+      const deadline = Date.now() + 25000;
+      const errors: string[] = [];
+      let imported = 0;
+      const organization = await activeOrganization(context);
+      let state: "current" | "partial" | "busy" | "disconnected" | "failed" = "disconnected";
+      if (!organization) return { imported, errors: ["Not allowed"], state: "failed" };
+      if (data.mail) {
+        const { data: boxes, error: listError } = await context.supabase
+          .from("comm_accounts")
+          .select("id, address")
+          .eq("channel", "email")
+          .eq("organization_id", organization)
+          .is("owner_id", null)
+          .eq("status", "connected");
+        if (listError)
+          return {
+            imported,
+            errors: ["The company mailbox status could not be read."],
+            state: "failed",
+          };
+        const { syncMailbox } = await import("./comm/email.server");
+        for (const b of boxes ?? []) {
+          if (Date.now() > deadline) break;
+          try {
+            const result = await syncMailbox(b.id, deadline);
+            imported += result.imported;
+            state = result.skipped ? "busy" : result.partial ? "partial" : "current";
+          } catch {
+            state = "failed";
+            errors.push(
+              "The company mailbox could not sync. Ask the Developer to check integration health.",
+            );
+          }
         }
       }
-    }
-    return { imported, errors };
+      return { imported, errors, state };
+    },
+  );
+
+export const communicationsReadiness = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ health: WorkspaceHealth; missing: string[] }> => {
+    await developerOrganization(context);
+    const { data, error } = await workspaceRpc(
+      context.supabase,
+      "comm_workspace_health",
+      undefined,
+    );
+    if (missingWorkspace(error))
+      throw new Error("Apply the Communications stabilization migration to view readiness.");
+    if (error || !data) throw new Error("Integration readiness could not be loaded.");
+    const required = [
+      "SUPABASE_URL",
+      "SUPABASE_PUBLISHABLE_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "META_WHATSAPP_APP_ID",
+      "META_WHATSAPP_APP_SECRET",
+      "META_WHATSAPP_VERIFY_TOKEN",
+      "META_WHATSAPP_API_VERSION",
+      "COMM_MAILBOX_ENCRYPTION_KEY",
+      "CRON_SECRET",
+    ];
+    const missing = required.filter((name) => !process.env[name]?.trim());
+    const key = process.env["COMM_MAILBOX_ENCRYPTION_KEY"]?.trim() ?? "";
+    const cron = process.env["CRON_SECRET"] ?? "";
+    if (key && !/^[A-Za-z0-9_-]{43}$/.test(key))
+      missing.push("COMM_MAILBOX_ENCRYPTION_KEY (invalid format)");
+    if (cron.trim() && cron.length < 32) missing.push("CRON_SECRET (fewer than 32 characters)");
+    return { health: data, missing };
   });

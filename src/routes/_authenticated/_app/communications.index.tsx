@@ -18,13 +18,19 @@ export const Route = createFileRoute("/_authenticated/_app/communications/")({
     if (typeof s["q"] === "string" && s["q"]) out.q = s["q"].slice(0, 100);
     if (s["unread"] === true || s["unread"] === "true") out.unread = true;
     if (s["box"] === "sent" || s["box"] === "drafts" || s["box"] === "archived") out.box = s["box"];
-    if (typeof s["account"] === "string" && /^[0-9a-f-]{36}$/i.test(s["account"])) out.account = s["account"];
+    if (typeof s["account"] === "string" && /^[0-9a-f-]{36}$/i.test(s["account"]))
+      out.account = s["account"];
     const queue = INBOX_QUEUES.find((value) => value === s["queue"]);
     if (queue) out.queue = queue;
     if (s["mine"] === true || s["mine"] === "true") out.mine = true;
     return out;
   },
-  head: () => ({ meta: meta("Communications · SIMEX CRM", "WhatsApp and email conversations with clients, linked to SIMEX CRM leads.") }),
+  head: () => ({
+    meta: meta(
+      "Communications · SIMEX CRM",
+      "WhatsApp and email conversations with clients, linked to SIMEX CRM leads.",
+    ),
+  }),
   component: CommunicationsPage,
 });
 

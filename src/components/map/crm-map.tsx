@@ -317,12 +317,10 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   useEffect(() => {
     if (props.selectedEmployeeId)
       reveal(empLayer.current, empMarkers.current.get(props.selectedEmployeeId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedEmployeeId, props.employees]);
   useEffect(() => {
     if (props.selectedTaskId)
       reveal(taskLayer.current, taskMarkers.current.get(props.selectedTaskId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedTaskId, props.tasks]);
   // activities
   useEffect(() => {

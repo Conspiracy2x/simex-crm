@@ -27,10 +27,18 @@ export const LEAD_COLUMNS =
 
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function applyLeadFilters<
-  Q extends { or: any; ilike: any; in: any; eq: any; is: any; gte: any; lte: any },
->(q: Q, f: LeadFilters): Q {
+type LeadFilterQuery<Q> = {
+  or(filters: string): Q;
+  ilike(column: "company_name" | "phone", pattern: string): Q;
+  in(column: "status", values: readonly LeadStatus[]): Q;
+  in(column: "priority", values: readonly LeadPriority[]): Q;
+  eq(column: "team_id" | "owner_id" | "territory_id", value: string): Q;
+  is(column: "owner_id", value: null): Q;
+  gte(column: "created_at", value: string): Q;
+  lte(column: "created_at", value: string): Q;
+};
+
+export function applyLeadFilters<Q extends LeadFilterQuery<Q>>(q: Q, f: LeadFilters): Q {
   let query = q;
   if (f.q && clean(f.q)) {
     const t = clean(f.q);

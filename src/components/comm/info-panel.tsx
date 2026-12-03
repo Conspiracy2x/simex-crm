@@ -1,3 +1,4 @@
+import type { ConversationMetadata } from "@/lib/comm/managed";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -60,11 +61,11 @@ function useLinkLead() {
 export function InfoPanel({
   conversation,
   account,
-  allowedToReply,
+  metadata,
 }: {
   conversation: Conversation;
   account: CommAccount | undefined;
-  allowedToReply: boolean;
+  metadata: ConversationMetadata | undefined;
 }) {
   const me = useMe();
   const people = usePeopleMap();
@@ -73,6 +74,15 @@ export function InfoPanel({
   const [taskOpen, setTaskOpen] = useState(false);
   const [leadOpen, setLeadOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const isWa = conversation.channel === "whatsapp";
+  const canManage =
+    me.isOwner && conversation.channel === "email" && metadata?.emailScope === "company";
+  const canLink = isWa
+    ? me.isOwner || (account?.owner_id === me.id && !conversation.lead_id)
+    : canManage;
+  const canCreateFollowUp =
+    !!conversation.lead_id && (isWa || metadata?.canCreateFollowUp === true);
 
   const lead = useQuery({
     queryKey: ["comm", "lead-card", conversation.lead_id],
@@ -89,7 +99,7 @@ export function InfoPanel({
   });
   const matches = useQuery({
     queryKey: ["comm", "lead-matches", conversation.id],
-    enabled: !conversation.lead_id && conversation.lead_match === "multiple",
+    enabled: canLink && !conversation.lead_id && conversation.lead_match === "multiple",
     queryFn: async () => {
       let q = supabase.from("leads").select(LEAD_COLS).is("deleted_at", null).limit(10);
       q =
@@ -121,10 +131,6 @@ export function InfoPanel({
     page.rows.flatMap((m) => m.comm_attachments),
   );
 
-  const isWa = conversation.channel === "whatsapp";
-  const canManage =
-    me.isOwner && conversation.channel === "email" && !!account && !account.owner_id;
-  const canLink = me.isOwner || (isWa && account?.owner_id === me.id && !conversation.lead_id);
   async function doLink(id: string | null) {
     setBusy(true);
     try {
@@ -180,7 +186,7 @@ export function InfoPanel({
                     <ExternalLink /> Open lead
                   </Link>
                 </Button>
-                {me.isOwner && !isWa && (
+                {canManage && (
                   <Button size="sm" variant="ghost" onClick={() => doLink(null)} disabled={busy}>
                     <Link2Off /> Unlink
                   </Button>
@@ -221,12 +227,12 @@ export function InfoPanel({
         </Section>
       )}
 
-      <ConversationNotes conversationId={conversation.id} canWrite={allowedToReply} />
+      <ConversationNotes conversationId={conversation.id} canWrite={metadata?.canReply === true} />
 
       <Section
         title="Follow-up tasks"
         actions={
-          conversation.lead_id ? (
+          canCreateFollowUp ? (
             <Button size="sm" variant="ghost" onClick={() => setTaskOpen(true)}>
               <CalendarPlus /> New
             </Button>
@@ -264,7 +270,7 @@ export function InfoPanel({
       </Section>
 
       <TaskDialog
-        open={taskOpen}
+        open={canCreateFollowUp && taskOpen}
         onOpenChange={setTaskOpen}
         leadId={conversation.lead_id}
         leadTeamId={lead.data?.team_id ?? null}
@@ -272,7 +278,7 @@ export function InfoPanel({
         defaultDescription={`From ${isWa ? "WhatsApp" : "email"} conversation${conversation.subject ? `: ${conversation.subject}` : ""}`}
       />
       <LeadFormDialog
-        open={leadOpen}
+        open={canLink && leadOpen}
         onOpenChange={setLeadOpen}
         initialValues={{
           name: conversation.contact_name ?? "",

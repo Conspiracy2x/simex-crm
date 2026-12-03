@@ -376,11 +376,12 @@ export function Inbox({ search }: { search: InboxSearch }) {
         <section className={cn("min-h-0 min-w-0", !selected && "hidden lg:block")}>
           {selected ? (
             <Thread
+              key={selected.id}
               conversation={selected}
               account={accountsById.get(selected.account_id)}
               onBack={() => setSearch({ c: undefined })}
-              allowedToReply={detail.data?.metadata?.canReply === true}
-              identity={detail.data?.metadata?.account}
+              metadata={detail.data?.metadata}
+              emailAccess={access.data?.email}
               archived={isArchivedSel}
               onLeave={() => setSearch({ c: undefined })}
               onInfo={() => setInfoOpen(true)}
@@ -402,9 +403,10 @@ export function Inbox({ search }: { search: InboxSearch }) {
         <aside className="hidden min-h-0 overflow-y-auto border-l bg-card xl:block">
           {selected ? (
             <InfoPanel
+              key={selected.id}
               conversation={selected}
               account={accountsById.get(selected.account_id)}
-              allowedToReply={detail.data?.metadata?.canReply === true}
+              metadata={detail.data?.metadata}
             />
           ) : null}
         </aside>
@@ -414,9 +416,10 @@ export function Inbox({ search }: { search: InboxSearch }) {
           <SheetTitle className="px-4 pt-4">Conversation details</SheetTitle>
           {selected && (
             <InfoPanel
+              key={selected.id}
               conversation={selected}
               account={accountsById.get(selected.account_id)}
-              allowedToReply={detail.data?.metadata?.canReply === true}
+              metadata={detail.data?.metadata}
             />
           )}
         </SheetContent>

@@ -11,9 +11,11 @@ const files = [
   migration("20261203052610_communications_workspace.sql"),
   migration("20261203061700_communications_stabilization.sql"),
   migration("20261203102734_company_mailbox_conversion.sql"),
+  migration("20261203105350_company_conversation_permissions.sql"),
   fixture("communications-workspace-roles.sql"),
   fixture("communications-stabilization.sql"),
   fixture("company-mailbox-conversion.sql"),
+  fixture("company-conversation-permissions.sql"),
 ];
 
 try {

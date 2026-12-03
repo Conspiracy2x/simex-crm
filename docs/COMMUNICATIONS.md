@@ -49,6 +49,14 @@ Converted mailboxes start syncing from a verified IMAP cutoff. Mail already in w
 A rebuilt or newly discovered folder establishes a fresh cutoff before the CRM imports new mail.
 A conversion or reconnect invalidates the previous worker’s sync checkpoint writes.
 
+Use **Sync** in Communications to fetch new mail while the scheduled sync is being configured.
+Give employees **Full Communication** to send or reply, or **View Only** to read. A linked lead
+still requires its normal permissions. The **Private history** label identifies pre-conversion
+threads that can be read by their original authorized owner. The Developer manages assignments
+and restrictions on company conversations. The private label, reply notices, and company controls
+use the conversation scope returned by `20261203105350_company_conversation_permissions.sql`.
+Apply that migration only after explicit production approval.
+
 ## Official office WhatsApp setup
 
 1. In Meta for Developers, use the business-owned SIMEX app with WhatsApp and Facebook Login for

@@ -1,3 +1,4 @@
+import { LeadHeading } from "@/components/crm/lead-heading";
 import { createFileRoute, ClientOnly } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -465,8 +466,10 @@ function TerritoriesPage() {
                 .filter((l) => l.territory_id === sel.id)
                 .slice(0, 30)
                 .map((l) => (
-                  <div key={l.id} className="flex items-center justify-between text-sm">
-                    <span className="truncate">{l.name}</span>
+                  <div key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                    <div>
+                      <LeadHeading lead={l} />
+                    </div>
                     <StatusBadge status={l.status} className="text-[11px]" />
                   </div>
                 ))}

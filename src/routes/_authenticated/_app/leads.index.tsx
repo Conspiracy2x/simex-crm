@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
+import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadProgress } from "@/components/crm/lead-progress";
 import { PersonIdentity } from "@/components/crm/person-avatar";
 import Papa from "papaparse";
@@ -208,10 +209,9 @@ function LeadsPage() {
                   >
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                       <div className="min-w-0">
-                        <p className="break-words font-semibold">{l.name}</p>
+                        <LeadHeading lead={l} />
                         <p className="mt-1 text-xs text-muted-foreground">
                           {leadCode(l.lead_number)}
-                          {l.company_name ? ` · ${l.company_name}` : ""}
                         </p>
                       </div>
                       {l.latitude == null && (
@@ -316,10 +316,9 @@ function LeadsPage() {
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 max-w-64">
-                            <p className="truncate font-medium">{l.name}</p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              <span className="font-mono">{leadCode(l.lead_number)}</span>
-                              {l.company_name ? ` · ${l.company_name}` : ""}
+                            <LeadHeading lead={l} />
+                            <p className="font-mono text-xs text-muted-foreground">
+                              {leadCode(l.lead_number)}
                             </p>
                           </div>
                           {l.latitude == null && (

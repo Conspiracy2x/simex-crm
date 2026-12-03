@@ -64,18 +64,16 @@ function AuthPage() {
   async function onLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    const email = String(fd.get("email") ?? "").trim();
     setBusy(true);
     const { error } = await supabase.auth.signInWithPassword({
-      email: String(fd.get("email") ?? "").trim(),
+      email,
       password: String(fd.get("password") ?? ""),
     });
     setBusy(false);
     if (error) {
-      toast.error(
-        error.message === "Email not confirmed"
-          ? "Please verify your email first — check your inbox."
-          : error.message,
-      );
+      if (error.code === "email_not_confirmed") setSentTo(email);
+      else toast.error(error.message);
       return;
     }
     navigate({ to: safePath(search.redirect), replace: true });
@@ -118,6 +116,19 @@ function AuthPage() {
     setSentTo(parsed.data.email);
   }
 
+  async function resendVerification() {
+    if (!sentTo) return;
+    setBusy(true);
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: sentTo,
+      options: { emailRedirectTo: `${window.location.origin}/pending` },
+    });
+    setBusy(false);
+    if (error) toast.error(error.message);
+    else toast.success("Check your email for a new verification link.");
+  }
+
   if (sentTo) {
     return (
       <AuthLayout
@@ -127,20 +138,25 @@ function AuthPage() {
         <div className="rounded-xl border bg-card p-5">
           <MailCheck className="size-6 text-primary" />
           <p className="mt-3 text-sm">
-            We sent a verification link to <span className="font-medium">{sentTo}</span>. After you
-            verify, your registration goes to an administrator for approval.
+            Open the verification link sent to{" "}
+            <span className="font-medium wrap-anywhere">{sentTo}</span>. Once verified, your account
+            will be ready for administrator review.
           </p>
         </div>
-        <Button
-          variant="ghost"
-          className="mt-4 px-0"
-          onClick={() => {
-            setSentTo(null);
-            setTab("login");
-          }}
-        >
-          Back to sign in
-        </Button>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => void resendVerification()} disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />} Resend verification email
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSentTo(null);
+              setTab("login");
+            }}
+          >
+            Back to sign in
+          </Button>
+        </div>
       </AuthLayout>
     );
   }

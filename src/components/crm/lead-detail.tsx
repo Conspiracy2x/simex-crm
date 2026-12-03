@@ -1,3 +1,4 @@
+import { LeadHeading } from "./lead-heading";
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
 import { LeadCommunications } from "@/components/comm/lead-communications";
@@ -245,10 +246,9 @@ function LeadDetailInner({
                 </Badge>
               )}
             </div>
-            <h2 className="mt-1 break-words text-lg font-semibold leading-snug">{lead.name}</h2>
-            {lead.company_name && (
-              <p className="truncate text-sm text-muted-foreground">{lead.company_name}</p>
-            )}
+            <div className="mt-1">
+              <LeadHeading lead={lead} as={compact ? "h2" : "h1"} />
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {compact && (

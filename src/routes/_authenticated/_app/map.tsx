@@ -61,6 +61,7 @@ import {
   type LeadFilters,
 } from "@/hooks/use-leads";
 import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
+import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadFormDialog } from "@/components/crm/lead-form";
 import { LeadFilterFields, countActiveFilters } from "@/components/crm/lead-filters";
@@ -568,17 +569,21 @@ function MapPage() {
                     panel?.kind === "lead" && panel.id === l.id && "border-primary/40 bg-accent",
                   )}
                 >
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <span className="truncate text-sm font-medium">{l.name}</span>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                    <div>
+                      <LeadHeading lead={l} />
+                    </div>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                       {leadCode(l.lead_number)}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-2">
                     <StatusBadge status={l.status} className="py-0 text-[11px]" />
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">
-                      {l.company_name ?? l.address ?? ""}
-                    </span>
+                    {!l.company_name?.trim() && l.address && (
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">
+                        {l.address}
+                      </span>
+                    )}
                   </div>
                 </button>
               </div>

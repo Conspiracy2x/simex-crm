@@ -1,3 +1,4 @@
+import { LeadHeading } from "@/components/crm/lead-heading";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -158,10 +159,9 @@ export function InfoPanel({
             <div className="space-y-2 rounded-lg border p-3">
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{lead.data.name}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {leadCode(lead.data.lead_number)}{" "}
-                    {lead.data.company_name ? `· ${lead.data.company_name}` : ""}
+                  <LeadHeading lead={lead.data} />
+                  <div className="text-xs text-muted-foreground">
+                    {leadCode(lead.data.lead_number)}
                   </div>
                 </div>
                 <StatusBadge status={lead.data.status} />
@@ -303,7 +303,7 @@ function LeadOption({
       className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
     >
       <span className="min-w-0">
-        <span className="block truncate font-medium">{lead.name}</span>
+        <LeadHeading lead={lead} />
         <span className="block truncate text-xs text-muted-foreground">
           {leadCode(lead.lead_number)} {lead.phone ?? lead.email ?? ""}
         </span>

@@ -1,3 +1,4 @@
+import { LeadHeading } from "@/components/crm/lead-heading";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, MapPin } from "lucide-react";
@@ -183,11 +184,11 @@ function EmployeePage() {
                   params={{ leadId: l.id }}
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent"
                 >
-                  <span className="truncate">
-                    <span className="font-mono text-[11px] text-muted-foreground">
+                  <span className="min-w-0">
+                    <LeadHeading lead={l} />
+                    <span className="block font-mono text-[11px] text-muted-foreground">
                       {leadCode(l.lead_number)}
-                    </span>{" "}
-                    {l.name}
+                    </span>
                   </span>
                   <StatusBadge status={l.status} className="text-[11px]" />
                 </Link>

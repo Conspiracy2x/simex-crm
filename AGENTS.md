@@ -31,11 +31,11 @@ use the editor.
 
 ## Shared Lovable and Codex workflow
 
-- GitHub is the source of truth. Coordinate the branch connected to Lovable before editing it from a second tool. Refresh from that branch first. Use `main` as the shared branch for Lovable and Codex. Review and validate changes before pushing because a push to the configured Vercel production branch can trigger a production deployment.
+- GitHub is the source of truth. Develop with Codex on `main` and keep the app compatible with Lovable. Refresh from `main` before editing. Review and validate changes before pushing because a push to the configured Vercel production branch can trigger a production deployment.
 - Keep the Lovable editor metadata, build wrapper, preview auth and optional connector usable. The deployed application signs in through Supabase and can run WhatsApp through Meta directly. Keep provider selection per environment.
 - Prefer the checked-in Bun lockfile in Lovable, CI and Vercel. Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run lint` and the Vercel-targeted build before release.
 - Local development and Vercel Preview use isolated Supabase and test provider accounts. Confirm the resolved app and server projects match before passing credentials or starting integration fixtures.
-- Coordinate schema changes through the migration workflow above. Review generated migrations, grants, RLS and compatibility in a shared GitHub review. Avoid concurrent migration generation. Apply and validate against an isolated Supabase project before any production review.
+- For SIMEX CRM development on `main`, prepare new database migrations with Codex and the Supabase CLI. Treat this as the repository's exception to the Lovable database workflow above. Keep existing migration files immutable, review RLS and grants, and validate with a disposable local database or an isolated Supabase project before an approved production rollout.
 - Store secrets in the platform serving that environment. Production uses server-only Vercel secrets; Lovable preview uses its own Secrets when needed. Keep all non-public values out of `VITE_*`. See [deployment](docs/DEPLOYMENT.md) and [communications setup](docs/COMMUNICATIONS.md).
 
 ## Project rules (SIMEX CRM)

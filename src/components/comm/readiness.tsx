@@ -70,6 +70,8 @@ export function CommunicationsReadiness() {
   }
   const status = health.data?.health;
   const missing = health.data?.missing ?? [];
+  const signupIssues = health.data?.signupIssues ?? [];
+  const webhook = health.data?.webhook;
   return (
     <Card>
       <CardHeader>
@@ -98,6 +100,41 @@ export function CommunicationsReadiness() {
             {status.flags.oldest && (
               <p>Oldest outstanding event {new Date(status.flags.oldest).toLocaleString()}.</p>
             )}
+            <div className="space-y-1 border-t pt-2">
+              <p className="font-medium">Meta Embedded Signup</p>
+              {signupIssues.length ? (
+                <p className="break-words text-destructive">
+                  Check server settings {signupIssues.join(", ")}.
+                </p>
+              ) : (
+                <p>
+                  Server configuration present. Confirm the Login for Business configuration and app
+                  review in Meta.
+                </p>
+              )}
+              {webhook?.state === "verified" && (
+                <p>
+                  Meta verified the configured webhook callback.{" "}
+                  {webhook.missing.length > 0 && (
+                    <span className="text-destructive">
+                      Subscribe to {webhook.missing.join(", ")} in Meta.
+                    </span>
+                  )}
+                </p>
+              )}
+              {webhook?.state === "callback" && (
+                <p className="text-destructive">
+                  The active WhatsApp webhook in Meta does not match this deployment’s configured
+                  callback.
+                </p>
+              )}
+              {webhook?.state === "unverified" && (
+                <p className="text-destructive">
+                  Meta app API access could not be verified. Check the app credentials, Graph API
+                  version and Meta Dashboard.
+                </p>
+              )}
+            </div>
             {!!missing.length && (
               <p className="break-words text-destructive">
                 Check server settings {missing.join(", ")}.

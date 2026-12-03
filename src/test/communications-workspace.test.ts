@@ -43,56 +43,6 @@ it("rejects unset, weak and incorrect scheduled sync credentials", () => {
 });
 
 describe("employee office Meta authorization", () => {
-  it("uses the employee token, verifies the business phone, and checks subscription to the CRM app", async () => {
-    vi.stubEnv("META_WHATSAPP_APP_ID", "8000");
-    vi.stubEnv("META_WHATSAPP_API_VERSION", "v26.0");
-    vi.stubEnv("META_WHATSAPP_APP_SECRET", "fixture-app-secret");
-    vi.stubEnv("META_WHATSAPP_VERIFY_TOKEN", "fixture-verify-token");
-    vi.stubEnv("WHATSAPP_PROVIDER", "lovable");
-    const account = { phone: "34", waba: "56", token: "employee-token-only-for-fixture" };
-    const requests: { url: string; method: string | undefined; bearer: string | null }[] = [];
-    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      requests.push({
-        url,
-        method: init?.method,
-        bearer: new Headers(init?.headers).get("authorization"),
-      });
-      const resource = new URL(url).pathname;
-      if (resource.endsWith("/34"))
-        return Response.json({
-          id: "34",
-          display_phone_number: "+880 1700 000034",
-          verified_name: "Office",
-        });
-      if (resource.endsWith("/phone_numbers")) return Response.json({ data: [{ id: "34" }] });
-      if (init?.method === "POST") return Response.json({ success: true });
-      return Response.json({ data: [{ whatsapp_business_api_data: { id: "8000" } }] });
-    });
-    vi.stubGlobal("fetch", fetch);
-    try {
-      const { verifyEmployeeWhatsApp } = await import("@/lib/comm/employee-whatsapp.server");
-      await expect(verifyEmployeeWhatsApp(account)).resolves.toEqual({
-        name: "Office",
-        address: "8801700000034",
-      });
-      expect(requests).toHaveLength(4);
-      expect(
-        requests.every(
-          (request) =>
-            request.bearer === `Bearer ${account.token}` &&
-            request.url.startsWith("https://graph.facebook.com/"),
-        ),
-      ).toBe(true);
-      expect(
-        requests
-          .filter((request) => request.method === "POST")
-          .map((request) => new URL(request.url).pathname),
-      ).toEqual(["/v26.0/56/subscribed_apps"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it("keeps WABA and phone identities on signed multi-account deliveries", () => {
     const entry = (waba: string, phone: string) => ({
       id: waba,

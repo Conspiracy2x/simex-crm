@@ -33,34 +33,76 @@ Supabase instance and synthetic accounts.
 
 ## Official office WhatsApp setup
 
-1. Set the SIMEX Meta app's server-only `META_WHATSAPP_APP_ID`, `META_WHATSAPP_APP_SECRET`,
-   `META_WHATSAPP_API_VERSION`, and `META_WHATSAPP_VERIFY_TOKEN` in the deployment environment.
-   Configure the verified callback at `/api/public/whatsapp/webhook` and subscribe to WhatsApp
-   message and delivery events. Enable supported coexistence events in Meta as appropriate.
-2. Register each office number with Meta Cloud API. For Business Coexistence, complete Meta's eligible
-   WhatsApp Business app onboarding. This workspace connects already authorized numbers. It does not
-   enroll phone numbers or run Embedded Signup from the CRM.
-3. The employee signs in to SIMEX CRM and enters their Meta Phone Number ID, WhatsApp Business Account
-   ID and a token authorized for the CRM's Meta app. Limit token access to that employee's legitimate
-   business assets. The server checks the number and WABA through Meta, subscribes the app, and
-   accepts the connection only after it sees the configured app subscription.
-4. Test inbound messages, outbound sends, read/delivery updates, media, and approved templates.
-   For Coexistence, explicitly check CRM sends and mobile message echoes for the same number.
-   History import availability and coverage depend on Meta's onboarding and policy.
-5. Use a fresh browser profile, sign in to the CRM, and repeat the connection and send test on
-   the Vercel preview domain. The employee flow calls official Meta endpoints using the validated
-   per-account token. It does not require Lovable to supply a key or an editor session.
+1. In Meta for Developers, use the business-owned SIMEX app with WhatsApp and Facebook Login for
+   Business. Create a Login for Business configuration using the **WhatsApp Embedded Signup**
+   variation and a system-user access token. Grant `whatsapp_business_management` and
+   `whatsapp_business_messaging`. Add `business_management` only if Meta requires it for the
+   chosen configuration. Run a role-based test in Development mode. For employees outside app
+   roles, put the app in Live mode after completing the applicable business verification,
+   Tech Provider/access verification and App Review for Advanced Access. Confirm that the Meta
+   business portfolio grants each employee legitimate access to their office number.
+2. In **Facebook Login for Business → Settings → Client OAuth settings**, enable Client OAuth,
+   Web OAuth, Enforce HTTPS, Embedded Browser OAuth, Strict Mode for redirect URIs and Login with
+   the JavaScript SDK. Add the approved HTTPS CRM URL to **Allowed Domains** and **Valid OAuth
+   Redirect URIs** as directed by Meta. Use a stable URL and an approved separate Meta app/provider number
+   for any test environment. An arbitrary preview origin is not automatically authorized. Set up
+   Meta billing for the WABA if required for the intended messaging.
+3. In the WhatsApp product configuration, verify the public `/api/public/whatsapp/webhook`
+   callback with the same verification token configured in Vercel. Subscribe the WhatsApp Business
+   Account object to `messages` and `account_update`. Add `smb_message_echoes`,
+   `smb_app_state_sync` and `history` for Coexistence. Keep the existing scheduled worker running
+   to recover deferred processing. The CRM checks the app-level callback and required fields, then
+   confirms the WABA-level app subscription for each new connection.
+4. In **Vercel → Project Settings → Environment Variables**, set the following in the approved
+   deployment scope. Keep secrets out of `VITE_*`, client code and repository files. The app ID,
+   Signup configuration ID and Graph version are intentionally shared with authenticated employees
+   to initialize the official SDK.
 
-The browser submits credentials over HTTPS. Only encrypted per-account ciphertext is kept in the
-server-only Supabase secret table. Set `COMM_MAILBOX_ENCRYPTION_KEY` to the stable 32-byte base64url
-key used by v3 encryption. WhatsApp binds ciphertext to organization, employee, WABA and phone;
-corporate email binds it to the mailbox settings. Keep the key out of browser build variables.
-`COMM_CREDENTIALS_KEY` is only for legacy v1 mailbox records. Legacy v2 still uses its original
-service-role key for decoding.
+   | Variable | Purpose |
+   | --- | --- |
+   | `WHATSAPP_PROVIDER=meta` | Use official Meta in production |
+   | `META_WHATSAPP_APP_ID` | SIMEX Meta App ID |
+   | `META_WHATSAPP_SIGNUP_CONFIG_ID` | Facebook Login for Business configuration ID |
+   | `META_WHATSAPP_API_VERSION` | Graph API version supported by the Meta app, such as `v26.0` |
+   | `META_WHATSAPP_APP_SECRET` | App authentication, code exchange and webhook signing |
+   | `META_WHATSAPP_VERIFY_TOKEN` | Secret shared with Meta for webhook verification |
+   | `META_WHATSAPP_WEBHOOK_URL` | Exact public HTTPS callback registered in Meta |
+   | `COMM_MAILBOX_ENCRYPTION_KEY` | Existing stable 32-byte base64url v3 key, without padding |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Existing service credential for encrypted storage and webhook processing |
+   | `CRON_SECRET` | Existing scheduler authorization secret |
 
-If Lovable-forwarded legacy receipts are still needed during cutover, retain its existing archive
-settings for those deliveries only. Lovable editor preview and the Vercel deployment can both use
-direct Meta for employee accounts. Never reuse a production credential in a preview environment.
+5. After your manual rollout, open **Communications → Settings → Integration readiness** as a
+   Developer. Check the Meta callback and fields, existing Supabase environment and scheduler
+   heartbeat. Then have an employee sign in to the CRM and click **Connect WhatsApp**. Select
+   their business portfolio and office number in the Meta window. For an eligible number already
+   on the Business app, choose the existing app option and follow the handset authorization
+   prompts. Select history sharing in Meta if approved. The employee does not need a Lovable
+   session or provider credentials.
+6. With an authorized test employee and office number, cancel the popup and check that existing
+   settings are preserved. Connect in a standard browser, then reconnect from an incognito browser
+   with popups allowed. Verify inbound and outbound messages, delivery/read status, attachments
+   and an approved template. For Coexistence, send on the handset and check for one CRM echo;
+   send from the CRM and verify the message on the phone. Check the import status and received
+   batches. With a second employee, confirm the first account cannot be claimed or used. Check that
+   a Developer sees only connection status and lead-linked history. Finally disconnect or switch
+   and verify that the historic messages, attachments and sender remain on the original lead.
+
+The CRM exchanges each authorization code with Meta on the server. The existing v3 ciphertext in
+the server-only Supabase secret table binds the token to its organization, employee, WABA and
+phone. Keep the existing encryption key. For eligible standard Cloud API registrations, the server
+derives a stable two-step verification PIN from that key and the verified app/phone identity. If
+Meta requires a pre-existing PIN, resolve it through WhatsApp Manager. Existing manual connections
+continue using their current v3 tokens until disconnected or reauthorized. `COMM_CREDENTIALS_KEY`
+is only for legacy v1 mailbox records. Legacy v2 still uses its original service-role key.
+
+Meta accepts history requests asynchronously and is the source of eligibility, consent, supported
+message types and import limits. The CRM requests contacts and eligible message history, then shows
+whether Meta accepted the request and when the existing worker last saved a history batch. The CRM
+does not create leads from the phone contact directory. Historical media may arrive as placeholders.
+CRM disconnect disables access and removes the stored credential while preserving history. Use
+Meta's business settings if you need to offboard Coexistence or revoke the external app connection.
+If Lovable-forwarded legacy receipts are still needed during cutover, retain their archive settings.
+Employee connection, sending and receiving use Meta directly.
 
 ## Corporate email
 
@@ -103,6 +145,11 @@ until the migration is recorded. Run `bun run test:db` for a disposal-only check
 
 
 ## Provider references
+
+- [Meta Embedded Signup setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation/)
+- [Meta Embedded Signup versions](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/versions)
+- [Meta WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
+- [Meta Tech Provider requirements](https://developers.facebook.com/docs/development/release/tech-providers/)
 
 - [Meta Cloud API phone numbers](https://www.postman.com/meta/whatsapp-business-platform/request/e9ady51/get-phone-numbers)
 - [Meta WABA subscriptions](https://www.postman.com/meta/whatsapp-business-platform/request/26gui66/subscribe-to-a-waba)

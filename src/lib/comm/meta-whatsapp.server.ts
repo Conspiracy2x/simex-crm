@@ -65,7 +65,7 @@ export function metaRequest(path: string, selected?: string) {
   };
 }
 
-export type EmployeeMeta = { phone: string; waba: string; token: string };
+export type EmployeeMeta = { phone: string; waba: string; token: string; embedded?: boolean };
 
 export function employeeMetaTarget(path: string, account: EmployeeMeta) {
   if (
@@ -80,7 +80,7 @@ export function employeeMetaTarget(path: string, account: EmployeeMeta) {
   const [endpoint, query] = path.split("?", 2);
   let resource: string;
   if (endpoint === "/phone_number") resource = account.phone;
-  else if (endpoint === "/messages" || endpoint === "/smb_app_data")
+  else if (endpoint === "/messages" || endpoint === "/smb_app_data" || endpoint === "/register")
     resource = account.phone + endpoint;
   else if (
     endpoint === "/message_templates" ||
@@ -90,10 +90,17 @@ export function employeeMetaTarget(path: string, account: EmployeeMeta) {
     resource = account.waba + endpoint;
   } else if (/^\/media\/\d+$/.test(endpoint ?? "")) resource = endpoint!.slice(7);
   else throw new Error("Unsupported WhatsApp provider operation.");
-  return {
-    url: `https://graph.facebook.com/${version}/${resource}${query ? `?${query}` : ""}`,
-    headers: { Authorization: `Bearer ${account.token}` },
-  };
+  const url = new URL(
+    `https://graph.facebook.com/${version}/${resource}${query ? `?${query}` : ""}`,
+  );
+  if (account.embedded) {
+    const secret = required("META_WHATSAPP_APP_SECRET", /^\S+$/);
+    url.searchParams.set(
+      "appsecret_proof",
+      createHmac("sha256", secret).update(account.token).digest("hex"),
+    );
+  }
+  return { url: url.toString(), headers: { Authorization: `Bearer ${account.token}` } };
 }
 
 export function metaMediaRequest(rawUrl: string, account?: EmployeeMeta) {

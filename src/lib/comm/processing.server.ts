@@ -36,16 +36,18 @@ async function whatsappAccounts(phone: string, waba: string | null) {
 /** Applies one stored delivery. Throws when it must be retried. */
 async function applyEvent(row: ClaimedWebhook) {
   const parsed = parseWhatsAppChange(row.event, row.payload);
+  const historyDeclined =
+    row.event === "whatsapp.history" && parsed.errors.some((error) => error.code === "2593109");
   const accounts =
     parsed.phoneNumberId &&
-    (parsed.messages.length || parsed.statuses.length || parsed.accountEvent)
+    (parsed.messages.length || parsed.statuses.length || parsed.accountEvent || historyDeclined)
       ? await whatsappAccounts(parsed.phoneNumberId, entryBusinessId(row.payload))
       : [];
   if (
     parsed.phoneNumberId &&
     entryBusinessId(row.payload) &&
     accounts.length === 0 &&
-    (parsed.messages.length || parsed.statuses.length)
+    (parsed.messages.length || parsed.statuses.length || historyDeclined)
   ) {
     throw new Error("Waiting for the verified office account to finish connecting.");
   }
@@ -108,6 +110,21 @@ async function applyEvent(row: ClaimedWebhook) {
           .neq("status", "disconnected");
       }
     }
+  }
+  if (
+    account &&
+    (historyDeclined || (row.event === "whatsapp.history" && parsed.messages.length))
+  ) {
+    const { error } = await supabaseAdmin
+      .from("comm_accounts")
+      .update(
+        historyDeclined
+          ? { sync_status: "history_declined" }
+          : { last_synced_at: new Date().toISOString(), sync_status: null },
+      )
+      .eq("id", account.id)
+      .neq("status", "disconnected");
+    if (error) throw new Error("WhatsApp history status could not be recorded.");
   }
   if (parsed.errors.length)
     console.error(

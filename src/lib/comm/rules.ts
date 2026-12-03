@@ -1,4 +1,22 @@
 /** Client-safe communication rules shared by the inbox, composer and server code. */
+import type { AccessLevel, EmailScope } from "./managed";
+
+export function emailReplyNotice(
+  scope: EmailScope | null | undefined,
+  access: AccessLevel | undefined,
+  accountStatus: string | undefined,
+) {
+  if (scope === "private")
+    return "This thread is protected private history. Replies from the company mailbox are disabled.";
+  if (scope === "archived")
+    return "This thread belongs to an archived mailbox. It is available for reading.";
+  if (access === "view")
+    return "You have View Only access to company email. Ask the Developer for Full Communication access to reply.";
+  if (accountStatus && accountStatus !== "connected")
+    return "This mailbox is disconnected or unavailable. Ask the Developer to check its connection.";
+  return "You can read this thread. Replying requires Full Communication access and permission to contribute to its linked lead, if any.";
+}
+
 export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_EMAIL_FETCH_BYTES = 8 * 1024 * 1024;

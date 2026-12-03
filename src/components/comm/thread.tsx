@@ -1,4 +1,4 @@
-import type { ConversationAccount } from "@/lib/comm/managed";
+import type { AccessLevel, ConversationMetadata } from "@/lib/comm/managed";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -37,7 +37,7 @@ import {
   type CommMessage,
   type Conversation,
 } from "@/lib/comm/data";
-import { forwardSubject, replyRecipients, replySubject } from "@/lib/comm/rules";
+import { emailReplyNotice, forwardSubject, replyRecipients, replySubject } from "@/lib/comm/rules";
 import { ErrorState, Loading, fmtDate } from "@/components/crm/common";
 import { AttachmentChip, ChannelIcon, DeliveryStatus } from "./parts";
 import { Composer, type ComposerPreset } from "./composer";
@@ -47,8 +47,8 @@ export function Thread({
   account,
   onBack,
   onInfo,
-  allowedToReply,
-  identity,
+  metadata,
+  emailAccess,
   archived = false,
   onLeave,
 }: {
@@ -56,8 +56,8 @@ export function Thread({
   account: CommAccount | undefined;
   onBack?: () => void;
   onInfo?: () => void;
-  allowedToReply: boolean;
-  identity?: ConversationAccount | undefined;
+  metadata: ConversationMetadata | undefined;
+  emailAccess: AccessLevel | undefined;
   archived?: boolean;
   onLeave?: () => void;
 }) {
@@ -96,7 +96,9 @@ export function Thread({
     });
   }, [conversation.id, conversation.last_inbound_at, qc]);
 
-  const canReply = allowedToReply && account?.status === "connected";
+  const identity = metadata?.account;
+  const accountStatus = identity?.status ?? account?.status;
+  const canReply = metadata?.canReply === true && accountStatus === "connected";
 
   async function act(kind: "unread" | "archive" | "restore") {
     const { error } =
@@ -130,7 +132,7 @@ export function Thread({
       m.direction === "inbound" && !m.from_address
         ? { ...m, from_address: conversation.contact_address }
         : m,
-      account?.address ?? "",
+      identity?.address ?? account?.address ?? "",
       how === "all",
     );
     if (!r.to.length) r.to.push(conversation.contact_address);
@@ -163,6 +165,11 @@ export function Thread({
           <div className="flex min-w-0 items-center gap-2">
             <ChannelIcon channel={conversation.channel} className="size-4 shrink-0" />
             <h2 className="truncate font-semibold">{contactLabel(conversation)}</h2>
+            {metadata?.emailScope === "private" && (
+              <Badge variant="outline" className="shrink-0">
+                Private history
+              </Badge>
+            )}
           </div>
           <p className="truncate text-xs text-muted-foreground">
             {conversation.channel === "whatsapp"
@@ -261,8 +268,12 @@ export function Thread({
       </div>
       <Composer
         conversation={conversation}
-        account={account}
         canReply={canReply}
+        unavailableMessage={
+          conversation.channel === "email"
+            ? emailReplyNotice(metadata?.emailScope, emailAccess, accountStatus)
+            : undefined
+        }
         preset={preset}
         onPresetConsumed={() => setPreset(null)}
       />

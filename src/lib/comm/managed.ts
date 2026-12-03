@@ -40,18 +40,19 @@ export type TargetKind = "lead" | "conversation";
 export type ChannelAccess = Record<CommChannel, AccessLevel>;
 export type EmployeeAccess = ChannelAccess & { employeeId: string; name: string };
 export type TargetPreferences = { assignees: string[]; allowed: string[]; restricted: boolean };
-export type InboxMetadata = Record<
-  string,
-  {
-    assigned: boolean;
-    hasAssignment: boolean;
-    followUp: string | null;
-    canReply: boolean;
-    needsReply: boolean;
-    inbox: boolean;
-    account: ConversationAccount;
-  }
->;
+export type EmailScope = "company" | "private" | "archived";
+export type ConversationMetadata = {
+  assigned: boolean;
+  hasAssignment: boolean;
+  followUp: string | null;
+  canReply: boolean;
+  needsReply: boolean;
+  inbox: boolean;
+  account: ConversationAccount;
+  emailScope?: EmailScope | null;
+  canCreateFollowUp?: boolean;
+};
+export type InboxMetadata = Record<string, ConversationMetadata>;
 export type LeadContact = { channel: CommChannel; address: string };
 export type ConversationAccount = {
   name: string;

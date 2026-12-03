@@ -27,7 +27,6 @@ import {
 import {
   reusableRepliesOptions,
   draftOptions,
-  type CommAccount,
   type CommDraft,
   type Conversation,
 } from "@/lib/comm/data";
@@ -89,14 +88,14 @@ export function useTemplates(enabled: boolean) {
 
 export function Composer({
   conversation,
-  account,
   canReply,
+  unavailableMessage,
   preset,
   onPresetConsumed,
 }: {
   conversation: Conversation;
-  account: CommAccount | undefined;
   canReply: boolean;
+  unavailableMessage?: string | undefined;
   preset?: ComposerPreset | null;
   onPresetConsumed?: () => void;
 }) {
@@ -251,20 +250,11 @@ export function Composer({
   if (!canReply) {
     return (
       <div className="border-t bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-        {conversation.channel === "email"
-          ? "Only the mailbox owner can reply to this email thread."
-          : "You can read this conversation. Ask an admin to assign it to you to reply."}
+        {unavailableMessage ??
+          "You can read this conversation. Ask an admin to assign it to you to reply."}
       </div>
     );
   }
-  if (account?.status === "disconnected") {
-    return (
-      <div className="border-t bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-        This account is disconnected. Reconnect it in Communication settings to reply.
-      </div>
-    );
-  }
-
   async function onPickFile(file: File) {
     const allowed = isWa ? WA_MIMES : ASSET_MIMES;
     if (!allowed.includes(file.type)) return void toast.error("This file type can't be sent here");

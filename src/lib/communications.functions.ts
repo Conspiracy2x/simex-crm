@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { whatsappSignupInput } from "./comm/whatsapp-signup";
 import { canSendFreeform, EMAIL_RE } from "./comm/rules";
 import { missingWorkspace, workspaceRpc, type WorkspaceHealth } from "./comm/managed";
 
@@ -230,55 +231,35 @@ export const startConversation = createServerFn({ method: "POST" })
     return { ok: true, id };
   });
 
+export const whatsappSignupConfig = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await whatsappScope(context);
+    await requireWorkspace(context);
+    const { publicSignupConfig } = await import("./comm/whatsapp-signup.server");
+    return publicSignupConfig();
+  });
+
 export const connectWhatsApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) =>
-    z
-      .object({
-        phone: z
-          .string()
-          .trim()
-          .regex(/^\d{1,32}$/),
-        waba: z
-          .string()
-          .trim()
-          .regex(/^\d{1,32}$/),
-        token: z.string().trim().min(20).max(4096).regex(/^\S+$/),
-        coexistence: z.boolean().default(false),
-      })
-      .parse(d),
-  )
+  .validator((data: unknown) => whatsappSignupInput.parse(data))
   .handler(async ({ data, context }): Promise<Result> => {
+    const { publicSignupConfig, WhatsAppSignupError } =
+      await import("./comm/whatsapp-signup.server");
     try {
       const organization = await whatsappScope(context);
       await requireWorkspace(context);
-      const { verifyEmployeeWhatsApp, encryptEmployeeWhatsApp } =
-        await import("./comm/employee-whatsapp.server");
-      const account = { phone: data.phone, waba: data.waba, token: data.token };
-      const ciphertext = await encryptEmployeeWhatsApp(data.token, {
-        ...account,
-        organization,
-        owner: context.userId,
-      });
-      const verified = await verifyEmployeeWhatsApp(account);
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: id, error } = await workspaceRpc(supabaseAdmin, "comm_switch_account", {
-        _actor: context.userId,
-        _channel: "whatsapp",
-        _display_name: verified.name,
-        _address: verified.address,
-        _ciphertext: ciphertext,
-        _settings: {
-          phone_number_id: data.phone,
-          waba_id: data.waba,
-          is_on_biz_app: data.coexistence,
-          connected_at: new Date().toISOString(),
-        },
-      });
-      if (error || !id) return fail(dbError(error));
-      return { ok: true, id };
+      const config = publicSignupConfig();
+      if (!config) return fail("Ask a Developer to finish the CRM's Meta setup.");
+      const { saveWhatsAppConnection } = await import("./comm/whatsapp-connection.server");
+      const result = await saveWhatsAppConnection(data, config, organization, context.userId);
+      return { ok: true, ...result };
     } catch (error) {
-      return fail(error instanceof Error ? error.message : "WhatsApp connection failed.");
+      if (error instanceof WhatsAppSignupError) return fail(error.message);
+      console.error("Office WhatsApp signup failed");
+      return fail(
+        "The CRM could not finish the WhatsApp connection. Sign in again or ask a Developer to check Integration readiness.",
+      );
     }
   });
 
@@ -488,27 +469,20 @@ export const requestWhatsAppHistory = createServerFn({ method: "POST" })
     } catch (error) {
       return fail((error as Error).message);
     }
-    if (!(acct.settings as Record<string, unknown> | null)?.["is_on_biz_app"]) {
-      return fail("This WhatsApp connection is not configured for phone-app history.");
-    }
-
-    const { waRequest } = await import("./comm/whatsapp.server");
-    for (const sync_type of ["smb_app_state_sync", "history"]) {
-      const r = await waRequest(
-        "/smb_app_data",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messaging_product: "whatsapp", sync_type }),
-        },
-        acct.credentials,
+    const { WhatsAppSignupError } = await import("./comm/whatsapp-signup.server");
+    const { syncWhatsAppPhoneHistory } = await import("./comm/whatsapp-connection.server");
+    try {
+      if (await syncWhatsAppPhoneHistory(acct.id, context.userId, acct.settings, acct.credentials))
+        return { ok: true, info: "Meta accepted the history request. Delivery is asynchronous." };
+      return fail(
+        "Meta did not confirm the history request. Check that you chose to share history in Meta and that the import window is still open.",
       );
-      if (!r.ok)
-        return fail(
-          `WhatsApp refused the ${sync_type === "history" ? "chat history" : "contacts"} import (${r.status}): ${r.text.slice(0, 200)}`,
-        );
+    } catch (error) {
+      if (error instanceof WhatsAppSignupError) return fail(error.message);
+      return fail(
+        "Phone history status could not be updated. Ask a Developer to check the integration.",
+      );
     }
-    return { ok: true, info: "WhatsApp will start sending past chats within a few minutes." };
   });
 
 const mailbox = z.object({
@@ -694,7 +668,7 @@ export const refreshCommunications = createServerFn({ method: "POST" })
 
 export const communicationsReadiness = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<{ health: WorkspaceHealth; missing: string[] }> => {
+  .handler(async ({ context }) => {
     await developerOrganization(context);
     const { data, error } = await workspaceRpc(
       context.supabase,
@@ -721,5 +695,10 @@ export const communicationsReadiness = createServerFn({ method: "GET" })
     if (key && !/^[A-Za-z0-9_-]{43}$/.test(key))
       missing.push("COMM_MAILBOX_ENCRYPTION_KEY (invalid format)");
     if (cron.trim() && cron.length < 32) missing.push("CRON_SECRET (fewer than 32 characters)");
-    return { health: data, missing };
+    const { publicSignupConfig, signupConfigurationIssues, metaWebhookHealth } =
+      await import("./comm/whatsapp-signup.server");
+    const signupIssues = signupConfigurationIssues();
+    const signup = publicSignupConfig();
+    const webhook = signup ? await metaWebhookHealth(signup) : null;
+    return { health: data as WorkspaceHealth, missing, signupIssues, webhook };
   });

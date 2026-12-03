@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -44,6 +44,7 @@ import {
   refreshCommunications,
   requestWhatsAppHistory,
   updateMailboxSignature,
+  whatsappSignupConfig,
 } from "@/lib/communications.functions";
 import { commAccountsOptions, workspaceAccessOptions, type CommAccount } from "@/lib/comm/data";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
@@ -52,6 +53,8 @@ import { CommunicationsReadiness } from "./readiness";
 import { mailboxSyncLabel } from "@/lib/comm/rules";
 import { workspaceRpc } from "@/lib/comm/managed";
 import { WorkspaceManagement } from "./workspace-management";
+import { loadWhatsAppSignupSdk, openWhatsAppSignup } from "@/lib/comm/whatsapp-signup.browser";
+import type { WhatsAppSignupInput } from "@/lib/comm/whatsapp-signup";
 
 export const DEFAULT_MAIL_SERVER = {
   host: "premium149.web-hosting.com",
@@ -279,30 +282,81 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
   const connect = useServerFn(connectWhatsApp);
   const history = useServerFn(requestWhatsAppHistory);
   const settings = account?.settings as Record<string, unknown> | null | undefined;
-  const [phone, setPhone] = useState(String(settings?.["phone_number_id"] ?? ""));
-  const [waba, setWaba] = useState(String(settings?.["waba_id"] ?? ""));
-  const [token, setToken] = useState("");
-  const [coexistence, setCoexistence] = useState(settings?.["is_on_biz_app"] === true);
-  const [showForm, setShowForm] = useState(account?.status !== "connected");
-  const [busy, setBusy] = useState(false);
-  async function run(action: "connect" | "history") {
-    setBusy(true);
+  const getConfig = useServerFn(whatsappSignupConfig);
+  const config = useQuery({
+    queryKey: ["comm", "whatsapp-signup-config"],
+    queryFn: () => getConfig(),
+    staleTime: 5 * 60_000,
+  });
+  const sdk = useQuery({
+    queryKey: ["comm", "whatsapp-signup-sdk", config.data?.appId, config.data?.version],
+    queryFn: () => {
+      if (!config.data) throw new Error("Meta signup is not configured.");
+      return loadWhatsAppSignupSdk(config.data);
+    },
+    enabled: typeof window !== "undefined" && !!config.data,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const stopSignup = useRef<(() => void) | null>(null);
+  const [busy, setBusy] = useState<"authorizing" | "verifying" | "history" | null>(null);
+  const [notice, setNotice] = useState("");
+  useEffect(() => () => stopSignup.current?.(), []);
+  const expiry = settings?.["token_expires_at"];
+  const expired = typeof expiry === "string" && Date.parse(expiry) <= Date.now();
+  const saved = account?.status === "connected";
+  const coexistence = settings?.["is_on_biz_app"] === true;
+  const historyState = settings?.["phone_history_state"];
+
+  async function complete(data: WhatsAppSignupInput) {
+    stopSignup.current = null;
+    setBusy("verifying");
     try {
-      const result =
-        action === "connect"
-          ? await connect({ data: { phone, waba, token, coexistence } })
-          : await history();
+      const result = await connect({ data });
       if (!result.ok) throw new Error(result.error);
-      if (action === "connect") {
-        setToken("");
-        setShowForm(false);
-      }
-      await qc.invalidateQueries({ queryKey: ["comm"] });
       toast.success(result.info ?? "Office WhatsApp connected");
+      await qc.invalidateQueries({ queryKey: ["comm"] });
     } catch (error) {
-      toast.error(errMsg(error));
+      setNotice(errMsg(error));
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  function start() {
+    if (!config.data || !sdk.data || busy || stopSignup.current) return;
+    setNotice("");
+    setBusy("authorizing");
+    let stopped = false;
+    const stop = openWhatsAppSignup(
+      sdk.data,
+      config.data,
+      (data) => {
+        stopped = true;
+        void complete(data);
+      },
+      (message) => {
+        stopped = true;
+        stopSignup.current = null;
+        setBusy(null);
+        setNotice(message);
+      },
+    );
+    if (!stopped) stopSignup.current = stop;
+  }
+
+  async function retryHistory() {
+    setBusy("history");
+    setNotice("");
+    try {
+      const result = await history();
+      if (!result.ok) throw new Error(result.error);
+      toast.success(result.info ?? "History requested");
+    } catch (error) {
+      setNotice(errMsg(error));
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["comm"] });
+      setBusy(null);
     }
   }
   return (
@@ -318,82 +372,115 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {account && (
+        {account ? (
           <div className="flex flex-wrap items-center gap-2">
-            <StatusPill a={account} />
+            {saved && expired ? (
+              <Badge variant="outline">Authorization expired</Badge>
+            ) : (
+              <StatusPill a={account} />
+            )}
             <span>
               {account.display_name} · +{account.address}
             </span>
+            {coexistence && <Badge variant="outline">Business Coexistence</Badge>}
           </div>
+        ) : (
+          <Badge variant="outline">Not connected</Badge>
         )}
         {account?.last_error && <p className="text-destructive">{account.last_error}</p>}
-        {account?.status === "connected" && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => setShowForm((v) => !v)}>
-              {showForm ? "Cancel" : "Reconnect or switch"}
-            </Button>
-            <Disconnect a={account} label="office WhatsApp" />
-            {settings?.["is_on_biz_app"] === true && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => void run("history")}
-              >
-                Request eligible phone history
-              </Button>
+        {saved && coexistence && (
+          <div className="space-y-1 text-muted-foreground">
+            <p>
+              {account.sync_status === "history_declined"
+                ? "History sharing was declined in Meta. New messages can still sync."
+                : historyState === "requested"
+                  ? "Meta accepted the phone history request. Delivery may arrive in batches."
+                  : historyState === "requesting"
+                    ? "Requesting eligible phone history from Meta."
+                    : "Phone history depends on Meta eligibility and your choice to share it."}
+            </p>
+            {account.last_synced_at && (
+              <p>
+                Last history received <TimeAgo date={account.last_synced_at} />
+              </p>
             )}
           </div>
         )}
-        {showForm && (
-          <form
-            className="grid gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run("connect");
-            }}
-          >
-            <Label htmlFor="wa-phone-id">Meta Phone Number ID</Label>
-            <Input
-              id="wa-phone-id"
-              inputMode="numeric"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              required
-            />
-            <Label htmlFor="wa-business-id">WhatsApp Business Account ID</Label>
-            <Input
-              id="wa-business-id"
-              inputMode="numeric"
-              value={waba}
-              onChange={(event) => setWaba(event.target.value)}
-              required
-            />
-            <Label htmlFor="wa-token">Meta access token</Label>
-            <Input
-              id="wa-token"
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              required
-            />
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={coexistence}
-                onChange={(event) => setCoexistence(event.target.checked)}
-              />
-              This number was onboarded with Meta Business Coexistence
-            </label>
-            <Button size="sm" type="submit" disabled={busy}>
-              {busy ? "Verifying with Meta…" : "Connect office number"}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              Enter credentials issued for the SIMEX Meta app and your office number.
-            </p>
-          </form>
+        <p className="text-muted-foreground">
+          Sign in with Meta and select your office WhatsApp Business number. In Meta, choose to
+          connect your existing WhatsApp Business app if you want to keep using it on your phone.
+        </p>
+        {config.data === null && <p>Ask a Developer to finish the CRM’s Meta setup.</p>}
+        {config.isError && (
+          <p className="text-destructive">
+            Could not load WhatsApp setup. Refresh or sign in again.
+          </p>
         )}
+        {sdk.isError && (
+          <p className="text-destructive">
+            Meta’s sign-in script could not load. Allow it in your browser and{" "}
+            <button type="button" className="underline" onClick={() => void sdk.refetch()}>
+              retry loading
+            </button>
+            .
+          </p>
+        )}
+        {notice && (
+          <p className="text-destructive" role="status">
+            {notice}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" disabled={!sdk.data || !!busy} onClick={start}>
+            {busy === "authorizing" ||
+            busy === "verifying" ||
+            config.isPending ||
+            (!!config.data && sdk.isPending) ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <PlugZap />
+            )}
+            {busy === "authorizing"
+              ? "Waiting for Meta…"
+              : busy === "verifying"
+                ? "Verifying with Meta…"
+                : account && account.status !== "disconnected"
+                  ? "Reconnect or switch"
+                  : "Connect WhatsApp"}
+          </Button>
+          {busy === "authorizing" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                stopSignup.current?.();
+                stopSignup.current = null;
+                setBusy(null);
+              }}
+            >
+              Cancel
+            </Button>
+          )}
+          {account && account.status !== "disconnected" && !busy && (
+            <Disconnect a={account} label="office WhatsApp" />
+          )}
+          {saved &&
+            coexistence &&
+            !expired &&
+            historyState !== "requested" &&
+            historyState !== "requesting" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!!busy}
+                onClick={() => void retryHistory()}
+              >
+                {busy === "history" ? "Requesting history…" : "Request eligible phone history"}
+              </Button>
+            )}
+        </div>
       </CardContent>
     </Card>
   );

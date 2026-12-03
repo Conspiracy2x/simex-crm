@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 const fixture = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
   lockError: false,
+  forwardOnly: false,
+  search: vi.fn(async () => [10, 11, 12]),
   fetchRaw: vi.fn<(uid: number) => Promise<Buffer | null>>(),
 }));
 
@@ -13,7 +15,11 @@ vi.mock("@/integrations/supabase/client.server", () => {
     channel: "email",
     status: "connected",
     organization_id: "org",
-    owner_id: "employee",
+    owner_id: null,
+    email_sync_generation: "current",
+    get company_email_forward_only() {
+      return fixture.forwardOnly;
+    },
     address: "agent@example.invalid",
     settings: {
       imap_host: "imap.gmail.com",
@@ -29,6 +35,8 @@ vi.mock("@/integrations/supabase/client.server", () => {
       from(table: string) {
         const chain = {
           eq: () => chain,
+          is: () => chain,
+          filter: () => chain,
           or: () => chain,
           select: () => chain,
           single: async () => ({ data: account }),
@@ -70,7 +78,7 @@ vi.mock("@/lib/comm/imap.server", () => ({
       logout: async () => {},
       listFolders: async () => [],
       select: async () => ({ uidValidity: 9, uidNext: 13 }),
-      search: async () => [10, 11, 12],
+      search: fixture.search,
       sizes: async () => new Map(),
       fetchRaw: fixture.fetchRaw,
     }),
@@ -82,6 +90,8 @@ afterEach(() => {
   fixture.fetchRaw.mockReset();
   fixture.updates.length = 0;
   fixture.lockError = false;
+  fixture.forwardOnly = false;
+  fixture.search.mockClear();
 });
 
 it("leaves the remaining messages pending when initial sync reaches its deadline", async () => {
@@ -112,4 +122,13 @@ it("reports a database lock error without attempting IMAP", async () => {
 
   await expect(syncMailbox("mailbox")).rejects.toThrow("could not acquire a database lock");
   expect(fixture.fetchRaw).not.toHaveBeenCalled();
+});
+
+it("sets a forward-only cutoff instead of searching prior mail in an unfamiliar folder", async () => {
+  const { syncMailbox } = await import("@/lib/comm/email.server");
+  fixture.forwardOnly = true;
+  expect(await syncMailbox("mailbox")).toMatchObject({ imported: 0, skipped: false });
+  expect(fixture.search).not.toHaveBeenCalled();
+  expect(fixture.fetchRaw).not.toHaveBeenCalled();
+  expect(fixture.updates).toContainEqual({ sync_cursor: { INBOX: { v: 9, last: 12 } } });
 });

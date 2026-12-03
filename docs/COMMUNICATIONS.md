@@ -12,7 +12,8 @@ approval for the production schema change.
   and attachments. A verified employee can reconnect the number to a separate employee-owned account.
   Unlinked legacy conversations are withheld from developer and employee inboxes.
 - Private legacy email accounts are disconnected. Credentials and messages are retained, and personal
-  email history remains private to its original owner. Connect a distinct corporate mailbox.
+  email history remains private to its original owner. A Developer can explicitly convert a legacy
+  registration for a company address.
 - Employee WhatsApp account rows survive employee removal. The employee name on account history
   and the sender on existing and new messages are preserved. Suspended employees cannot use their
   connection. Begin employee onboarding after the schema is in place.
@@ -25,11 +26,28 @@ approval for the production schema change.
 - Additional normalized phone numbers and email addresses are scoped to the lead. Multiple leads can
   share an address. Ambiguous matches remain unlinked until corrected by an authorized user.
 
-The local PostgreSQL fixture is loaded in this order: the disposable foundation fixture
-(`tests/integration/communications-workspace-foundation.sql`), the two existing communications
-migrations, the workspace migration, then `tests/integration/communications-workspace-roles.sql`.
-Use an empty test database. Run the real application integration suite with a local or isolated
-Supabase instance and synthetic accounts.
+Run `bun run test:db` to load the workspace migrations and role fixtures into a disposable
+PostgreSQL database. Use a local or isolated Supabase instance and synthetic accounts for provider
+integration testing.
+
+## Convert a private or legacy company address
+
+With the [mailbox conversion migration](../supabase/migrations/20261203102734_company_mailbox_conversion.sql)
+in place, open **Communications → Settings → Company mailbox** as a Developer. If a mailbox is
+already connected, select **Switch company mailbox**. Enter the address and credentials and choose
+**Connect mailbox**. If registrations conflict, review the listed
+accounts and select **Convert to Company Mailbox** to verify the provider credentials and authorize
+the switch. Cancel leaves the registrations and current sender in place.
+
+The conversion reuses the private registration when it is the only match. When a company record
+already exists for the address, it becomes the sender and the other records stay as disconnected
+archives. Original messages, attachment paths and conversation IDs stay in place. Private threads
+and replies to them remain subject to private access checks. Conversion never grants sharing access.
+New company email follows the existing employee permissions.
+
+Converted mailboxes start syncing from a verified IMAP cutoff. Mail already in webmail stays there.
+A rebuilt or newly discovered folder establishes a fresh cutoff before the CRM imports new mail.
+A conversion or reconnect invalidates the previous worker’s sync checkpoint writes.
 
 ## Official office WhatsApp setup
 

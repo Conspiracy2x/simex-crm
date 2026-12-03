@@ -1,7 +1,7 @@
 /** Mailbox connection, sync and sending for hosting (IMAP/SMTP) accounts. Server only. */
 import PostalMime from "postal-mime";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import type { Json } from "@/integrations/supabase/types";
+import type { Database, Json } from "@/integrations/supabase/types";
 import { decryptMailboxSecret } from "./crypto.server";
 import { mailboxBinding, validateMailboxHosts } from "./mailbox-config.server";
 import { ImapClient, imapDate, pickSentFolder } from "./imap.server";
@@ -55,7 +55,7 @@ async function accountWithPassword(accountId: string) {
     .select("*")
     .eq("id", accountId)
     .single();
-  if (error || !a || a.channel !== "email" || a.status !== "connected") {
+  if (error || !a || a.channel !== "email" || a.status !== "connected" || a.owner_id) {
     throw new Error("Mailbox not available");
   }
   const { data: sec } = await supabaseAdmin
@@ -99,9 +99,34 @@ function safeName(name: string) {
 }
 
 type Cursor = Record<string, { v: number; last: number }>;
+type MailboxSyncAccount = Database["public"]["Tables"]["comm_accounts"]["Row"] & {
+  company_email_forward_only: boolean;
+  email_sync_generation: string;
+};
+
+function cutoffForFolder(box: Awaited<ReturnType<ImapClient["select"]>>) {
+  if (
+    !Number.isSafeInteger(box.uidValidity) ||
+    box.uidValidity <= 0 ||
+    !Number.isSafeInteger(box.uidNext) ||
+    box.uidNext <= 0
+  ) {
+    throw new Error("The mail server did not provide a reliable folder cutoff.");
+  }
+  return { v: box.uidValidity, last: box.uidNext - 1 };
+}
+
+export async function mailboxCutoff(imap: ImapClient): Promise<Cursor> {
+  const sent = pickSentFolder(await imap.listFolders());
+  const cursor: Cursor = Object.create(null);
+  for (const folder of new Set(["INBOX", ...(sent ? [sent] : [])])) {
+    cursor[folder] = cutoffForFolder(await imap.select(folder));
+  }
+  return cursor;
+}
 
 async function importOne(
-  account: { id: string; organization_id: string; address: string },
+  account: MailboxSyncAccount,
   raw: Buffer,
   folder: "inbox" | "sent",
   fallbackId: string,
@@ -117,7 +142,7 @@ async function importOne(
     .eq("provider_message_id", messageId)
     .maybeSingle();
   if (existing) return false;
-  const me = account.address.toLowerCase();
+  const me = account.address.trim().toLowerCase();
   const fromAddr = parsed.from?.address?.toLowerCase() ?? "";
   const to = (parsed.to ?? []).map((t) => t.address?.toLowerCase()).filter((x): x is string => !!x);
   const cc = (parsed.cc ?? []).map((t) => t.address?.toLowerCase()).filter((x): x is string => !!x);
@@ -167,11 +192,12 @@ async function importOne(
   const body = tooLarge
     ? `${text}\n\n(This email is larger than 8 MB; only its headers were imported. Open webmail for the full message.)`.trim()
     : text;
-  const { error } = await supabaseAdmin.rpc("comm_ingest", {
+  const { data, error } = await supabaseAdmin.rpc("comm_ingest", {
     _account: account.id,
     _m: {
       direction: outbound ? "outbound" : "inbound",
       provider_message_id: messageId,
+      sync_generation: account.email_sync_generation,
       contact_address: contact,
       contact_name: outbound
         ? (parsed.to?.find((t) => t.address?.toLowerCase() === contact)?.name ?? null)
@@ -190,8 +216,16 @@ async function importOne(
       status: "sent",
     } as unknown as Json,
   });
+  const created = (data as { created?: boolean } | null)?.created === true;
+  if (error || !created) {
+    const paths = attachments.flatMap((a) =>
+      typeof a["storage_path"] === "string" ? [a["storage_path"]] : [],
+    );
+    if (paths.length && (!error || error.code === "55000"))
+      await supabaseAdmin.storage.from("comm-attachments").remove(paths);
+  }
   if (error) throw new Error(`Saving an email failed: ${error.message}`);
-  return true;
+  return created;
 }
 
 /** Imports new mail since the stored cursor. First sync brings in the last 30 days (newest 40 per folder). */
@@ -201,27 +235,37 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
     .from("comm_accounts")
     .update({ sync_status: "syncing" })
     .eq("id", accountId)
+    .eq("channel", "email")
+    .is("owner_id", null)
+    .filter("employee_managed", "eq", false)
     .eq("status", "connected")
     .or(`sync_status.is.null,sync_status.neq.syncing,updated_at.lt.${lockCutoff}`)
-    .select("id");
+    .select("*");
   if (lockError) throw new Error("The mailbox sync could not acquire a database lock.");
   if (!locked?.length) return { imported: 0, skipped: true, partial: false };
+  const claimed = locked[0] as MailboxSyncAccount;
+  function updateClaim(values: Database["public"]["Tables"]["comm_accounts"]["Update"]) {
+    return supabaseAdmin
+      .from("comm_accounts")
+      .update(values)
+      .eq("id", accountId)
+      .eq("status", "connected")
+      .filter("email_sync_generation", "eq", claimed.email_sync_generation);
+  }
   let imported = 0;
   let partial = false;
   try {
     const { account, password } = await accountWithPassword(accountId);
-    const s = mailSettings(account.settings);
-    const cursor = { ...((account.sync_cursor ?? {}) as Cursor) };
+    if ((account as MailboxSyncAccount).email_sync_generation !== claimed.email_sync_generation)
+      return { imported: 0, skipped: true, partial: false };
+    const s = mailSettings(claimed.settings);
+    const cursor: Cursor = Object.assign(Object.create(null), claimed.sync_cursor);
     const imap = await openMailbox(s, password);
     try {
       let sent = s.sent_folder;
       if (!sent) {
         sent = pickSentFolder(await imap.listFolders());
-        if (sent)
-          await supabaseAdmin
-            .from("comm_accounts")
-            .update({ settings: { ...s, sent_folder: sent } as unknown as NonNullable<Json> })
-            .eq("id", accountId);
+        if (sent) await updateClaim({ settings: { ...s, sent_folder: sent } });
       }
       const folders: [string, "inbox" | "sent"][] = [
         ["INBOX", "inbox"],
@@ -235,6 +279,13 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         const box = await imap.select(name);
         const prev = cursor[name];
         const fresh = !prev || prev.v !== box.uidValidity;
+        if (fresh && claimed.company_email_forward_only) {
+          // A renamed or rebuilt folder must never fall back to crawling private history.
+          cursor[name] = cutoffForFolder(box);
+          const { error } = await updateClaim({ sync_cursor: cursor });
+          if (error) throw new Error("The mailbox sync checkpoint could not be saved.");
+          continue;
+        }
         const uids = fresh
           ? (await imap.search(`SINCE ${imapDate(new Date(Date.now() - 30 * 86400000))}`)).slice(
               -40,
@@ -254,7 +305,7 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
             throw new Error("A mailbox item could not be fetched; the next sync will retry it.");
           if (
             await importOne(
-              account,
+              claimed,
               raw,
               kind,
               `${name}-${box.uidValidity}-${uid}`,
@@ -268,29 +319,22 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         if (fresh && uids.length === 0) last = Math.max(0, box.uidNext - 1);
         if (fresh && uids.length > 0 && last === 0) continue;
         cursor[name] = { v: box.uidValidity, last };
-        const { error } = await supabaseAdmin
-          .from("comm_accounts")
-          .update({ sync_cursor: cursor as unknown as NonNullable<Json> })
-          .eq("id", accountId)
-          .eq("status", "connected");
+        const { error } = await updateClaim({ sync_cursor: cursor });
         if (error) throw new Error("The mailbox sync checkpoint could not be saved.");
       }
     } finally {
       await imap.logout();
     }
-    const { error: completeError } = await supabaseAdmin
-      .from("comm_accounts")
-      .update({ sync_status: "idle", last_synced_at: new Date().toISOString(), last_error: null })
-      .eq("id", accountId)
-      .eq("status", "connected");
+    const { error: completeError } = await updateClaim({
+      sync_status: "idle",
+      last_synced_at: new Date().toISOString(),
+      last_error: null,
+    });
     if (completeError) throw new Error("The mailbox sync result could not be saved.");
     return { imported, skipped: false, partial };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
-    await supabaseAdmin
-      .from("comm_accounts")
-      .update({ sync_status: "error", last_error: msg })
-      .eq("id", accountId);
+    await updateClaim({ sync_status: "error", last_error: msg });
     throw new Error(msg);
   }
 }
@@ -325,7 +369,8 @@ export async function sendPreparedEmail(messageId: string, domainHint: string) {
       .select("id", { count: "exact", head: true })
       .eq("conversation_id", msg.conversation_id)
       .neq("id", messageId);
-    const domain = account.address.split("@")[1] ?? domainHint;
+    const address = account.address.trim();
+    const domain = address.split("@")[1] ?? domainHint;
     const id =
       count === 0 && conv?.thread_key.startsWith("<")
         ? conv.thread_key
@@ -347,7 +392,7 @@ export async function sendPreparedEmail(messageId: string, domainHint: string) {
     const text = s.signature ? `${msg.body}\n\n-- \n${s.signature}` : msg.body;
     const mime = buildMime(
       {
-        from: { name: account.display_name, address: account.address },
+        from: { name: account.display_name, address },
         to: msg.to_addresses,
         cc: msg.cc_addresses,
         subject: msg.subject ?? "(no subject)",
@@ -368,7 +413,7 @@ export async function sendPreparedEmail(messageId: string, domainHint: string) {
         pass: password,
       },
       {
-        from: account.address,
+        from: address,
         to: [...msg.to_addresses, ...msg.cc_addresses, ...msg.bcc_addresses],
       },
       mime,

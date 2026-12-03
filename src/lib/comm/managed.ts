@@ -59,6 +59,14 @@ export type ConversationAccount = {
   employee: string | null;
   status: string;
 };
+export type MailboxRegistration = {
+  id: string;
+  address: string;
+  status: string;
+  private: boolean;
+  formerEmployee: string | null;
+};
+export type MailboxReview = { accounts: MailboxRegistration[]; forwardOnly: boolean };
 export type EmployeeWhatsAppStatus = { employeeId: string; name: string; status: string };
 export type ReusableReply = { id: string; title: string; body: string };
 export type ResponsePerformance = {
@@ -140,6 +148,19 @@ type WorkspaceRPCs = {
   save_org_configuration: [
     { _name: string; _settings: Json; _allow_admin_developer: boolean | null },
     null,
+  ];
+  comm_review_company_mailbox: [{ _address: string }, MailboxReview];
+  comm_connect_company_mailbox: [
+    {
+      _actor: string;
+      _display_name: string;
+      _address: string;
+      _settings: Json;
+      _ciphertext: string;
+      _confirmed?: string[];
+      _cursor?: Json;
+    },
+    string,
   ];
   comm_switch_account: [
     {

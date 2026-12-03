@@ -51,7 +51,7 @@ import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { NotificationPrefsCard, TemplatesCard } from "./settings-extra";
 import { CommunicationsReadiness } from "./readiness";
 import { mailboxSyncLabel } from "@/lib/comm/rules";
-import { workspaceRpc } from "@/lib/comm/managed";
+import { workspaceRpc, type MailboxReview } from "@/lib/comm/managed";
 import { WorkspaceManagement } from "./workspace-management";
 import { loadWhatsAppSignupSdk, openWhatsAppSignup } from "@/lib/comm/whatsapp-signup.browser";
 import type { WhatsAppSignupInput } from "@/lib/comm/whatsapp-signup";
@@ -603,6 +603,7 @@ function MailboxForm({
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<MailboxReview | null>(null);
   useEffect(() => {
     if (!usernameTouched) setF((x) => ({ ...x, username: x.address }));
   }, [f.address, usernameTouched]);
@@ -610,8 +611,8 @@ function MailboxForm({
     (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setF((x) => ({ ...x, [k]: e.target.value }));
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function save(confirmedMailboxIds?: string[]) {
+    if (busy) return;
     setBusy(true);
     try {
       const r = await connect({
@@ -625,9 +626,17 @@ function MailboxForm({
           smtpHost: f.smtpHost.trim(),
           smtpPort: Number(f.smtpPort),
           signature: f.signature,
+          ...(confirmedMailboxIds && { confirmedMailboxIds }),
         },
       });
-      if (!r.ok) throw new Error(r.error);
+      if (!r.ok) {
+        if ("review" in r) {
+          setReview(r.review);
+          return;
+        }
+        throw new Error(r.error);
+      }
+      setReview(null);
       setF((x) => ({ ...x, password: "" }));
       await qc.invalidateQueries({ queryKey: ["comm"] });
       toast.success(r.info ?? "Mailbox connected");
@@ -640,7 +649,14 @@ function MailboxForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3" data-testid="mailbox-form">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!review) void save();
+      }}
+      className="grid gap-3"
+      data-testid="mailbox-form"
+    >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="mb-address">Work email</Label>
@@ -762,9 +778,43 @@ function MailboxForm({
           {busy ? <Loader2 className="animate-spin" /> : <PlugZap />} Connect mailbox
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        The CRM checks the sign-in before saving. The last 30 days of mail are imported first.
-      </p>
+      <p className="text-xs text-muted-foreground">The CRM verifies the sign-in before saving.</p>
+      <AlertDialog open={!!review} onOpenChange={(open) => !open && !busy && setReview(null)}>
+        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Convert to Company Mailbox?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Authorized employees can use this address after conversion. Existing private emails
+              and attachments stay restricted. The company sync starts with new mail. If another
+              company mailbox is connected, it will be disconnected and its history retained.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="space-y-2 text-sm" aria-label="Existing mailbox registrations">
+            {review?.accounts.map((entry) => (
+              <li key={entry.id} className="rounded-md border p-3">
+                <p className="font-medium wrap-anywhere">{entry.address}</p>
+                <p className="text-muted-foreground">
+                  {entry.private ? "Private or legacy registration" : "Company registration"} ·{" "}
+                  {entry.status}
+                  {entry.formerEmployee && ` · ${entry.formerEmployee}`}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={(event) => {
+                event.preventDefault();
+                if (review) void save(review.accounts.map((entry) => entry.id));
+              }}
+            >
+              {busy && <Loader2 className="animate-spin" />} Convert to Company Mailbox
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   );
 }

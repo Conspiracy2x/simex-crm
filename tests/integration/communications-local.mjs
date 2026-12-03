@@ -10,8 +10,10 @@ const files = [
   migration("20261201081445_c688098f-213f-4ffc-895c-4883617e58da.sql"),
   migration("20261203052610_communications_workspace.sql"),
   migration("20261203061700_communications_stabilization.sql"),
+  migration("20261203102734_company_mailbox_conversion.sql"),
   fixture("communications-workspace-roles.sql"),
   fixture("communications-stabilization.sql"),
+  fixture("company-mailbox-conversion.sql"),
 ];
 
 try {

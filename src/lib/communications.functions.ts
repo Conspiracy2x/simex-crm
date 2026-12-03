@@ -5,7 +5,12 @@ import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { whatsappSignupInput } from "./comm/whatsapp-signup";
 import { canSendFreeform, EMAIL_RE } from "./comm/rules";
-import { missingWorkspace, workspaceRpc, type WorkspaceHealth } from "./comm/managed";
+import {
+  missingWorkspace,
+  workspaceRpc,
+  type WorkspaceHealth,
+  type MailboxReview,
+} from "./comm/managed";
 
 type Result = { ok: true; id?: string; info?: string } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
@@ -503,20 +508,40 @@ const mailbox = z.object({
     .regex(/^[a-z0-9.-]+$/i),
   smtpPort: z.number().int().min(1).max(65535),
   signature: z.string().max(2000).default(""),
+  confirmedMailboxIds: z.array(uuid).min(1).max(50).optional(),
 });
 
 export const connectMailbox = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => mailbox.parse(d))
-  .handler(async ({ data, context }): Promise<Result> => {
+  .handler(async ({ data, context }): Promise<Result | { ok: false; review: MailboxReview }> => {
     try {
       const organization = await developerOrganization(context);
       await requireWorkspace(context);
-      const { openMailbox, syncMailbox } = await import("./comm/email.server");
+      const address = data.address.trim().toLowerCase();
+      const { data: review, error: reviewError } = await workspaceRpc(
+        context.supabase,
+        "comm_review_company_mailbox",
+        { _address: address },
+      );
+      if (missingWorkspace(reviewError))
+        return fail("The mailbox conversion database update is required.");
+      if (reviewError || !review) return fail(dbError(reviewError));
+      const conversion = review.accounts.some((entry) => entry.private);
+      const reviewedIds = review.accounts.map((entry) => entry.id);
+      if (conversion && !data.confirmedMailboxIds) return { ok: false, review };
+      if (
+        data.confirmedMailboxIds &&
+        (!conversion || JSON.stringify(data.confirmedMailboxIds) !== JSON.stringify(reviewedIds))
+      ) {
+        return fail(
+          "Mailbox registrations changed. Close the dialog and review the address again.",
+        );
+      }
+      const { openMailbox, mailboxCutoff, syncMailbox } = await import("./comm/email.server");
       const { smtpVerify } = await import("./comm/smtp.server");
       const { encryptMailboxSecret } = await import("./comm/crypto.server");
       const { mailboxBinding, validateMailboxHosts } = await import("./comm/mailbox-config.server");
-      const address = data.address.trim().toLowerCase();
       const settings = {
         imap_host: data.imapHost.toLowerCase(),
         imap_port: data.imapPort,
@@ -533,9 +558,8 @@ export const connectMailbox = createServerFn({ method: "POST" })
       );
       const binding = mailboxBinding(organization, null, address, settings);
       const ciphertext = await encryptMailboxSecret(data.password, binding);
+      let cutoff: Awaited<ReturnType<typeof mailboxCutoff>> | undefined;
       try {
-        const imap = await openMailbox(settings, data.password);
-        await imap.logout();
         await smtpVerify({
           host: settings.smtp_host,
           port: settings.smtp_port,
@@ -543,25 +567,38 @@ export const connectMailbox = createServerFn({ method: "POST" })
           user: settings.username,
           pass: data.password,
         });
+        const imap = await openMailbox(settings, data.password);
+        try {
+          if (conversion || review.forwardOnly) cutoff = await mailboxCutoff(imap);
+        } finally {
+          await imap.logout();
+        }
       } catch (e) {
         return fail((e as Error).message);
       }
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data: id, error } = await workspaceRpc(supabaseAdmin, "comm_switch_account", {
-        _actor: context.userId,
-        _channel: "email",
-        _display_name: data.displayName.trim(),
-        _address: address,
-        _settings: settings,
-        _ciphertext: ciphertext,
-      });
+      const { data: id, error } = await workspaceRpc(
+        supabaseAdmin,
+        "comm_connect_company_mailbox",
+        {
+          _actor: context.userId,
+          _display_name: data.displayName.trim(),
+          _address: address,
+          _settings: settings,
+          _ciphertext: ciphertext,
+          ...(data.confirmedMailboxIds && { _confirmed: data.confirmedMailboxIds }),
+          ...(cutoff && { _cursor: cutoff }),
+        },
+      );
       if (error || !id) return fail(dbError(error));
       try {
         const r = await syncMailbox(id, Date.now() + 20000);
         return {
           ok: true,
           id,
-          info: `Connected. Imported ${r.imported} recent email${r.imported === 1 ? "" : "s"}.`,
+          info: conversion
+            ? "Converted to the company mailbox. Private history remains restricted."
+            : `Connected. Imported ${r.imported} recent email${r.imported === 1 ? "" : "s"}.`,
         };
       } catch (e) {
         return {

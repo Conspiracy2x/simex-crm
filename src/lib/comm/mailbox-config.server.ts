@@ -42,7 +42,7 @@ export function mailboxBinding(
   return JSON.stringify([
     organizationId,
     userId,
-    address.toLowerCase(),
+    address.trim().toLowerCase(),
     settings.imap_host.toLowerCase(),
     settings.imap_port,
     settings.smtp_host.toLowerCase(),

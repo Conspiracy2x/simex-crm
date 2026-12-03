@@ -1,6 +1,39 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 
+export type ClaimedWebhook = {
+  id: string;
+  delivery_id: string;
+  event: string;
+  payload: Json;
+  attempts: number;
+  organization_id: string | null;
+  claim_token: string;
+};
+export type InboxCursor = { priority: number; sort: string; id: string };
+export type InboxPage = {
+  rows: {
+    conversation: Database["public"]["Tables"]["comm_conversations"]["Row"];
+    assigned: boolean;
+    unread: boolean;
+    archived: boolean;
+    draft: boolean;
+  }[];
+  next: InboxCursor | null;
+};
+export type WorkspaceHealth = {
+  scheduler: { finishedAt: string; failures: number } | null;
+  flags: { legacy: number; due: number; terminal: number; oldest: string | null };
+  accounts: { officeWhatsApp: number; companyEmail: number };
+};
+export type HistoryCandidate = {
+  conversation_id: string;
+  lead_id: string | null;
+  channel: CommChannel;
+  last_message_at: string | null;
+  contact_suffix: string | null;
+};
+
 export type AccessLevel = "none" | "view" | "full";
 export type CommChannel = "email" | "whatsapp";
 export type TargetKind = "lead" | "conversation";
@@ -75,6 +108,19 @@ type WorkspaceRPCs = {
     },
     null,
   ];
+  comm_inbox_page: [{
+    _folder: string; _queue: string; _channel: string | null; _account: string | null;
+    _search: string; _cursor: InboxCursor | null;
+  }, InboxPage];
+  comm_claim_webhooks: [{ _limit: number; _ids: string[] | null; _exclude: string[] }, ClaimedWebhook[]];
+  comm_finish_webhook: [{
+    _id: string; _claim: string; _organization: string | null; _error: string | null; _retry_at: string | null;
+  }, boolean];
+  comm_record_sync_run: [{ _failures: number }, null];
+  comm_workspace_health: [undefined, WorkspaceHealth];
+  comm_review_history: [undefined, HistoryCandidate[]];
+  comm_link_reviewed_history: [{ _conversation: string; _lead: string }, null];
+  save_org_configuration: [{ _name: string; _settings: Json; _allow_admin_developer: boolean | null }, null];
   comm_switch_account: [
     {
       _actor: string;

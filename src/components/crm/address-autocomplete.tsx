@@ -20,6 +20,8 @@ export function AddressAutocomplete({ value, onChange, onSelect, bias, disabled 
   const selected = useRef("");
   const cache = useRef(new Map<string, AddressSuggestion[]>());
 
+  const biasLat = bias?.lat;
+  const biasLng = bias?.lng;
   useEffect(() => {
     setSuggestions([]);
     setError("");
@@ -30,7 +32,7 @@ export function AddressAutocomplete({ value, onChange, onSelect, bias, disabled 
       return;
     }
     const controller = new AbortController();
-    const key = `${bias?.lat ?? ''}:${bias?.lng ?? ''}:${query.toLowerCase()}`;
+    const key = `${biasLat ?? ''}:${biasLng ?? ''}:${query.toLowerCase()}`;
     const cached = cache.current.get(key);
     if (cached) {
       setSuggestions(cached);
@@ -40,7 +42,7 @@ export function AddressAutocomplete({ value, onChange, onSelect, bias, disabled 
     setLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const result = await searchAddresses(query, controller.signal, { bias });
+        const result = await searchAddresses(query, controller.signal, biasLat !== undefined && biasLng !== undefined ? { bias: { lat: biasLat, lng: biasLng } } : {});
         if (controller.signal.aborted) return;
         if (cache.current.size >= 30) cache.current.clear();
         cache.current.set(key, result);
@@ -52,7 +54,7 @@ export function AddressAutocomplete({ value, onChange, onSelect, bias, disabled 
       }
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [value, open, disabled, bias?.lat, bias?.lng]);
+  }, [value, open, disabled, biasLat, biasLng]);
 
   const choose = (suggestion: AddressSuggestion) => {
     selected.current = suggestion.address;

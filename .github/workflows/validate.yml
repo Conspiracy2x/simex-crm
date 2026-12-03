@@ -1,0 +1,37 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      CI: "1"
+      NITRO_PRESET: vercel
+      VERCEL: "1"
+      VITE_SUPABASE_URL: https://audit-fixture.supabase.co
+      SUPABASE_URL: https://audit-fixture.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_fixture
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_fixture
+      VITE_SUPABASE_PROJECT_ID: audit-fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run test:db
+      - run: bun run lint
+      - run: bun run build

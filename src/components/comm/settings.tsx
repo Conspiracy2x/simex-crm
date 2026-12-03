@@ -23,6 +23,8 @@ import {
 import { commAccountsOptions, workspaceAccessOptions, type CommAccount } from "@/lib/comm/data";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { NotificationPrefsCard, TemplatesCard } from "./settings-extra";
+import { CommunicationsReadiness } from "./readiness";
+import { mailboxSyncLabel } from "@/lib/comm/rules";
 import { workspaceRpc } from "@/lib/comm/managed";
 import { WorkspaceManagement } from "./workspace-management";
 
@@ -104,6 +106,7 @@ export function CommunicationSettings() {
       {wa?.status === "connected" && <TemplatesCard key={wa.id} />}
       {me.isOwner && <>
       <WhatsAppOversight />
+      <CommunicationsReadiness />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> Company mailbox</CardTitle>
@@ -233,7 +236,8 @@ function MailboxStatus({ a }: { a: CommAccount }) {
       const r = await refresh({ data: { mail: true } });
       await qc.invalidateQueries({ queryKey: ["comm"] });
       if (r.errors.length) toast.error(r.errors.join("\n"));
-      else toast.success(r.imported ? `${r.imported} new emails` : "Mailbox is up to date");
+      else if (r.state === "current") toast.success(mailboxSyncLabel(r));
+      else toast.info(mailboxSyncLabel(r));
     } finally {
       setBusy(false);
     }

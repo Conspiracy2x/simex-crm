@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CalendarPlus, ExternalLink, Link2, Link2Off, Loader2, Search, UserPlus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -75,8 +75,8 @@ export function InfoPanel({ conversation, account, allowedToReply }: { conversat
       return data ?? [];
     },
   });
-  const msgs = useQuery(messagesOptions(conversation.id));
-  const files = (msgs.data ?? []).flatMap((m) => m.comm_attachments);
+  const msgs = useInfiniteQuery(messagesOptions(conversation.id));
+  const files = (msgs.data?.pages ?? []).flatMap((page) => page.rows.flatMap((m) => m.comm_attachments));
 
   const isWa = conversation.channel === "whatsapp";
   const canManage = me.isOwner && conversation.channel === "email" && !!account && !account.owner_id;

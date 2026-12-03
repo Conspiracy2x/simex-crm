@@ -70,12 +70,37 @@ message is recorded. Provide the company IMAP/SMTP server and supported password
 Microsoft 365 OAuth is outside the existing IMAP/SMTP connector. Supabase Auth mail for login links
 and password resets is configured independently.
 
+## Readiness and historical review
+
+Open Communications settings as a Developer to see missing server variable names, connected account
+counts, scheduler heartbeat and queued delivery totals. Check the heartbeat for freshness after
+configuring the scheduler. A saved connection is separate from a verified send or receive test.
+Existing v1/v2 ciphertext still needs its original key material. Re-encrypt or reconnect those
+mailboxes in an approved operation before rotating the old key. Retain the current v3 encryption key.
+
+The historical review previews exact company matches and shows masked references for unmatched or
+ambiguous archived company WhatsApp threads. Verify the client before pasting a lead URL for a manual
+link. Confirm each association explicitly. Private mail and employee-owned inboxes remain outside
+this workflow. No historical link runs with the migration.
+
 ## Scheduled sync
 
 For unattended sync, set a server-only `CRON_SECRET` of at least 32 characters and configure an
 approved scheduler to send GET with `Authorization: Bearer <secret>` to
 `/api/internal/communications/sync`. The endpoint handles corporate email and durable WhatsApp
-recovery. A schedule is not installed automatically.
+recovery and records its last completion and failure count in Communications settings. Configure one
+scheduler in the existing hosting environment after approval. Only queued Meta deliveries are
+automatically retried. They use a claim lease and stop automatic retries after ten failures. Legacy
+gateway deliveries remain stored for operator review. Do not replay them as a batch or reroute them
+to an employee-owned account. Record the original account and disposition of each legacy delivery.
+
+## Stabilization rollout
+
+Apply `20261203061700_communications_stabilization.sql` only after production schema approval, then
+release the application through upstream. It adds the paginated inbox, organization settings RPC,
+readiness and history-review functions, and durable Meta claims. Keep the prior application deployed
+until the migration is recorded. Run `bun run test:db` for a disposal-only check with no credentials.
+
 
 ## Provider references
 

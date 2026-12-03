@@ -121,11 +121,12 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
+    const markers = leadMarkers.current;
     return () => {
       ro.disconnect();
       m.remove();
       map.current = null;
-      leadMarkers.current.clear();
+      markers.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

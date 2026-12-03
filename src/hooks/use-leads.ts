@@ -1,4 +1,4 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { LeadPriority, LeadStatus, Tables } from "@/lib/crm";
 
@@ -53,6 +53,25 @@ export function mapLeadsQueryOptions(f: LeadFilters) {
       if (error) throw error;
       return (data ?? []) as Lead[];
     },
+  });
+}
+
+export function pagedMapLeadsOptions(f: LeadFilters) {
+  const size = 250;
+  return infiniteQueryOptions({
+    queryKey: ["leads", "map-viewport", f],
+    initialPageParam: null as Pick<Lead, "updated_at" | "id"> | null,
+    queryFn: async ({ pageParam, signal }) => {
+      let query = applyLeadFilters(supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null), f);
+      if (pageParam) query = query.or(`updated_at.lt.${pageParam.updated_at},and(updated_at.eq.${pageParam.updated_at},id.lt.${pageParam.id})`);
+      const { data, error } = await query.order("updated_at", { ascending: false })
+        .order("id", { ascending: false }).limit(size + 1).abortSignal(signal);
+      if (error) throw error;
+      const rows = (data ?? []).slice(0, size) as Lead[];
+      const last = rows.at(-1);
+      return { rows, next: (data?.length ?? 0) > size && last ? { updated_at: last.updated_at, id: last.id } : null };
+    },
+    getNextPageParam: (page) => page.next ?? undefined,
   });
 }
 
@@ -114,8 +133,13 @@ export function leadDetailQueryOptions(id: string) {
         supabase.from("lead_collaborators").select("*").eq("lead_id", id).order("created_at"),
         supabase.from("lead_transfer_requests").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
       ]);
-      for (const r of [acts, tasks, hist, assigns, collabs, transfers]) if (r.error) throw r.error;
+      const failedSections = [
+        { name: "activity", result: acts }, { name: "tasks", result: tasks },
+        { name: "status history", result: hist }, { name: "assignments", result: assigns },
+        { name: "collaborators", result: collabs }, { name: "transfers", result: transfers },
+      ].filter(({ result }) => result.error).map(({ name }) => name);
       return {
+        failedSections,
         activities: acts.data ?? [],
         tasks: tasks.data ?? [],
         statusHistory: hist.data ?? [],

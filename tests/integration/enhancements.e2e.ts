@@ -1,8 +1,9 @@
+import { requireLocalSupabase } from "./local-target";
 import { createClient } from '@supabase/supabase-js';
 import { writeFile,readFile } from 'node:fs/promises';
 const fixturePath='/tmp/browser/enhancements/fixture.json';
 export async function runEnhancementChecks(keep=false){
- const url=process.env['SUPABASE_URL'],secret=process.env['SUPABASE_SERVICE_ROLE_KEY'],key=process.env['SUPABASE_PUBLISHABLE_KEY'];
+ const url=requireLocalSupabase(process.env['SUPABASE_URL']),secret=process.env['SUPABASE_SERVICE_ROLE_KEY'],key=process.env['SUPABASE_PUBLISHABLE_KEY'];
  if(!url||!secret||!key)throw Error('Supabase test credentials missing');
  const admin=createClient(url,secret,{auth:{persistSession:false}});const tag=`features-${Date.now()}`;let pass=0,fail=0;
  const check=(condition:boolean,name:string)=>{if(condition){pass++;console.log('  ✓ '+name);}else{fail++;console.log('  ✗ '+name);}};
@@ -102,4 +103,4 @@ async function cleanup(f:{orgId:string;users:Array<{id:string}>;paths:string[];a
  for(const u of f.users)await a.auth.admin.deleteUser(u.id);
  await a.from('teams').delete().eq('organization_id',f.orgId);await a.from('organization_settings').delete().eq('organization_id',f.orgId);await a.from('organizations').delete().eq('id',f.orgId);
 }
-if(import.meta.main){if(process.argv.includes('--cleanup')){const f=JSON.parse(await readFile(fixturePath,'utf8'));const url=process.env['SUPABASE_URL'],key=process.env['SUPABASE_SERVICE_ROLE_KEY'];if(!url||!key)throw Error('Missing cleanup credentials');await cleanup(f,createClient(url,key,{auth:{persistSession:false}}));console.log('Isolated browser data removed');}else{const {fail}=await runEnhancementChecks(process.argv.includes('--keep'));if(fail)process.exitCode=1;}}
+if(import.meta.main){if(process.argv.includes('--cleanup')){const f=JSON.parse(await readFile(fixturePath,'utf8'));const url=requireLocalSupabase(process.env['SUPABASE_URL']),key=process.env['SUPABASE_SERVICE_ROLE_KEY'];if(!url||!key)throw Error('Missing cleanup credentials');await cleanup(f,createClient(url,key,{auth:{persistSession:false}}));console.log('Isolated browser data removed');}else{const {fail}=await runEnhancementChecks(process.argv.includes('--keep'));if(fail)process.exitCode=1;}}

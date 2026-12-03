@@ -1,7 +1,6 @@
 # Deployment guide (GitHub → Vercel → Supabase)
 
-> SIMEX CRM is developed in Lovable and Codex, with GitHub as the source of truth.
-> Verify the target environment before releasing changes from either tool.
+> SIMEX CRM uses Codex on the development fork and releases through the original upstream repository.
 
 ## 1. Architecture recap
 - **Frontend + server rendering:** TanStack Start (React 19, Vite). The build is produced by Nitro,
@@ -13,13 +12,12 @@
   Geoman for polygon drawing. No paid map or geocoding APIs.
 
 ## 2. GitHub
-1. In Lovable: **Connectors → GitHub → Connect project** and pick the account/repo name.
-2. Use `main` as the shared branch for Lovable and Codex. Confirm that Lovable is on `main`.
-   Review the branch diff and synchronize through GitHub before switching tools.
-3. In Vercel, verify that `main` is the Production Branch. Review and validate changes before
-   pushing to `main`, since a push can trigger a production deployment. Use a local build or a
-   Vercel Preview with isolated Supabase and provider credentials for pre-release testing. Keep
-   production domains and credentials scoped to Production.
+1. Work on `Conspiracy2x/simex-crm` branch `main`. Keep the existing Vercel project pointed
+   at `boop-lama/simex-crm` and confirm that its Production branch is `main`.
+2. Review and validate release changes before opening a pull request upstream. An upstream merge
+   may trigger production. Obtain approval before merging or applying production SQL.
+3. Keep local and preview credentials separate. The build rejects the existing production
+   Supabase endpoint outside a Vercel Production build.
 
 ## 3. Supabase
 1. **Migrations** live in `supabase/migrations/`. For a fresh Supabase project:
@@ -34,7 +32,7 @@
 3. **Auth → URL Configuration:**
    - Site URL: `https://<your-domain>`
    - Redirect URLs: `https://<your-domain>/pending`, `https://<your-domain>/reset-password`,
-     plus the same two paths for the Lovable preview URL and any Vercel preview domain you use.
+     plus the same two paths for any authorized isolated preview domain you use.
 4. **Email delivery:** Supabase's built-in mailer is rate-limited and meant for testing. For
    production, set **Auth → SMTP Settings** to your mail provider.
 5. **First Owner:** see [BOOTSTRAP_OWNER.md](./BOOTSTRAP_OWNER.md).
@@ -42,7 +40,7 @@
    provider communication and webhook processing. See [Communications](./COMMUNICATIONS.md).
 
 ## 4. Vercel
-1. **Add New → Project → Import** the GitHub repository.
+1. Use the existing Vercel project. Verify the Git source and production domain in its settings.
 2. Framework preset: *Other* (the repo's `vercel.json` sets `bun install --frozen-lockfile` / `npm run build`).
 3. Set Node.js 24.x in Project Settings → General. Use the checked-in Bun lockfile.
 4. Set these independently for Production and Preview. Browser and server must agree within each environment:
@@ -56,21 +54,22 @@
    | `NITRO_PRESET` | `vercel` |
    Communications need `SUPABASE_SERVICE_ROLE_KEY` in the trusted Vercel server runtime.
    Use the matching project's service-role key. Never put it in a `VITE_*` variable.
-   Set provider variables in [Communications](./COMMUNICATIONS.md). Configure Lovable Preview
-   separately with its staging Supabase public values and any preview-only connector secrets.
+   Set provider variables and scheduler configuration in [Communications](./COMMUNICATIONS.md).
+   Production values must be set in Vercel. The repository has no production environment file.
 5. Deploy. Add the Vercel domain to Supabase redirect URLs (step 3.3).
 
 ## 5. Local development
 ```bash
 bun install --frozen-lockfile
-cp .env.example .env.local   # use local or staging values
+cp .env.example .env.local   # replace the example values with the disposable local settings
 bun run dev
 bun run typecheck
 bun run test
+bun run test:db
 bun run lint
 NITRO_PRESET=vercel bun run build
 ```
-Permission integration test (creates and deletes temporary users — use a non-production project):
+Permission integration test against a disposable loopback Supabase instance (creates and deletes temporary users):
 ```bash
 SUPABASE_URL=... SUPABASE_PUBLISHABLE_KEY=... SUPABASE_SERVICE_ROLE_KEY=... bun tests/integration/permissions.e2e.ts
 ```

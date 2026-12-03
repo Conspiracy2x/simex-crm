@@ -108,9 +108,9 @@ function TerritoriesPage() {
   const detailsReady = !!draft && (mode === "edit" || !!draft.geojson);
 
   const canCreate = me.isAdmin || me.managedTeamIds.length > 0;
-  const territories = terrQ.data ?? [];
+  const territories = useMemo(() => terrQ.data ?? [], [terrQ.data]);
   const sel = territories.find((t) => t.id === selected) ?? null;
-  const leads = leadsQ.data ?? [];
+  const leads = useMemo(() => leadsQ.data ?? [], [leadsQ.data]);
   const leadCount = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of leads)

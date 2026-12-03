@@ -143,3 +143,14 @@ export function templateBodyProblem(body: string) {
   if (unique.length && words < unique.length * 3 + 2) return "Add more words around the fields — Meta rejects short messages with many fields";
   return null;
 }
+
+export function mailboxSyncLabel(result: {
+  state: "current" | "partial" | "busy" | "disconnected" | "failed";
+  imported: number;
+}) {
+  if (result.state === "failed") return "Mailbox synchronization failed.";
+  if (result.state === "busy") return "The mailbox is already syncing or no longer connected.";
+  if (result.state === "disconnected") return "No connected company mailbox is available.";
+  if (result.state === "partial") return "Mailbox synced partially. The next run will continue.";
+  return result.imported ? `${result.imported} new email${result.imported === 1 ? "" : "s"}` : "The company mailbox is up to date.";
+}

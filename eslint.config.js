@@ -6,7 +6,14 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi", ".vercel", ".nitro", ".tanstack"] },
+  {
+    ignores: [
+      "dist", ".output", ".vinxi", ".vercel", ".nitro", ".tanstack",
+      "src/routeTree.gen.ts", "src/integrations/supabase/types.ts",
+      "src/integrations/supabase/client.ts", "src/integrations/supabase/client.server.ts",
+      "src/integrations/supabase/auth-middleware.ts", "src/integrations/supabase/previewAuthStorage.ts",
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

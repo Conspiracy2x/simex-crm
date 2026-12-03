@@ -7,12 +7,13 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageBody, PageHeader } from "@/components/crm/app-shell";
-import { Loading } from "@/components/crm/common";
+import { ErrorState, Loading } from "@/components/crm/common";
 import { NoAccess } from "@/components/crm/no-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { workspaceRpc } from "@/lib/comm/managed";
 import { useMe } from "@/hooks/use-me";
 import { useOrgSettings } from "@/hooks/use-directory";
 
@@ -44,7 +45,7 @@ const schema = z.object({
 function Organization() {
   const me = useMe();
   const qc = useQueryClient();
-  const { data, isLoading } = useOrgSettings();
+  const { data, error, isLoading } = useOrgSettings();
   const [f, setF] = useState<Record<string, string>>({});
   const [grantDeveloper, setGrantDeveloper] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,20 +60,28 @@ function Organization() {
     setGrantDeveloper(s.admins_can_grant_owner);
   }, [data]);
   if (!me.isAdmin) return <NoAccess />;
-  if (isLoading || !data?.org) return <Loading />;
+  if (isLoading) return <Loading />;
+  if (error || !data?.org || !data.settings) return <ErrorState error={error ?? new Error("Organization settings could not be loaded.")} />;
 
   async function save() {
     const parsed = schema.safeParse(f);
     if (!parsed.success) return void toast.error(parsed.error.issues[0]?.message ?? "Check the values");
     const { name, ...settings } = parsed.data;
     setBusy(true);
-    const r1 = await supabase.from("organizations").update({ name }).eq("id", data!.org!.id);
-    const r2 = await supabase.from("organization_settings").update({ ...settings, ...(me.isOwner ? { admins_can_grant_owner: grantDeveloper } : {}) }).eq("organization_id", data!.org!.id);
-    setBusy(false);
-    const err = r1.error ?? r2.error;
-    if (err) return void toast.error(err.message);
-    toast.success("Organization settings saved");
-    void qc.invalidateQueries({ queryKey: ["org-settings"] });
+    try {
+      const { error } = await workspaceRpc(supabase, "save_org_configuration", {
+        _name: name,
+        _settings: settings,
+        _allow_admin_developer: me.isOwner ? grantDeveloper : null,
+      });
+      if (error) throw new Error(error.message);
+      toast.success("Organization settings saved");
+      await qc.invalidateQueries({ queryKey: ["org-settings"] });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Organization settings could not be saved.");
+    } finally {
+      setBusy(false);
+    }
   }
   const field = (k: string, label: string, hint?: string, type = "text") => (
     <div className="space-y-1.5">

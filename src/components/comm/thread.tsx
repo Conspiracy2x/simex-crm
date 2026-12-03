@@ -1,6 +1,6 @@
 import type { ConversationAccount } from "@/lib/comm/managed";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Archive, ArchiveRestore, ArrowLeft, Forward, Info, Loader2, MailOpen, MoreVertical, Reply, ReplyAll, Save } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,15 +40,31 @@ export function Thread({
   const me = useMe();
   const people = usePeopleMap();
   const qc = useQueryClient();
-  const q = useQuery(messagesOptions(conversation.id));
+  const q = useInfiniteQuery(messagesOptions(conversation.id));
   const scroller = useRef<HTMLDivElement>(null);
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
-  const count = q.data?.length ?? 0;
+  const messages = (q.data?.pages.flatMap((page) => page.rows) ?? []).reverse();
+  const scrollRestore = useRef<number | null>(null);
+  const count = messages.length;
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (scrollRestore.current !== null) {
+      el.scrollTop = el.scrollHeight - scrollRestore.current;
+      scrollRestore.current = null;
+    } else if (count > 0) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [conversation.id, count]);
+
+  async function loadOlder() {
+    const el = scroller.current;
+    if (!el) return;
+    scrollRestore.current = el.scrollHeight - el.scrollTop;
+    const result = await q.fetchNextPage();
+    if (result.isError) scrollRestore.current = null;
+  }
 
   useEffect(() => {
     void supabase.rpc("comm_mark_read", { _conversation: conversation.id }).then(({ error }) => {
@@ -127,8 +143,9 @@ export function Thread({
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-3 sm:p-4" data-testid="comm-messages">
         {q.isLoading && <Loading />}
         {q.error && <ErrorState error={q.error} />}
-        {q.data?.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No messages yet. Write the first one below.</p>}
-        {q.data?.map((m) => (
+        {q.hasNextPage && <Button type="button" size="sm" variant="outline" disabled={q.isFetchingNextPage} onClick={() => void loadOlder()}>Load older messages</Button>}
+        {q.isSuccess && messages.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No messages yet. Write the first one below.</p>}
+        {messages.map((m) => (
           <MessageBubble
             key={m.id}
             m={m}

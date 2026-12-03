@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Inbox as InboxIcon, Loader2, PenSquare, RefreshCw, Search, Settings2 } from "lucide-react";
@@ -11,8 +11,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { refreshCommunications } from "@/lib/communications.functions";
-import { commAccountsOptions, contactLabel, conversationDetailOptions, conversationsOptions, myDraftsOptions, useCommDoorbell, workspaceAccessOptions, type Conversation } from "@/lib/comm/data";
-import { inFolder, isUnread, type Folder } from "@/lib/comm/rules";
+import { commAccountsOptions, contactLabel, conversationDetailOptions, conversationsOptions, useCommDoorbell, workspaceAccessOptions } from "@/lib/comm/data";
+import { type Folder, mailboxSyncLabel } from "@/lib/comm/rules";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ErrorState, Loading, TimeAgo } from "@/components/crm/common";
 import { ChannelIcon } from "./parts";
@@ -57,11 +57,16 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const hasAccess = !!access.data && (access.data.email !== "none" || access.data.whatsapp !== "none");
   const canStart = access.data?.email === "full" || access.data?.whatsapp === "full";
   const accounts = useQuery({ ...commAccountsOptions, enabled: hasAccess });
-  const convs = useQuery({ ...conversationsOptions, enabled: hasAccess });
-  const drafts = useQuery({ ...myDraftsOptions, enabled: hasAccess });
   const detail = useQuery({ ...conversationDetailOptions(search.c), enabled: !!search.c && hasAccess });
   const queue = search.queue ?? (search.mine ? "mine" : search.unread ? "unread" : "all");
   const folder: Folder = search.box ?? "inbox";
+  const convs = useInfiniteQuery({
+    ...conversationsOptions({
+      folder, queue, channel: search.channel === "all" ? null : search.channel ?? null,
+      account: search.account ?? null, search: search.q ?? "",
+    }),
+    enabled: hasAccess,
+  });
   const refresh = useServerFn(refreshCommunications);
   const [syncing, setSyncing] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -72,28 +77,21 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const setSearch = (patch: Partial<InboxSearch>) =>
     navigate({ to: ".", search: (prev: InboxSearch) => ({ ...prev, ...patch }), replace: true });
 
-  async function sync(manual: boolean) {
+  async function sync() {
     setSyncing(true);
     try {
-      const r = await refresh({ data: { mail: true } });
-      await qc.invalidateQueries({ queryKey: ["comm"] });
-      if (manual) {
-        if (r.errors.length) toast.error(r.errors.join("\n"));
-        else toast.success(r.imported ? `${r.imported} new email${r.imported === 1 ? "" : "s"}` : "Everything is up to date");
-      }
-    } catch (e) {
-      if (manual) toast.error((e as Error).message);
+      const result = await refresh({ data: { mail: true } });
+      await qc.invalidateQueries({ queryKey: ["comm", "conversations"] });
+      await qc.invalidateQueries({ queryKey: ["comm", "accounts"] });
+      if (result.errors.length) toast.error(result.errors.join("\n"));
+      else if (result.state === "current") toast.success(mailboxSyncLabel(result));
+      else toast.info(mailboxSyncLabel(result));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Communications could not be refreshed.");
     } finally {
       setSyncing(false);
     }
   }
-  useEffect(() => {
-    if (!hasAccess) return;
-    void sync(false);
-    const t = setInterval(() => void sync(false), 120_000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasAccess]);
   useEffect(() => {
     const t = setTimeout(() => { if ((search.q ?? "") !== q) setSearch({ q: q || undefined }); }, 250);
     return () => clearTimeout(t);
@@ -101,43 +99,9 @@ export function Inbox({ search }: { search: InboxSearch }) {
   }, [q]);
 
   const accountsById = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data]);
-  const list = useMemo(() => {
-    const term = (search.q ?? "").toLowerCase().trim();
-    const reads = convs.data?.reads ?? new Map<string, string>();
-    const archived = convs.data?.archived ?? new Map<string, string>();
-    const draftMap = drafts.data ?? new Map<string, string>();
-    const rows = (convs.data?.conversations ?? [])
-      .map((c) => ({
-        c,
-        unread: isUnread(c.last_inbound_at, reads.get(c.id)),
-        draft: draftMap.has(c.id),
-        assigned: convs.data?.metadata[c.id]?.assigned ?? false,
-        hasAssignment: convs.data?.metadata[c.id]?.hasAssignment ?? false,
-        followUp: convs.data?.metadata[c.id]?.followUp,
-        needsReply: convs.data?.metadata[c.id]?.needsReply ?? false,
-      }))
-      .filter(({ c, unread, draft, assigned, hasAssignment, followUp, needsReply }) =>
-        inFolder(folder, c, { archivedAt: archived.get(c.id), hasDraft: draft }) &&
-        (!search.channel || search.channel === "all" || c.channel === search.channel) &&
-        (!search.account || c.account_id === search.account) &&
-        (queue !== "unread" || unread) &&
-        (queue !== "mine" || assigned) &&
-        (queue !== "unassigned" || !hasAssignment) &&
-        (queue !== "needs-reply" || needsReply) &&
-        (queue !== "follow-ups" || !!followUp) &&
-        (!term ||
-          [c.contact_name, c.contact_address, c.subject, c.last_message_preview].some((v) => (v ?? "").toLowerCase().includes(term))),
-      );
-    const at = (c: Conversation) =>
-      Date.parse((folder === "sent" ? c.last_outbound_at : folder === "drafts" ? draftMap.get(c.id) : c.last_message_at) ?? "") || 0;
-    return rows.sort((a, b) =>
-      (folder === "inbox" ? Number(b.assigned) - Number(a.assigned) : 0) ||
-      (queue === "follow-ups" ? Date.parse(a.followUp ?? "") - Date.parse(b.followUp ?? "") : 0) ||
-      at(b.c) - at(a.c),
-    );
-  }, [convs.data, drafts.data, folder, search.channel, search.account, queue, search.q]);
+  const list = convs.data?.pages.flatMap((page) => page.rows) ?? [];
   const selected = detail.isSuccess ? detail.data?.conversation : undefined;
-  const isArchivedSel = !!selected && !inFolder("inbox", selected, { archivedAt: convs.data?.archived.get(selected.id), hasDraft: false });
+  const isArchivedSel = detail.data?.archived ?? false;
   const noAccounts = accounts.data && accounts.data.filter((a) => a.status !== "disconnected").length === 0;
 
   if (access.isPending) return <Loading />;
@@ -156,7 +120,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
           <p className="hidden text-sm text-muted-foreground sm:block">WhatsApp and email with clients, linked to your leads.</p>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button variant="outline" size="icon" onClick={() => sync(true)} disabled={syncing} aria-label="Check for new messages">
+          <Button variant="outline" size="icon" onClick={() => sync()} disabled={syncing} aria-label="Check for new messages">
             {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           </Button>
           <Button variant="outline" size="icon" asChild aria-label="Communication settings">
@@ -221,11 +185,11 @@ export function Inbox({ search }: { search: InboxSearch }) {
                 {folder === "drafts" ? "No drafts. Unsent replies are saved here automatically."
                   : folder === "archived" ? "Nothing archived. Archived conversations return to the inbox when the customer writes again."
                   : folder === "sent" ? "No sent conversations match these filters."
-                  : convs.data?.conversations.length ? "No conversations match these filters." : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
+                  : (search.q || queue !== "all") ? "No conversations match these filters." : "No conversations yet. Incoming WhatsApp messages and synced email will appear here."}
               </div>
             )}
             <ul>
-              {list.map(({ c, unread, draft, assigned }) => (
+              {list.map(({ conversation: c, unread, draft, assigned }) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -258,6 +222,10 @@ export function Inbox({ search }: { search: InboxSearch }) {
                 </li>
               ))}
             </ul>
+            {convs.hasNextPage && <div className="p-3 text-center">
+              <Button type="button" size="sm" variant="outline" disabled={convs.isFetchingNextPage}
+                onClick={() => void convs.fetchNextPage()}>{convs.isFetchingNextPage ? "Loading…" : "Load more"}</Button>
+            </div>}
           </div>
         </aside>
         <section className={cn("min-h-0 min-w-0", !selected && "hidden lg:block")}>

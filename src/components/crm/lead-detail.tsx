@@ -140,15 +140,17 @@ function LeadDetailInner({
   const detail = useQuery(leadDetailQueryOptions(lead.id));
   useCommDoorbell(lead.organization_id);
   const commEvents = useQuery(leadCommEventsOptions(lead.id));
+  const activities = detail.data?.activities;
+  const messageEvents = commEvents.data;
   const timeline = useMemo(() => {
-    type Activity = NonNullable<typeof detail.data>["activities"][number];
-    type CommEvent = NonNullable<typeof commEvents.data>[number];
+    type Activity = NonNullable<typeof activities>[number];
+    type CommEvent = NonNullable<typeof messageEvents>[number];
     const items: ({ kind: "activity"; at: string; a: Activity } | { kind: "comm"; at: string; m: CommEvent })[] = [
-      ...(detail.data?.activities ?? []).map((a) => ({ kind: "activity" as const, at: a.occurred_at, a })),
-      ...(commEvents.data ?? []).map((m) => ({ kind: "comm" as const, at: m.provider_timestamp ?? m.created_at, m })),
+      ...(activities ?? []).map((a) => ({ kind: "activity" as const, at: a.occurred_at, a })),
+      ...(messageEvents ?? []).map((m) => ({ kind: "comm" as const, at: m.provider_timestamp ?? m.created_at, m })),
     ];
     return items.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
-  }, [detail.data, commEvents.data]);
+  }, [activities, messageEvents]);
   const { data: territories = [] } = useQuery(territoriesQueryOptions);
   const [dlg, setDlg] = useState<
     null | "edit" | "status" | "assign" | "request" | "collab" | "activity" | "task" | "delete"
@@ -218,6 +220,10 @@ function LeadDetailInner({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
+      {!!detail.data?.failedSections.length && <p role="status" className="border-b px-4 py-2 text-sm text-destructive">
+        Could not load {detail.data.failedSections.join(", ")}.{" "}
+        <button type="button" className="underline" onClick={() => void detail.refetch()}>Retry</button>
+      </p>}
       <div className="max-h-[42%] shrink-0 overflow-y-auto border-b p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
           <div className="min-w-0">

@@ -8,7 +8,7 @@ import {
   whatsappOrganization,
   whatsappProvider,
 } from "./meta-whatsapp.server";
-import { processEventSafely, runRecovery } from "./processing.server";
+import { runRecovery } from "./processing.server";
 import { readBounded } from "./whatsapp.server";
 
 const maxBodyBytes = 4 * 1024 * 1024;
@@ -70,29 +70,15 @@ export async function receiveWebhook(request: Request) {
     return new Response("Storage unavailable", { status: 503 });
   }
 
-  // Persist the entire batch before attempting any provider or storage processing.
-  const { data: rows, error: readError } = await supabaseAdmin
-    .from("whatsapp_webhook_events")
-    .select("id, delivery_id, event, payload, processed_at, attempts, organization_id")
-    .in(
-      "delivery_id",
-      incoming.slice(0, 4).map(({ deliveryId }) => deliveryId),
-    )
-    .is("processed_at", null)
-    .limit(4);
-  if (readError) return new Response("Storage unavailable", { status: 503 });
-  const deadline = Date.now() + 3500;
-  const processedIds: string[] = [];
-  let retry = false;
-  for (const row of rows ?? []) {
-    if (Date.now() > deadline) break;
-    processedIds.push(row.id);
-    if (!(await processEventSafely(row))) retry = true;
+  // The scheduled worker processes remaining rows. Old deliveries are kept for review.
+  const metaIds = incoming.filter(({ deliveryId }) => deliveryId.startsWith("meta:")).map(({ deliveryId }) => deliveryId);
+  if (metaIds.length) {
+    try {
+      await runRecovery({ events: 4, media: 0, deadline: Date.now() + 3500, deliveryIds: metaIds });
+    } catch {
+      console.error("WhatsApp inline processing deferred to scheduler");
+      return new Response("Delivery stored for retry", { status: 503 });
+    }
   }
-  if (Date.now() < deadline) {
-    await runRecovery({ events: 2, media: 1, deadline, excludeEventIds: processedIds }).catch(() =>
-      console.error("WhatsApp recovery failed"),
-    );
-  }
-  return new Response(retry ? "Delivery stored for retry" : "ok", { status: retry ? 503 : 200 });
+  return new Response("ok");
 }

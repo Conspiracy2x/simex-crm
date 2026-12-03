@@ -25,7 +25,7 @@ import { memberZone } from "@/lib/territory-zone";
 import { isMemberLocationVisible } from "@/lib/member-location-visibility";
 import { useLocationClock } from "@/hooks/use-location-clock";
 import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -56,7 +56,7 @@ import { useMe } from "@/hooks/use-me";
 import { useOrgSettings, usePeople, useTeamsMap, personName } from "@/hooks/use-directory";
 import {
   latestLocationsQueryOptions,
-  mapLeadsQueryOptions,
+  pagedMapLeadsOptions,
   territoriesQueryOptions,
   type LeadFilters,
 } from "@/hooks/use-leads";
@@ -64,7 +64,7 @@ import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadFormDialog } from "@/components/crm/lead-form";
 import { LeadFilterFields, countActiveFilters } from "@/components/crm/lead-filters";
-import { Loading, StatusBadge, TimeAgo, KV } from "@/components/crm/common";
+import { ErrorState, Loading, StatusBadge, TimeAgo, KV } from "@/components/crm/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -144,7 +144,8 @@ function MapPage() {
   const [tab, setTab] = useState("results");
   const [style, setStyle] = useState<(typeof TILE_STYLES)[number]["id"]>("org");
 
-  const leadsQ = useQuery(mapLeadsQueryOptions(deferred));
+  const leadsQ = useInfiniteQuery(pagedMapLeadsOptions(deferred));
+  const mapLeadRows = useMemo(() => leadsQ.data?.pages.flatMap((page) => page.rows) ?? [], [leadsQ.data]);
   const terrQ = useQuery(territoriesQueryOptions);
   const locQ = useQuery({
     ...latestLocationsQueryOptions,
@@ -167,17 +168,13 @@ function MapPage() {
     },
   });
 
-  const taskLeadsQ = useQuery({
-    ...mapLeadsQueryOptions({}),
-    enabled: !!layers.tasks || !!layers.siteVisits,
-  });
   const taskQ = useQuery({
     queryKey: ["map-tasks"],
     enabled: !!layers.tasks || !!layers.siteVisits,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("tasks")
-        .select("*")
+        .select("*, lead:leads!tasks_lead_id_fkey(id,name,latitude,longitude)")
         .in("status", ["pending", "in_progress"])
         .order("due_at", { nullsFirst: false })
         .limit(1000);
@@ -185,10 +182,10 @@ function MapPage() {
       return data ?? [];
     },
   });
-  const taskMarkers = (taskQ.data ?? [])
+  const taskMarkers = useMemo(() => (taskQ.data ?? [])
     .filter((t) => isTaskLayerVisible(t.kind, layers))
     .flatMap((t) => {
-      const lead = taskLeadsQ.data?.find((l) => l.id === t.lead_id);
+      const lead = t.lead;
       if (lead?.latitude == null || lead.longitude == null) return [];
       return [
         {
@@ -200,7 +197,7 @@ function MapPage() {
           kind: t.kind === "site_visit" ? ("site_visit" as const) : ("task" as const),
         },
       ];
-    });
+    }), [taskQ.data, layers]);
   useEffect(() => {
     if (search.lead) setPanel({ kind: "lead", id: search.lead });
   }, [search.lead]);
@@ -212,8 +209,8 @@ function MapPage() {
   }, []);
 
   const leads = useMemo(
-    () => (leadsQ.data ?? []).filter((l) => matchesMapPriority(l.priority, priorities)),
-    [leadsQ.data, priorities],
+    () => mapLeadRows.filter((l) => matchesMapPriority(l.priority, priorities)),
+    [mapLeadRows, priorities],
   );
   const mapped = useMemo(
     () => leads.filter((l) => l.latitude != null && l.longitude != null),
@@ -325,11 +322,10 @@ function MapPage() {
   }, [openCategory, employees, people, me, teamsById]);
   const taskRows = useMemo((): TaskRow[] => {
     if (openCategory !== "tasks" && openCategory !== "siteVisits") return [];
-    const leadsById = new Map((taskLeadsQ.data ?? []).map((l) => [l.id, l]));
     return (taskQ.data ?? [])
       .filter((t) => (openCategory === "siteVisits") === (t.kind === "site_visit"))
       .map((t) => {
-        const lead = t.lead_id ? leadsById.get(t.lead_id) : undefined;
+        const lead = t.lead;
         return {
           task: t,
           leadName: lead?.name ?? null,
@@ -340,11 +336,11 @@ function MapPage() {
           assignee: t.assigned_to ? (peopleById.get(t.assigned_to) ?? null) : null,
         };
       });
-  }, [openCategory, taskQ.data, taskLeadsQ.data, peopleById]);
+  }, [openCategory, taskQ.data, peopleById]);
   const territoryRows = useMemo((): TerritoryRow[] => {
     if (openCategory !== "territories") return [];
     const counts = new Map<string, number>();
-    for (const l of leadsQ.data ?? [])
+    for (const l of mapLeadRows)
       if (l.territory_id) counts.set(l.territory_id, (counts.get(l.territory_id) ?? 0) + 1);
     return (terrQ.data ?? []).map((t) => ({
       id: t.id,
@@ -355,7 +351,7 @@ function MapPage() {
       leadCount: counts.get(t.id) ?? 0,
       hidden: hiddenTerritories.has(t.id),
     }));
-  }, [openCategory, terrQ.data, leadsQ.data, teamsById, hiddenTerritories]);
+  }, [openCategory, terrQ.data, mapLeadRows, teamsById, hiddenTerritories]);
 
   function toggleToolbar(key: MapToolbarKey) {
     if (key === "high" || key === "medium") {
@@ -530,8 +526,11 @@ function MapPage() {
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <TabsContent value="results" className="mt-0 space-y-1.5 lg:space-y-1">
+            {leadsQ.hasNextPage && <Button type="button" size="sm" variant="outline" disabled={leadsQ.isFetchingNextPage}
+              onClick={() => void leadsQ.fetchNextPage()}>Load more leads</Button>}
             {leadsQ.isLoading && <Loading />}
-            {!leadsQ.isLoading && leads.length === 0 && (
+            {leadsQ.error && <ErrorState error={leadsQ.error} />}
+            {leadsQ.isSuccess && leads.length === 0 && (
               <p className="p-4 text-center text-sm text-muted-foreground">No leads match.</p>
             )}
             {unmapped.length > 0 && (
@@ -539,7 +538,7 @@ function MapPage() {
                 Unmapped leads ({unmapped.length})
               </p>
             )}
-            {[...unmapped, ...mapped].slice(0, 300).map((l, i) => (
+            {[...unmapped, ...mapped].map((l, i) => (
               <div key={l.id}>
                 {i === unmapped.length && unmapped.length > 0 && (
                   <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">

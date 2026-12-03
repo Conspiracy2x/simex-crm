@@ -15,15 +15,17 @@ export type Me = {
 };
 
 async function fetchMe(): Promise<Me | null> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (authError && authError.name !== "AuthSessionMissingError" && authError.status !== 401 && authError.status !== 403) throw authError;
   const user = auth.user;
   if (!user) return null;
-  const [{ data: profile, error }, { data: roleRow }, { data: memberships }] = await Promise.all([
+  const [{ data: profile, error }, { data: roleRow, error: roleError }, { data: memberships, error: membershipsError }] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
     supabase.from("team_memberships").select("team_id, role").eq("user_id", user.id),
   ]);
-  if (error) throw error;
+  const failed = error ?? roleError ?? membershipsError;
+  if (failed) throw failed;
   if (!profile) return null;
   const role = (roleRow?.role ?? null) as AppRole | null;
   const isActive = profile.status === "active";

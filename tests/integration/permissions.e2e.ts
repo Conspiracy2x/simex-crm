@@ -6,12 +6,13 @@
  * Run: SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_PUBLISHABLE_KEY=... bun tests/integration/permissions.e2e.ts
  * Never run it with production credentials you are not allowed to write test data into.
  */
+import { requireLocalSupabase } from "./local-target";
 import { runEnhancementChecks } from "./enhancements.e2e";
 import { runTeamDeletionChecks } from "./team-deletion.e2e";
 import { runCommunicationChecks } from "./communications.e2e";
 import { runManagedCommunicationChecks } from "./managed-communications.e2e";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-const URL = process.env.SUPABASE_URL!,
+const URL = requireLocalSupabase(process.env.SUPABASE_URL),
   SR = process.env.SUPABASE_SERVICE_ROLE_KEY!,
   PK = process.env.SUPABASE_PUBLISHABLE_KEY!;
 const admin = createClient(URL, SR, { auth: { persistSession: false } });

@@ -1,22 +1,12 @@
-import { workspaceRpc } from "./managed";
+import { workspaceRpc, type ClaimedWebhook } from "./managed";
 /** Durable WhatsApp inbox processing, recovery, media storage and outbound sending (server only). */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
 import { MAX_ATTACHMENT_BYTES, toWhatsappRecipient } from "./rules";
 import { parseWhatsAppChange } from "./whatsapp-payload";
-import { whatsappOrganization, type EmployeeMeta } from "./meta-whatsapp.server";
+import { type EmployeeMeta } from "./meta-whatsapp.server";
 import { loadEmployeeWhatsApp } from "./employee-whatsapp.server";
 import { downloadWhatsAppMedia, sendWhatsApp, waErrorMessage } from "./whatsapp.server";
-
-type EventRow = {
-  id: string;
-  delivery_id: string;
-  event: string;
-  payload: Json;
-  processed_at: string | null;
-  attempts: number;
-  organization_id?: string | null;
-};
 
 export function backoffMinutes(attempts: number) {
   return Math.min(360, 2 ** Math.min(attempts, 9));
@@ -31,36 +21,31 @@ function entryBusinessId(payload: Json) {
   return typeof entry === "string" && /^\d+$/.test(entry) ? entry : null;
 }
 
-async function whatsappAccounts(phone: string, waba: string | null, legacy: boolean) {
-  let query = supabaseAdmin
+async function whatsappAccounts(phone: string, waba: string | null) {
+  if (!waba) return [];
+  const { data, error } = await supabaseAdmin
     .from("comm_accounts")
     .select("id, organization_id, address, settings, status, owner_id")
     .eq("channel", "whatsapp")
-    .eq("settings->>phone_number_id", phone);
-  if (legacy) query = query.eq("organization_id", whatsappOrganization()).is("owner_id", null);
-  else if (waba) query = query.eq("settings->>waba_id", waba);
-  else return [];
-  const { data, error } = await query;
+    .eq("settings->>phone_number_id", phone)
+    .eq("settings->>waba_id", waba);
   if (error) throw new Error("WhatsApp account lookup failed");
   return data ?? [];
 }
 
 /** Applies one stored delivery. Throws when it must be retried. */
-export async function applyEvent(row: EventRow) {
+async function applyEvent(row: ClaimedWebhook) {
   const parsed = parseWhatsAppChange(row.event, row.payload);
-  const legacy = !row.delivery_id.startsWith("meta:");
   const accounts =
     parsed.phoneNumberId &&
     (parsed.messages.length || parsed.statuses.length || parsed.accountEvent)
-      ? await whatsappAccounts(parsed.phoneNumberId, entryBusinessId(row.payload), legacy)
+      ? await whatsappAccounts(parsed.phoneNumberId, entryBusinessId(row.payload))
       : [];
   if (
-    !legacy &&
     parsed.phoneNumberId &&
     entryBusinessId(row.payload) &&
     accounts.length === 0 &&
-    (parsed.messages.length || parsed.statuses.length) &&
-    row.attempts < 10
+    (parsed.messages.length || parsed.statuses.length)
   ) {
     throw new Error("Waiting for the verified office account to finish connecting.");
   }
@@ -130,62 +115,52 @@ export async function applyEvent(row: EventRow) {
       row.delivery_id,
       parsed.errors.length,
     );
-  const { error } = await supabaseAdmin
-    .from("whatsapp_webhook_events")
-    .update({
-      processed_at: new Date().toISOString(),
-      processing_error: null,
-      ...(orgId ? { organization_id: orgId } : {}),
-    })
-    .eq("id", row.id);
-  if (error) throw new Error(`Could not mark delivery processed: ${error.message}`);
+  return orgId;
 }
 
-export async function processEventSafely(row: EventRow) {
+async function processEventSafely(row: ClaimedWebhook) {
+  let organization: string | null = row.organization_id;
+  let failure: string | null = null;
   try {
-    await applyEvent(row);
-    return true;
-  } catch (e) {
-    const attempts = row.attempts + 1;
-    await supabaseAdmin
-      .from("whatsapp_webhook_events")
-      .update({
-        attempts,
-        processing_error: (e as Error).message.slice(0, 500),
-        next_attempt_at: new Date(Date.now() + backoffMinutes(attempts) * 60000).toISOString(),
-      })
-      .eq("id", row.id);
-    console.error("WhatsApp delivery processing failed", row.delivery_id, (e as Error).message);
+    organization = await applyEvent(row);
+  } catch (error) {
+    failure = error instanceof Error ? error.message : "WhatsApp processing failed";
+  }
+  const { data, error } = await workspaceRpc(supabaseAdmin, "comm_finish_webhook", {
+    _id: row.id, _claim: row.claim_token, _organization: organization, _error: failure,
+    _retry_at: failure ? new Date(Date.now() + backoffMinutes(row.attempts + 1) * 60000).toISOString() : null,
+  });
+  if (error || !data || failure) {
+    console.error("WhatsApp event needs recovery", row.id, error?.code ?? (failure ? "processing" : "claim"));
     return false;
   }
+  return true;
 }
 
-/** Retries unfinished deliveries and media, oldest due first; failures move back by their backoff, so none starve the rest. */
+/** Claims due Meta events. Legacy events stay available for reviewed recovery only. */
 export async function runRecovery(
-  opts: { events?: number; media?: number; deadline?: number; excludeEventIds?: string[] } = {},
+  opts: { events?: number; media?: number; deadline?: number; deliveryIds?: string[] } = {},
 ) {
   const deadline = opts.deadline ?? Date.now() + 8000;
-  let query = supabaseAdmin
-    .from("whatsapp_webhook_events")
-    .select("id, delivery_id, event, payload, processed_at, attempts, organization_id")
-    .is("processed_at", null)
-    .lte("next_attempt_at", new Date().toISOString())
-    .order("next_attempt_at")
-    .limit(opts.events ?? 5);
-  for (const id of opts.excludeEventIds ?? []) query = query.neq("id", id);
-  const { data: due, error } = await query;
-  if (error) throw new Error("WhatsApp retry queue could not be read");
+  const { data: due, error } = await workspaceRpc(supabaseAdmin, "comm_claim_webhooks", {
+    _limit: opts.events ?? 5, _ids: opts.deliveryIds ?? null, _exclude: [],
+  });
+  if (error) throw new Error("WhatsApp retry queue could not be claimed");
   let events = 0;
+  let failures = 0;
   for (const row of due ?? []) {
     if (Date.now() > deadline) break;
-    if (await processEventSafely(row as EventRow)) events++;
+    if (await processEventSafely(row)) events++;
+    else failures++;
   }
-  const media = Date.now() < deadline ? await processPendingMedia(opts.media ?? 2, deadline) : 0;
-  return { events, media };
+  const media = (opts.media ?? 2) > 0 && Date.now() < deadline
+    ? await processPendingMedia(opts.media ?? 2, deadline)
+    : 0;
+  return { events, media, failures };
 }
 
 export async function processPendingMedia(limit: number, deadline: number) {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("comm_attachments")
     .select(
       "id, organization_id, message_id, file_name, mime_type, provider_media_id, attempts, comm_messages!inner(account_id, comm_accounts!inner(status))",
@@ -196,9 +171,21 @@ export async function processPendingMedia(limit: number, deadline: number) {
     .lte("next_attempt_at", new Date().toISOString())
     .order("next_attempt_at")
     .limit(limit);
+  if (error) throw new Error("WhatsApp media recovery queue could not be read");
   let done = 0;
   for (const a of data ?? []) {
     if (Date.now() > deadline) break;
+    const now = new Date();
+    const { data: claimed, error: claimError } = await supabaseAdmin
+      .from("comm_attachments")
+      .update({ next_attempt_at: new Date(now.getTime() + 120_000).toISOString() })
+      .eq("id", a.id)
+      .eq("status", "pending")
+      .lte("next_attempt_at", now.toISOString())
+      .select("id")
+      .maybeSingle();
+    if (claimError) throw new Error("WhatsApp media recovery could not claim the attachment");
+    if (!claimed) continue;
     try {
       const link = a.comm_messages as unknown as { account_id: string };
       const credentials = await loadEmployeeWhatsApp(link.account_id);

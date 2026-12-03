@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Reset your SIMEX CRM password</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f1f5fb;font-family:Arial,sans-serif;color:#15213a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5fb;">
+      <tr>
+        <td align="center" style="padding:24px 12px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #dce4f1;border-radius:12px;">
+            <tr>
+              <td style="padding:24px 24px 20px;border-bottom:1px solid #dce4f1;">
+                <table role="presentation" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td><img src="{{ .SiteURL }}/assets/simex-crm-email-logo.png" alt="" width="36" height="36" style="display:block;border:0;"></td>
+                    <td style="padding-left:10px;font-size:17px;font-weight:bold;color:#15213a;">SIMEX CRM</td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px 24px 24px;">
+                <h1 style="margin:0 0 14px;font-size:25px;line-height:1.25;color:#15213a;">Reset your password</h1>
+                <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:#42526c;">We received a request to reset your SIMEX CRM password. Use the button below to choose a new password.</p>
+                <table role="presentation" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td bgcolor="#215dc8" style="border-radius:8px;">
+                      <a href="{{ .SiteURL }}/auth-callback#type=recovery&amp;token_hash={{ .TokenHash }}" style="display:inline-block;border:1px solid #215dc8;border-radius:8px;padding:14px 20px;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;">Reset Password</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#52627b;">If you didn’t request a password reset, you can ignore this email.</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

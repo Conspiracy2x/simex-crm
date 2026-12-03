@@ -30,11 +30,27 @@
    with a "Head Office" team. (Compare the target migration ledger before applying anything.)
 2. **Auth → Providers → Email:** keep *Confirm email* **on** (registration relies on it).
 3. **Auth → URL Configuration:**
-   - Site URL: `https://<your-domain>`
-   - Redirect URLs: `https://<your-domain>/pending`, `https://<your-domain>/reset-password`,
-     plus the same two paths for any authorized isolated preview domain you use.
-4. **Email delivery:** Supabase's built-in mailer is rate-limited and meant for testing. For
-   production, set **Auth → SMTP Settings** to your mail provider.
+   - Set **Site URL** to the canonical Vercel **production origin**, with no path or trailing
+     slash. Verify the origin against the Domains page of the existing Vercel project.
+   - Keep exact redirect URLs for `/pending` and `/reset-password` on that origin so
+     previously sent links and the default templates can still work during rollout. Use a
+     separate Site URL and allow list on each isolated Auth project.
+4. **Branded Auth emails:** After `/auth-callback` and the logo asset are live in production,
+   configure the existing production Supabase project in **Authentication → Email Templates**.
+   Copy each HTML file and set its subject as shown below. The templates open the configured Site
+   URL, where the user confirms the action before the callback verifies the one-time token.
+
+   | Supabase template | Subject | HTML file |
+   | --- | --- | --- |
+   | Confirm signup | Verify your SIMEX CRM account | [confirmation.html](../supabase/templates/confirmation.html) |
+   | Reset password | Reset your SIMEX CRM password | [recovery.html](../supabase/templates/recovery.html) |
+   | Invite user | You’re invited to SIMEX CRM | [invite.html](../supabase/templates/invite.html) |
+
+   In **Authentication → SMTP Settings**, set the sender name to **SIMEX CRM** using the
+   existing verified SMTP sender address and provider. If custom SMTP is not configured, connect a
+   provider and verify its sending domain first. Disable link tracking for Auth emails so the
+   provider preserves the callback links. The checked-in Supabase config applies these templates
+   to the local stack. A Git push or Vercel deploy does not update hosted Auth settings.
 5. **First Owner:** see [BOOTSTRAP_OWNER.md](./BOOTSTRAP_OWNER.md).
 6. **Server logic:** database workflows use guarded Postgres RPCs. TanStack server functions handle
    provider communication and webhook processing. See [Communications](./COMMUNICATIONS.md).
@@ -56,7 +72,7 @@
    Use the matching project's service-role key. Never put it in a `VITE_*` variable.
    Set provider variables and scheduler configuration in [Communications](./COMMUNICATIONS.md).
    Production values must be set in Vercel. The repository has no production environment file.
-5. Deploy. Add the Vercel domain to Supabase redirect URLs (step 3.3).
+5. Deploy through upstream, then apply the hosted Auth settings in steps 3.3–3.4.
 
 ## 5. Local development
 ```bash
@@ -76,9 +92,14 @@ SUPABASE_URL=... SUPABASE_PUBLISHABLE_KEY=... SUPABASE_SERVICE_ROLE_KEY=... bun 
 
 ## 6. Production verification checklist
 - [ ] `/` loads, `/map` redirects to `/auth` when signed out, refreshing `/leads/<id>` works.
-- [ ] Register → verification email arrives → link opens `/pending` → "Awaiting approval".
-- [ ] Developer or Admin approves the user from **Approvals**; the user can then open the map.
-- [ ] Forgot password email → `/reset-password` → new password works.
+- [ ] Register as a test user. The message arrives from **SIMEX CRM** with the subject
+  **Verify your SIMEX CRM account**. Open the link on a second device or signed-out browser,
+  confirm on `/auth-callback`, and verify that `/pending` says **Awaiting approval**.
+- [ ] Confirm the test user cannot open the map before approval. A Developer or Admin approves
+  them from **Approvals**, then **Check again** opens the workspace or onboarding.
+- [ ] Request a password reset and send an invitation to disposable test accounts. Verify
+  both branded emails, open each callback and set a password. Confirm that an invited
+  account still requires approval and a used link shows the recovery screen.
 - [ ] Map tiles load and the OpenStreetMap attribution is visible.
 - [ ] Notification bell updates live when a lead is assigned.
 - [ ] WhatsApp receives and sends with a normal CRM sign-in from the deployed hostname.

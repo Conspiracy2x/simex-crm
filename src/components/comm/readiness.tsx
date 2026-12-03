@@ -13,7 +13,11 @@ import { workspaceRpc, type HistoryCandidate } from "@/lib/comm/managed";
 export function CommunicationsReadiness() {
   const qc = useQueryClient();
   const fetchHealth = useServerFn(communicationsReadiness);
-  const health = useQuery({ queryKey: ["comm", "workspace-health"], queryFn: () => fetchHealth(), staleTime: 30_000 });
+  const health = useQuery({
+    queryKey: ["comm", "workspace-health"],
+    queryFn: () => fetchHealth(),
+    staleTime: 30_000,
+  });
   const [review, setReview] = useState(false);
   const [selected, setSelected] = useState<HistoryCandidate | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,11 +31,14 @@ export function CommunicationsReadiness() {
       return data ?? [];
     },
   });
-  const enteredLead = manualLead.trim().match(/(?:^|\/leads\/)([0-9a-f-]{36})(?:[?#].*)?$/i)?.[1] ?? "";
-  const leadIds = [...new Set([
-    ...(candidates.data ?? []).flatMap((row) => row.lead_id ? [row.lead_id] : []),
-    ...(enteredLead ? [enteredLead] : []),
-  ])].sort();
+  const enteredLead =
+    manualLead.trim().match(/(?:^|\/leads\/)([0-9a-f-]{36})(?:[?#].*)?$/i)?.[1] ?? "";
+  const leadIds = [
+    ...new Set([
+      ...(candidates.data ?? []).flatMap((row) => (row.lead_id ? [row.lead_id] : [])),
+      ...(enteredLead ? [enteredLead] : []),
+    ]),
+  ].sort();
   const names = useQuery({
     queryKey: ["comm", "history-leads", leadIds],
     enabled: review && leadIds.length > 0,
@@ -65,37 +72,122 @@ export function CommunicationsReadiness() {
   const missing = health.data?.missing ?? [];
   return (
     <Card>
-      <CardHeader><CardTitle>Integration readiness</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle>Integration readiness</CardTitle>
+      </CardHeader>
       <CardContent className="space-y-3 text-sm">
         {health.isPending && <Loading />}
         {health.error && <ErrorState error={health.error} />}
-        {status && <>
-          <p>{status.accounts.officeWhatsApp} office WhatsApp accounts connected. {status.accounts.companyEmail ? "Company mailbox connected." : "Company mailbox not connected."}</p>
-          <p>{status.scheduler ? `Last scheduler run ${new Date(status.scheduler.finishedAt).toLocaleString()}. ${status.scheduler.failures} failures.` : "No scheduler run recorded."}</p>
-          <p>{status.flags.due} Meta events due, {status.flags.terminal} need investigation, and {status.flags.legacy} legacy events held for review.</p>
-          {status.flags.oldest && <p>Oldest outstanding event {new Date(status.flags.oldest).toLocaleString()}.</p>}
-          {!!missing.length && <p className="break-words text-destructive">Check server settings {missing.join(", ")}.</p>}
-        </>}
-        <Button type="button" size="sm" variant="outline" onClick={() => { setReview(!review); setSelected(null); }}>{review ? "Hide historical matches" : "Review historical matches"}</Button>
+        {status && (
+          <>
+            <p>
+              {status.accounts.officeWhatsApp} office WhatsApp accounts connected.{" "}
+              {status.accounts.companyEmail
+                ? "Company mailbox connected."
+                : "Company mailbox not connected."}
+            </p>
+            <p>
+              {status.scheduler
+                ? `Last scheduler run ${new Date(status.scheduler.finishedAt).toLocaleString()}. ${status.scheduler.failures} failures.`
+                : "No scheduler run recorded."}
+            </p>
+            <p>
+              {status.flags.due} Meta events due, {status.flags.terminal} need investigation, and{" "}
+              {status.flags.legacy} legacy events held for review.
+            </p>
+            {status.flags.oldest && (
+              <p>Oldest outstanding event {new Date(status.flags.oldest).toLocaleString()}.</p>
+            )}
+            {!!missing.length && (
+              <p className="break-words text-destructive">
+                Check server settings {missing.join(", ")}.
+              </p>
+            )}
+          </>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setReview(!review);
+            setSelected(null);
+          }}
+        >
+          {review ? "Hide historical matches" : "Review historical matches"}
+        </Button>
         {review && candidates.isPending && <Loading />}
-        {review && (candidates.error || names.error) && <ErrorState error={candidates.error ?? names.error} />}
-        {review && candidates.isSuccess && !candidates.data.length && <p>No company history is eligible for linking.</p>}
-        {review && candidates.data?.map((row) => (
-          <div key={row.conversation_id} className="space-y-1 border-t pt-2">
-            <p>{row.channel === "email" ? "Email" : "WhatsApp"} · {row.lead_id ? names.data?.[row.lead_id] ?? "Loading lead…" : `Office history ending in ${row.contact_suffix ?? "—"}`}{row.last_message_at ? ` · ${new Date(row.last_message_at).toLocaleDateString()}` : ""}</p>
-            {selected?.conversation_id === row.conversation_id ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {!row.lead_id && <>
-                  <Input aria-label="Lead URL or ID" value={manualLead} onChange={(event) => setManualLead(event.target.value)} placeholder="Paste the verified lead URL or ID" />
-                  {enteredLead && <span>{names.data?.[enteredLead] ?? "Checking lead access…"}</span>}
-                </>}
-                <span>Confirm the client identity before sharing this business history with users authorized for the lead.</span>
-                <Button type="button" size="sm" disabled={busy || !names.data?.[row.lead_id ?? enteredLead]} onClick={() => void confirmLink()}>Confirm link</Button>
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(null)}>Cancel</Button>
-              </div>
-            ) : <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { setManualLead(""); setSelected(row); }}>Review link</Button>}
-          </div>
-        ))}
+        {review && (candidates.error || names.error) && (
+          <ErrorState error={candidates.error ?? names.error} />
+        )}
+        {review && candidates.isSuccess && !candidates.data.length && (
+          <p>No company history is eligible for linking.</p>
+        )}
+        {review &&
+          candidates.data?.map((row) => (
+            <div key={row.conversation_id} className="space-y-1 border-t pt-2">
+              <p>
+                {row.channel === "email" ? "Email" : "WhatsApp"} ·{" "}
+                {row.lead_id
+                  ? (names.data?.[row.lead_id] ?? "Loading lead…")
+                  : `Office history ending in ${row.contact_suffix ?? "—"}`}
+                {row.last_message_at
+                  ? ` · ${new Date(row.last_message_at).toLocaleDateString()}`
+                  : ""}
+              </p>
+              {selected?.conversation_id === row.conversation_id ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {!row.lead_id && (
+                    <>
+                      <Input
+                        aria-label="Lead URL or ID"
+                        value={manualLead}
+                        onChange={(event) => setManualLead(event.target.value)}
+                        placeholder="Paste the verified lead URL or ID"
+                      />
+                      {enteredLead && (
+                        <span>{names.data?.[enteredLead] ?? "Checking lead access…"}</span>
+                      )}
+                    </>
+                  )}
+                  <span>
+                    Confirm the client identity before sharing this business history with users
+                    authorized for the lead.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || !names.data?.[row.lead_id ?? enteredLead]}
+                    onClick={() => void confirmLink()}
+                  >
+                    Confirm link
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setSelected(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setManualLead("");
+                    setSelected(row);
+                  }}
+                >
+                  Review link
+                </Button>
+              )}
+            </div>
+          ))}
       </CardContent>
     </Card>
   );

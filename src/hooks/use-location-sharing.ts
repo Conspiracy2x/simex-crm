@@ -24,13 +24,22 @@ export function useLocationSharing() {
         const { latitude, longitude, accuracy } = pos.coords;
         const prev = lastSent.current;
         const now = Date.now();
-        const moved = !prev || Math.abs(prev.lat - latitude) > 0.0003 || Math.abs(prev.lng - longitude) > 0.0003;
+        const moved =
+          !prev ||
+          Math.abs(prev.lat - latitude) > 0.0003 ||
+          Math.abs(prev.lng - longitude) > 0.0003;
         if (prev && now - prev.t < intervalSec * 1000 && !moved) return;
         if (prev && now - prev.t < 15_000) return;
         lastSent.current = { t: now, lat: latitude, lng: longitude };
         void supabase
           .from("employee_locations")
-          .insert({ latitude, longitude, accuracy_m: accuracy, user_id: me.id, organization_id: me.profile.organization_id })
+          .insert({
+            latitude,
+            longitude,
+            accuracy_m: accuracy,
+            user_id: me.id,
+            organization_id: me.profile.organization_id,
+          })
           .then(({ error }) => {
             if (!error) void qc.invalidateQueries({ queryKey: ["locations"] });
           });

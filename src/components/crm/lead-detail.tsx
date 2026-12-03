@@ -145,9 +145,15 @@ function LeadDetailInner({
   const timeline = useMemo(() => {
     type Activity = NonNullable<typeof activities>[number];
     type CommEvent = NonNullable<typeof messageEvents>[number];
-    const items: ({ kind: "activity"; at: string; a: Activity } | { kind: "comm"; at: string; m: CommEvent })[] = [
+    const items: (
+      { kind: "activity"; at: string; a: Activity } | { kind: "comm"; at: string; m: CommEvent }
+    )[] = [
       ...(activities ?? []).map((a) => ({ kind: "activity" as const, at: a.occurred_at, a })),
-      ...(messageEvents ?? []).map((m) => ({ kind: "comm" as const, at: m.provider_timestamp ?? m.created_at, m })),
+      ...(messageEvents ?? []).map((m) => ({
+        kind: "comm" as const,
+        at: m.provider_timestamp ?? m.created_at,
+        m,
+      })),
     ];
     return items.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   }, [activities, messageEvents]);
@@ -220,10 +226,14 @@ function LeadDetailInner({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {!!detail.data?.failedSections.length && <p role="status" className="border-b px-4 py-2 text-sm text-destructive">
-        Could not load {detail.data.failedSections.join(", ")}.{" "}
-        <button type="button" className="underline" onClick={() => void detail.refetch()}>Retry</button>
-      </p>}
+      {!!detail.data?.failedSections.length && (
+        <p role="status" className="border-b px-4 py-2 text-sm text-destructive">
+          Could not load {detail.data.failedSections.join(", ")}.{" "}
+          <button type="button" className="underline" onClick={() => void detail.refetch()}>
+            Retry
+          </button>
+        </p>
+      )}
       <div className="max-h-[42%] shrink-0 overflow-y-auto border-b p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
           <div className="min-w-0">
@@ -400,11 +410,7 @@ function LeadDetailInner({
         className="flex min-h-0 flex-1 flex-col gap-0"
         onValueChange={resetTabs}
       >
-        <div
-          data-testid="lead-tabs"
-                    data-compact={tabsHidden}
-          className="min-h-0 shrink-0 bg-card"
-        >
+        <div data-testid="lead-tabs" data-compact={tabsHidden} className="min-h-0 shrink-0 bg-card">
           <div className="min-h-0 overflow-hidden">
             <div className="border-b">
               <TabsList
@@ -602,44 +608,68 @@ function LeadDetailInner({
               <Loading />
             ) : (
               <ol className="relative space-y-4 border-l pl-5">
-                {timeline.map((entry) => entry.kind === "comm" ? (
-                  <li key={`comm-${entry.m.id}`} className="relative" data-testid="timeline-communication">
-                    <span className="absolute -left-[26px] top-1 size-3 rounded-full border-2 border-card bg-accent-foreground" />
-                    <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                      <Link to="/communications" search={{ c: entry.m.conversation_id }} className="font-semibold text-foreground underline-offset-2 hover:underline">
-                        {entry.m.comm_conversations.channel === "whatsapp" ? "WhatsApp" : "Email"} {entry.m.direction === "inbound" ? "received" : "sent"}
-                      </Link>
-                      <span>{entry.m.direction === "outbound" && entry.m.sender_id ? personName(people.get(entry.m.sender_id)) : (entry.m.comm_conversations.contact_name ?? entry.m.comm_conversations.contact_address)}</span>
-                      <span>· {fmtDate(entry.at, true)}</span>
-                    </div>
-                    <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap text-sm">{entry.m.subject ? `${entry.m.subject} — ` : ""}{entry.m.body || `[${entry.m.kind}]`}</p>
-                  </li>
-                ) : (() => { const a = entry.a; return (
-                  <li key={a.id} className="relative">
-                    <span
-                      className={cn(
-                        "absolute -left-[26px] top-1 size-3 rounded-full border-2 border-card",
-                        [
-                          "lead_assignment",
-                          "lead_transfer",
-                          "status_change",
-                          "collaborator_change",
-                          "lead_created",
-                        ].includes(a.type)
-                          ? "bg-muted-foreground"
-                          : "bg-primary",
-                      )}
-                    />
-                    <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                      <span className="font-semibold text-foreground">
-                        {ACTIVITY_LABEL[a.type]}
-                      </span>
-                      <span>{personName(people.get(a.user_id ?? ""))}</span>
-                      <span>· {fmtDate(a.occurred_at, true)}</span>
-                    </div>
-                    <p className="mt-0.5 whitespace-pre-wrap text-sm">{a.description}</p>
-                  </li>
-                ); })())}
+                {timeline.map((entry) =>
+                  entry.kind === "comm" ? (
+                    <li
+                      key={`comm-${entry.m.id}`}
+                      className="relative"
+                      data-testid="timeline-communication"
+                    >
+                      <span className="absolute -left-[26px] top-1 size-3 rounded-full border-2 border-card bg-accent-foreground" />
+                      <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                        <Link
+                          to="/communications"
+                          search={{ c: entry.m.conversation_id }}
+                          className="font-semibold text-foreground underline-offset-2 hover:underline"
+                        >
+                          {entry.m.comm_conversations.channel === "whatsapp" ? "WhatsApp" : "Email"}{" "}
+                          {entry.m.direction === "inbound" ? "received" : "sent"}
+                        </Link>
+                        <span>
+                          {entry.m.direction === "outbound" && entry.m.sender_id
+                            ? personName(people.get(entry.m.sender_id))
+                            : (entry.m.comm_conversations.contact_name ??
+                              entry.m.comm_conversations.contact_address)}
+                        </span>
+                        <span>· {fmtDate(entry.at, true)}</span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap text-sm">
+                        {entry.m.subject ? `${entry.m.subject} — ` : ""}
+                        {entry.m.body || `[${entry.m.kind}]`}
+                      </p>
+                    </li>
+                  ) : (
+                    (() => {
+                      const a = entry.a;
+                      return (
+                        <li key={a.id} className="relative">
+                          <span
+                            className={cn(
+                              "absolute -left-[26px] top-1 size-3 rounded-full border-2 border-card",
+                              [
+                                "lead_assignment",
+                                "lead_transfer",
+                                "status_change",
+                                "collaborator_change",
+                                "lead_created",
+                              ].includes(a.type)
+                                ? "bg-muted-foreground"
+                                : "bg-primary",
+                            )}
+                          />
+                          <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                            <span className="font-semibold text-foreground">
+                              {ACTIVITY_LABEL[a.type]}
+                            </span>
+                            <span>{personName(people.get(a.user_id ?? ""))}</span>
+                            <span>· {fmtDate(a.occurred_at, true)}</span>
+                          </div>
+                          <p className="mt-0.5 whitespace-pre-wrap text-sm">{a.description}</p>
+                        </li>
+                      );
+                    })()
+                  ),
+                )}
                 {timeline.length === 0 && (
                   <p className="text-sm text-muted-foreground">No activity yet.</p>
                 )}

@@ -51,7 +51,12 @@ export async function runScheduledSync(request: Request) {
       failures++;
     }
   }
-  const heartbeat = await workspaceRpc(supabaseAdmin, "comm_record_sync_run", { _failures: failures });
+  const heartbeat = await workspaceRpc(supabaseAdmin, "comm_record_sync_run", {
+    _failures: failures,
+  });
   if (heartbeat.error) failures++;
-  return Response.json({ imported, recovered, media, partialMailboxes, busyMailboxes, failures }, { status: failures ? 503 : 200 });
+  return Response.json(
+    { imported, recovered, media, partialMailboxes, busyMailboxes, failures },
+    { status: failures ? 503 : 200 },
+  );
 }

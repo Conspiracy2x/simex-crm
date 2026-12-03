@@ -145,7 +145,10 @@ function MapPage() {
   const [style, setStyle] = useState<(typeof TILE_STYLES)[number]["id"]>("org");
 
   const leadsQ = useInfiniteQuery(pagedMapLeadsOptions(deferred));
-  const mapLeadRows = useMemo(() => leadsQ.data?.pages.flatMap((page) => page.rows) ?? [], [leadsQ.data]);
+  const mapLeadRows = useMemo(
+    () => leadsQ.data?.pages.flatMap((page) => page.rows) ?? [],
+    [leadsQ.data],
+  );
   const terrQ = useQuery(territoriesQueryOptions);
   const locQ = useQuery({
     ...latestLocationsQueryOptions,
@@ -182,22 +185,26 @@ function MapPage() {
       return data ?? [];
     },
   });
-  const taskMarkers = useMemo(() => (taskQ.data ?? [])
-    .filter((t) => isTaskLayerVisible(t.kind, layers))
-    .flatMap((t) => {
-      const lead = t.lead;
-      if (lead?.latitude == null || lead.longitude == null) return [];
-      return [
-        {
-          id: t.id,
-          lat: lead.latitude,
-          lng: lead.longitude,
-          leadId: lead.id,
-          label: `${t.kind === "site_visit" ? "Site visit" : "Task"}: ${t.title}${t.due_at ? ` · ${new Date(t.due_at).toLocaleString()}` : ""}`,
-          kind: t.kind === "site_visit" ? ("site_visit" as const) : ("task" as const),
-        },
-      ];
-    }), [taskQ.data, layers]);
+  const taskMarkers = useMemo(
+    () =>
+      (taskQ.data ?? [])
+        .filter((t) => isTaskLayerVisible(t.kind, layers))
+        .flatMap((t) => {
+          const lead = t.lead;
+          if (lead?.latitude == null || lead.longitude == null) return [];
+          return [
+            {
+              id: t.id,
+              lat: lead.latitude,
+              lng: lead.longitude,
+              leadId: lead.id,
+              label: `${t.kind === "site_visit" ? "Site visit" : "Task"}: ${t.title}${t.due_at ? ` · ${new Date(t.due_at).toLocaleString()}` : ""}`,
+              kind: t.kind === "site_visit" ? ("site_visit" as const) : ("task" as const),
+            },
+          ];
+        }),
+    [taskQ.data, layers],
+  );
   useEffect(() => {
     if (search.lead) setPanel({ kind: "lead", id: search.lead });
   }, [search.lead]);
@@ -526,8 +533,17 @@ function MapPage() {
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <TabsContent value="results" className="mt-0 space-y-1.5 lg:space-y-1">
-            {leadsQ.hasNextPage && <Button type="button" size="sm" variant="outline" disabled={leadsQ.isFetchingNextPage}
-              onClick={() => void leadsQ.fetchNextPage()}>Load more leads</Button>}
+            {leadsQ.hasNextPage && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={leadsQ.isFetchingNextPage}
+                onClick={() => void leadsQ.fetchNextPage()}
+              >
+                Load more leads
+              </Button>
+            )}
             {leadsQ.isLoading && <Loading />}
             {leadsQ.error && <ErrorState error={leadsQ.error} />}
             {leadsQ.isSuccess && leads.length === 0 && (

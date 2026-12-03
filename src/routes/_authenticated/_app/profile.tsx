@@ -43,7 +43,10 @@ function Profile() {
   async function save() {
     if (name.trim().length < 2) return void toast.error("Enter your full name");
     setBusy(true);
-    const { error } = await supabase.from("profiles").update({ full_name: name.trim(), phone: phone.trim() || null }).eq("id", me.id);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ full_name: name.trim(), phone: phone.trim() || null })
+      .eq("id", me.id);
     setBusy(false);
     if (error) return void toast.error(error.message);
     toast.success("Profile saved");
@@ -54,7 +57,10 @@ function Profile() {
     if (pw.next.length < 8) return void toast.error("Use at least 8 characters");
     if (pw.next !== pw.confirm) return void toast.error("Passwords do not match");
     setPwBusy(true);
-    const { error } = await supabase.auth.updateUser({ password: pw.next, current_password: pw.current } as { password: string });
+    const { error } = await supabase.auth.updateUser({
+      password: pw.next,
+      current_password: pw.current,
+    } as { password: string });
     setPwBusy(false);
     if (error) return void toast.error(error.message);
     toast.success("Password changed");
@@ -67,8 +73,11 @@ function Profile() {
       <PageBody className="grid max-w-4xl gap-6 lg:grid-cols-2">
         <div className="space-y-4 rounded-xl border bg-card p-5">
           <div className="flex items-center gap-3">
-            <PersonAvatar person={me.profile} className="size-14 shrink-0"/>
-            <div className="min-w-0 break-words"><p className="font-semibold">{me.profile.full_name || me.email}</p><RoleBadge role={me.role} /></div>
+            <PersonAvatar person={me.profile} className="size-14 shrink-0" />
+            <div className="min-w-0 break-words">
+              <p className="font-semibold">{me.profile.full_name || me.email}</p>
+              <RoleBadge role={me.role} />
+            </div>
           </div>
           <dl>
             <KV label="Email">{me.email}</KV>
@@ -76,15 +85,43 @@ function Profile() {
             <KV label="Status">{ACCOUNT_STATUS_LABEL[me.profile.status]}</KV>
             <KV label="Joined">{fmtDate(me.profile.approved_at ?? me.profile.created_at)}</KV>
           </dl>
-          <p className="text-xs text-muted-foreground">Your role and team are set by an administrator.</p>
-          <ProfileSetup/>
+          <p className="text-xs text-muted-foreground">
+            Your role and team are set by an administrator.
+          </p>
+          <ProfileSetup />
         </div>
         <div className="h-fit space-y-4 rounded-xl border bg-card p-5">
           <p className="font-semibold">Change password</p>
-          <div className="space-y-1.5"><Label>Current password</Label><Input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label>New password</Label><Input type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label>Confirm new password</Label><Input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></div>
-          <Button onClick={changePw} disabled={pwBusy}>{pwBusy && <Loader2 className="animate-spin" />} Update password</Button>
+          <div className="space-y-1.5">
+            <Label>Current password</Label>
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={pw.current}
+              onChange={(e) => setPw({ ...pw, current: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>New password</Label>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={pw.next}
+              onChange={(e) => setPw({ ...pw, next: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Confirm new password</Label>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={pw.confirm}
+              onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
+            />
+          </div>
+          <Button onClick={changePw} disabled={pwBusy}>
+            {pwBusy && <Loader2 className="animate-spin" />} Update password
+          </Button>
         </div>
       </PageBody>
     </div>

@@ -607,14 +607,31 @@ try {
   const workspace = await O.rpc("comm_workspace_access");
   if (workspace.error?.code === "PGRST202" || workspace.error?.code === "42883") {
     await runCommunicationChecks({
-      privileged: admin, admin: A, manager: M, emp1: E1, emp2: E2, emp3: E3,
-      emp1Id: e1.id, emp2Id: e2.id, organizationId: org, tag, check: ok,
+      privileged: admin,
+      admin: A,
+      manager: M,
+      emp1: E1,
+      emp2: E2,
+      emp3: E3,
+      emp1Id: e1.id,
+      emp2Id: e2.id,
+      organizationId: org,
+      tag,
+      check: ok,
     });
   } else {
     if (workspace.error) throw workspace.error;
     await runManagedCommunicationChecks({
-      privileged: admin, developer: O, admin: A, emp1: E1, emp2: E2,
-      emp1Id: e1.id, emp2Id: e2.id, organizationId: org, tag, check: ok,
+      privileged: admin,
+      developer: O,
+      admin: A,
+      emp1: E1,
+      emp2: E2,
+      emp1Id: e1.id,
+      emp2Id: e2.id,
+      organizationId: org,
+      tag,
+      check: ok,
     });
   }
   const rE = (await E1.rpc("get_report_summary", {})).data as { total: number };

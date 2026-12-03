@@ -83,7 +83,10 @@ export function WorkspaceManagement() {
       <Card>
         <CardHeader>
           <CardTitle>Employee access</CardTitle>
-          <CardDescription>Control access to the corporate mailbox. Employees manage their own office WhatsApp connections.</CardDescription>
+          <CardDescription>
+            Control access to the corporate mailbox. Employees manage their own office WhatsApp
+            connections.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {employees.isPending && <Loading />}

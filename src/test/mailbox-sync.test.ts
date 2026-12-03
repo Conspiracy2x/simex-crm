@@ -39,8 +39,17 @@ vi.mock("@/integrations/supabase/client.server", () => {
             fixture.updates.push(data);
             return chain;
           },
-          then: (resolve: (value: { data: { id: string }[] | null; error?: { message: string } }) => void) =>
-            resolve(fixture.lockError ? { data: null, error: { message: "fixture failure" } } : { data: [account] }),
+          then: (
+            resolve: (value: {
+              data: { id: string }[] | null;
+              error?: { message: string };
+            }) => void,
+          ) =>
+            resolve(
+              fixture.lockError
+                ? { data: null, error: { message: "fixture failure" } }
+                : { data: [account] },
+            ),
         };
         return chain;
       },

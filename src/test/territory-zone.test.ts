@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { memberZone } from "@/lib/territory-zone";
 
-const square = { type: "Polygon", coordinates: [[[90, 23], [91, 23], [91, 24], [90, 24], [90, 23]]] };
+const square = {
+  type: "Polygon",
+  coordinates: [
+    [
+      [90, 23],
+      [91, 23],
+      [91, 24],
+      [90, 24],
+      [90, 23],
+    ],
+  ],
+};
 const terr = [{ geojson: square, status: "active", assigned_to: "u1", team_id: "t1" }];
 
 describe("member map colour", () => {

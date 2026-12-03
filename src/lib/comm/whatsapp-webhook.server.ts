@@ -71,7 +71,9 @@ export async function receiveWebhook(request: Request) {
   }
 
   // The scheduled worker processes remaining rows. Old deliveries are kept for review.
-  const metaIds = incoming.filter(({ deliveryId }) => deliveryId.startsWith("meta:")).map(({ deliveryId }) => deliveryId);
+  const metaIds = incoming
+    .filter(({ deliveryId }) => deliveryId.startsWith("meta:"))
+    .map(({ deliveryId }) => deliveryId);
   if (metaIds.length) {
     try {
       await runRecovery({ events: 4, media: 0, deadline: Date.now() + 3500, deliveryIds: metaIds });

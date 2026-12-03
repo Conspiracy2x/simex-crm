@@ -1,4 +1,9 @@
-import { infiniteQueryOptions, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { LeadPriority, LeadStatus, Tables } from "@/lib/crm";
 
@@ -23,11 +28,15 @@ export const LEAD_COLUMNS =
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function applyLeadFilters<Q extends { or: any; ilike: any; in: any; eq: any; is: any; gte: any; lte: any }>(q: Q, f: LeadFilters): Q {
+export function applyLeadFilters<
+  Q extends { or: any; ilike: any; in: any; eq: any; is: any; gte: any; lte: any },
+>(q: Q, f: LeadFilters): Q {
   let query = q;
   if (f.q && clean(f.q)) {
     const t = clean(f.q);
-    query = query.or(`name.ilike.%${t}%,company_name.ilike.%${t}%,phone.ilike.%${t}%,address.ilike.%${t}%,contact_person.ilike.%${t}%,email.ilike.%${t}%`);
+    query = query.or(
+      `name.ilike.%${t}%,company_name.ilike.%${t}%,phone.ilike.%${t}%,address.ilike.%${t}%,contact_person.ilike.%${t}%,email.ilike.%${t}%`,
+    );
   }
   if (f.company && clean(f.company)) query = query.ilike("company_name", `%${clean(f.company)}%`);
   if (f.phone && clean(f.phone)) query = query.ilike("phone", `%${clean(f.phone)}%`);
@@ -38,7 +47,8 @@ export function applyLeadFilters<Q extends { or: any; ilike: any; in: any; eq: a
   else if (f.ownerId) query = query.eq("owner_id", f.ownerId);
   if (f.territoryId) query = query.eq("territory_id", f.territoryId);
   if (f.createdFrom) query = query.gte("created_at", new Date(f.createdFrom).toISOString());
-  if (f.createdTo) query = query.lte("created_at", new Date(f.createdTo + "T23:59:59").toISOString());
+  if (f.createdTo)
+    query = query.lte("created_at", new Date(f.createdTo + "T23:59:59").toISOString());
   return query;
 }
 
@@ -46,7 +56,10 @@ export function mapLeadsQueryOptions(f: LeadFilters) {
   return queryOptions({
     queryKey: ["leads", "map", f],
     queryFn: async () => {
-      const q = applyLeadFilters(supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null), f)
+      const q = applyLeadFilters(
+        supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
+        f,
+      )
         .order("updated_at", { ascending: false })
         .limit(5000);
       const { data, error } = await q;
@@ -62,24 +75,45 @@ export function pagedMapLeadsOptions(f: LeadFilters) {
     queryKey: ["leads", "map-viewport", f],
     initialPageParam: null as Pick<Lead, "updated_at" | "id"> | null,
     queryFn: async ({ pageParam, signal }) => {
-      let query = applyLeadFilters(supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null), f);
-      if (pageParam) query = query.or(`updated_at.lt.${pageParam.updated_at},and(updated_at.eq.${pageParam.updated_at},id.lt.${pageParam.id})`);
-      const { data, error } = await query.order("updated_at", { ascending: false })
-        .order("id", { ascending: false }).limit(size + 1).abortSignal(signal);
+      let query = applyLeadFilters(
+        supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
+        f,
+      );
+      if (pageParam)
+        query = query.or(
+          `updated_at.lt.${pageParam.updated_at},and(updated_at.eq.${pageParam.updated_at},id.lt.${pageParam.id})`,
+        );
+      const { data, error } = await query
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(size + 1)
+        .abortSignal(signal);
       if (error) throw error;
       const rows = (data ?? []).slice(0, size) as Lead[];
       const last = rows.at(-1);
-      return { rows, next: (data?.length ?? 0) > size && last ? { updated_at: last.updated_at, id: last.id } : null };
+      return {
+        rows,
+        next:
+          (data?.length ?? 0) > size && last ? { updated_at: last.updated_at, id: last.id } : null,
+      };
     },
     getNextPageParam: (page) => page.next ?? undefined,
   });
 }
 
-export function leadsPageQueryOptions(f: LeadFilters, page: number, pageSize: number, sort: { col: string; asc: boolean }) {
+export function leadsPageQueryOptions(
+  f: LeadFilters,
+  page: number,
+  pageSize: number,
+  sort: { col: string; asc: boolean },
+) {
   return queryOptions({
     queryKey: ["leads", "page", f, page, pageSize, sort],
     queryFn: async () => {
-      const q = applyLeadFilters(supabase.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null), f)
+      const q = applyLeadFilters(
+        supabase.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null),
+        f,
+      )
         .order(sort.col, { ascending: sort.asc })
         .range(page * pageSize, page * pageSize + pageSize - 1);
       const { data, error, count } = await q;
@@ -126,18 +160,44 @@ export function leadDetailQueryOptions(id: string) {
     queryKey: ["lead-detail", id],
     queryFn: async () => {
       const [acts, tasks, hist, assigns, collabs, transfers] = await Promise.all([
-        supabase.from("lead_activities").select("*").eq("lead_id", id).order("occurred_at", { ascending: false }).limit(200),
-        supabase.from("tasks").select("*").eq("lead_id", id).order("due_at", { ascending: true, nullsFirst: false }),
-        supabase.from("lead_status_history").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
-        supabase.from("lead_assignments").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
+        supabase
+          .from("lead_activities")
+          .select("*")
+          .eq("lead_id", id)
+          .order("occurred_at", { ascending: false })
+          .limit(200),
+        supabase
+          .from("tasks")
+          .select("*")
+          .eq("lead_id", id)
+          .order("due_at", { ascending: true, nullsFirst: false }),
+        supabase
+          .from("lead_status_history")
+          .select("*")
+          .eq("lead_id", id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("lead_assignments")
+          .select("*")
+          .eq("lead_id", id)
+          .order("created_at", { ascending: false }),
         supabase.from("lead_collaborators").select("*").eq("lead_id", id).order("created_at"),
-        supabase.from("lead_transfer_requests").select("*").eq("lead_id", id).order("created_at", { ascending: false }),
+        supabase
+          .from("lead_transfer_requests")
+          .select("*")
+          .eq("lead_id", id)
+          .order("created_at", { ascending: false }),
       ]);
       const failedSections = [
-        { name: "activity", result: acts }, { name: "tasks", result: tasks },
-        { name: "status history", result: hist }, { name: "assignments", result: assigns },
-        { name: "collaborators", result: collabs }, { name: "transfers", result: transfers },
-      ].filter(({ result }) => result.error).map(({ name }) => name);
+        { name: "activity", result: acts },
+        { name: "tasks", result: tasks },
+        { name: "status history", result: hist },
+        { name: "assignments", result: assigns },
+        { name: "collaborators", result: collabs },
+        { name: "transfers", result: transfers },
+      ]
+        .filter(({ result }) => result.error)
+        .map(({ name }) => name);
       return {
         failedSections,
         activities: acts.data ?? [],
@@ -156,13 +216,17 @@ export const territoriesQueryOptions = queryOptions({
   queryFn: async () => {
     const { data, error } = await supabase
       .from("territories")
-      .select("id, name, description, team_id, assigned_to, boundary_geojson, area_sq_km, color, status, created_by, created_at, updated_at")
+      .select(
+        "id, name, description, team_id, assigned_to, boundary_geojson, area_sq_km, color, status, created_by, created_at, updated_at",
+      )
       .order("name");
     if (error) throw error;
     return data ?? [];
   },
 });
-export type Territory = Awaited<ReturnType<NonNullable<typeof territoriesQueryOptions.queryFn>>>[number];
+export type Territory = Awaited<
+  ReturnType<NonNullable<typeof territoriesQueryOptions.queryFn>>
+>[number];
 
 export const latestLocationsQueryOptions = queryOptions({
   queryKey: ["locations", "latest"],

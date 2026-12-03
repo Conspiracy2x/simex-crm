@@ -228,7 +228,10 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         ...(sent ? [[sent, "sent"] as [string, "sent"]] : []),
       ];
       for (const [name, kind] of folders) {
-        if (Date.now() > deadline) { partial = true; break; }
+        if (Date.now() > deadline) {
+          partial = true;
+          break;
+        }
         const box = await imap.select(name);
         const prev = cursor[name];
         const fresh = !prev || prev.v !== box.uidValidity;
@@ -241,7 +244,10 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         partial ||= uids.length === 40;
         let last = fresh ? 0 : prev.last;
         for (const uid of uids) {
-          if (Date.now() > deadline) { partial = true; break; }
+          if (Date.now() > deadline) {
+            partial = true;
+            break;
+          }
           const big = (sizes.get(uid) ?? 0) > MAX_EMAIL_FETCH_BYTES;
           const raw = await imap.fetchRaw(uid, big);
           if (!raw)

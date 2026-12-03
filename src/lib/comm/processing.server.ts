@@ -127,11 +127,20 @@ async function processEventSafely(row: ClaimedWebhook) {
     failure = error instanceof Error ? error.message : "WhatsApp processing failed";
   }
   const { data, error } = await workspaceRpc(supabaseAdmin, "comm_finish_webhook", {
-    _id: row.id, _claim: row.claim_token, _organization: organization, _error: failure,
-    _retry_at: failure ? new Date(Date.now() + backoffMinutes(row.attempts + 1) * 60000).toISOString() : null,
+    _id: row.id,
+    _claim: row.claim_token,
+    _organization: organization,
+    _error: failure,
+    _retry_at: failure
+      ? new Date(Date.now() + backoffMinutes(row.attempts + 1) * 60000).toISOString()
+      : null,
   });
   if (error || !data || failure) {
-    console.error("WhatsApp event needs recovery", row.id, error?.code ?? (failure ? "processing" : "claim"));
+    console.error(
+      "WhatsApp event needs recovery",
+      row.id,
+      error?.code ?? (failure ? "processing" : "claim"),
+    );
     return false;
   }
   return true;
@@ -143,7 +152,9 @@ export async function runRecovery(
 ) {
   const deadline = opts.deadline ?? Date.now() + 8000;
   const { data: due, error } = await workspaceRpc(supabaseAdmin, "comm_claim_webhooks", {
-    _limit: opts.events ?? 5, _ids: opts.deliveryIds ?? null, _exclude: [],
+    _limit: opts.events ?? 5,
+    _ids: opts.deliveryIds ?? null,
+    _exclude: [],
   });
   if (error) throw new Error("WhatsApp retry queue could not be claimed");
   let events = 0;
@@ -153,9 +164,10 @@ export async function runRecovery(
     if (await processEventSafely(row)) events++;
     else failures++;
   }
-  const media = (opts.media ?? 2) > 0 && Date.now() < deadline
-    ? await processPendingMedia(opts.media ?? 2, deadline)
-    : 0;
+  const media =
+    (opts.media ?? 2) > 0 && Date.now() < deadline
+      ? await processPendingMedia(opts.media ?? 2, deadline)
+      : 0;
   return { events, media, failures };
 }
 

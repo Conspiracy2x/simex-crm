@@ -71,7 +71,10 @@ export const STATUS_LABEL: Record<string, string> = {
 };
 
 /** A conversation is unread for a person when a customer message arrived after they last opened it. */
-export function isUnread(lastInboundAt: string | null | undefined, lastReadAt: string | null | undefined) {
+export function isUnread(
+  lastInboundAt: string | null | undefined,
+  lastReadAt: string | null | undefined,
+) {
   if (!lastInboundAt) return false;
   if (!lastReadAt) return true;
   return Date.parse(lastInboundAt) > Date.parse(lastReadAt);
@@ -88,7 +91,10 @@ export function fillTemplate(text: string, params: string[]) {
 
 /** Inbox folders. Archiving is per person and a newer customer message brings the conversation back to the inbox. */
 export type Folder = "inbox" | "sent" | "drafts" | "archived";
-export function isArchived(archivedAt: string | null | undefined, lastInboundAt: string | null | undefined) {
+export function isArchived(
+  archivedAt: string | null | undefined,
+  lastInboundAt: string | null | undefined,
+) {
   if (!archivedAt) return false;
   if (!lastInboundAt) return true;
   return Date.parse(lastInboundAt) <= Date.parse(archivedAt);
@@ -107,7 +113,12 @@ export function inFolder(
 
 /** Recipients for Reply and Reply all, never including the mailbox's own address. */
 export function replyRecipients(
-  m: { direction: "inbound" | "outbound"; from_address: string | null; to_addresses: string[]; cc_addresses: string[] },
+  m: {
+    direction: "inbound" | "outbound";
+    from_address: string | null;
+    to_addresses: string[];
+    cc_addresses: string[];
+  },
   myAddress: string,
   all: boolean,
 ) {
@@ -124,7 +135,10 @@ export function replyRecipients(
   };
   const seen = new Set<string>();
   const primary = m.direction === "inbound" ? [m.from_address] : m.to_addresses;
-  const to = clean(all ? [...primary, ...(m.direction === "inbound" ? m.to_addresses : [])] : primary, seen);
+  const to = clean(
+    all ? [...primary, ...(m.direction === "inbound" ? m.to_addresses : [])] : primary,
+    seen,
+  );
   const cc = all ? clean(m.cc_addresses, seen) : [];
   return { to, cc };
 }
@@ -138,9 +152,14 @@ export function templateBodyProblem(body: string) {
   const nums = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
   const unique = [...new Set(nums)].sort((a, b) => a - b);
   if (unique.some((n, i) => n !== i + 1)) return "Number the fields in order: {{1}}, {{2}}, {{3}}…";
-  if (/^\{\{\d+\}\}/.test(text) || /\{\{\d+\}\}[.!?]?$/.test(text)) return "Start and end the message with words, not a field";
-  const words = text.replace(/\{\{\d+\}\}/g, " ").split(/\s+/).filter(Boolean).length;
-  if (unique.length && words < unique.length * 3 + 2) return "Add more words around the fields — Meta rejects short messages with many fields";
+  if (/^\{\{\d+\}\}/.test(text) || /\{\{\d+\}\}[.!?]?$/.test(text))
+    return "Start and end the message with words, not a field";
+  const words = text
+    .replace(/\{\{\d+\}\}/g, " ")
+    .split(/\s+/)
+    .filter(Boolean).length;
+  if (unique.length && words < unique.length * 3 + 2)
+    return "Add more words around the fields — Meta rejects short messages with many fields";
   return null;
 }
 
@@ -152,5 +171,7 @@ export function mailboxSyncLabel(result: {
   if (result.state === "busy") return "The mailbox is already syncing or no longer connected.";
   if (result.state === "disconnected") return "No connected company mailbox is available.";
   if (result.state === "partial") return "Mailbox synced partially. The next run will continue.";
-  return result.imported ? `${result.imported} new email${result.imported === 1 ? "" : "s"}` : "The company mailbox is up to date.";
+  return result.imported
+    ? `${result.imported} new email${result.imported === 1 ? "" : "s"}`
+    : "The company mailbox is up to date.";
 }

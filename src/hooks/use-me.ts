@@ -16,10 +16,20 @@ export type Me = {
 
 async function fetchMe(): Promise<Me | null> {
   const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError && authError.name !== "AuthSessionMissingError" && authError.status !== 401 && authError.status !== 403) throw authError;
+  if (
+    authError &&
+    authError.name !== "AuthSessionMissingError" &&
+    authError.status !== 401 &&
+    authError.status !== 403
+  )
+    throw authError;
   const user = auth.user;
   if (!user) return null;
-  const [{ data: profile, error }, { data: roleRow, error: roleError }, { data: memberships, error: membershipsError }] = await Promise.all([
+  const [
+    { data: profile, error },
+    { data: roleRow, error: roleError },
+    { data: memberships, error: membershipsError },
+  ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
     supabase.from("team_memberships").select("team_id, role").eq("user_id", user.id),
@@ -34,7 +44,10 @@ async function fetchMe(): Promise<Me | null> {
     email: user.email ?? profile.email,
     profile,
     role,
-    managedTeamIds: role === "manager" ? (memberships ?? []).filter((m) => m.role === "manager").map((m) => m.team_id) : [],
+    managedTeamIds:
+      role === "manager"
+        ? (memberships ?? []).filter((m) => m.role === "manager").map((m) => m.team_id)
+        : [],
     isOwner: isActive && role === "developer",
     isAdmin: isActive && (role === "developer" || role === "admin"),
     isManager: isActive && role === "manager",
@@ -42,7 +55,11 @@ async function fetchMe(): Promise<Me | null> {
   };
 }
 
-export const meQueryOptions = queryOptions({ queryKey: ["me"], queryFn: fetchMe, staleTime: 60_000 });
+export const meQueryOptions = queryOptions({
+  queryKey: ["me"],
+  queryFn: fetchMe,
+  staleTime: 60_000,
+});
 
 export function useMe() {
   const { data } = useSuspenseQuery(meQueryOptions);

@@ -44,7 +44,8 @@ function ResetPassword() {
     const fd = new FormData(e.currentTarget);
     const password = String(fd.get("password") ?? "");
     if (password.length < 8) return void toast.error("Use at least 8 characters");
-    if (password !== String(fd.get("confirm") ?? "")) return void toast.error("Passwords do not match");
+    if (password !== String(fd.get("confirm") ?? ""))
+      return void toast.error("Passwords do not match");
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });
     setBusy(false);
@@ -56,16 +57,30 @@ function ResetPassword() {
   return (
     <AuthLayout title="Choose a new password">
       {!ready ? (
-        <p className="text-sm text-muted-foreground">Open this page from the reset link in your email. Waiting for a valid link…</p>
+        <p className="text-sm text-muted-foreground">
+          Open this page from the reset link in your email. Waiting for a valid link…
+        </p>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="password">New password</Label>
-            <Input id="password" name="password" type="password" autoComplete="new-password" required />
+            <Input
+              id="password"
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              required
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="confirm">Confirm password</Label>
-            <Input id="confirm" name="confirm" type="password" autoComplete="new-password" required />
+            <Input
+              id="confirm"
+              name="confirm"
+              type="password"
+              autoComplete="new-password"
+              required
+            />
           </div>
           <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} Update password

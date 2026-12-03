@@ -7,7 +7,9 @@ describe("mutating integration suite guard", () => {
   });
 
   it("refuses production and other hosted URLs", () => {
-    expect(() => requireLocalSupabase("https://mmeqyxtliivvxwzrahtd.supabase.co")).toThrow("loopback");
+    expect(() => requireLocalSupabase("https://mmeqyxtliivvxwzrahtd.supabase.co")).toThrow(
+      "loopback",
+    );
     expect(() => requireLocalSupabase("https://another.supabase.co")).toThrow("loopback");
     expect(() => requireLocalSupabase(undefined)).toThrow("disposable");
   });

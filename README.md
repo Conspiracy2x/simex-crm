@@ -55,8 +55,8 @@ docs/                       deployment and owner bootstrap guides
 - Audit logs, activity history and status history have no update/delete paths for app users.
 
 ## Setup & deployment
-GitHub is the source of truth for Lovable and Codex. Use `test` for development and a reviewed
-release promotion to `main`. See [deployment](docs/DEPLOYMENT.md), [communications setup](docs/COMMUNICATIONS.md)
+GitHub is the source of truth across Lovable, Codex and other compatible development tools.
+Develop on `Conspiracy2x/simex-crm` `main` and release through an approved upstream review. See [deployment](docs/DEPLOYMENT.md), [communications setup](docs/COMMUNICATIONS.md)
 and [first Developer provisioning](docs/BOOTSTRAP_OWNER.md).
 
 ## Testing

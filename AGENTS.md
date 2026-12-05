@@ -31,12 +31,27 @@ use the editor.
 
 ## SIMEX CRM development and release
 
-- Develop with Codex on `Conspiracy2x/simex-crm` branch `main`. Do not create another development branch or send work to Lovable. Preserve its generated files and build compatibility.
-- Release through reviewed changes to `boop-lama/simex-crm` with explicit approval. Keep the existing Vercel project connected to upstream. Production uses the original Supabase project.
-- Use disposable local database fixtures and test provider accounts. Never point mutating tests, local CRM development, or previews at production.
-- Prepare new SQL migrations with the Supabase CLI and keep prior migrations immutable. This is the repository's exception to the Lovable database workflow above. Require explicit approval for production migrations, provider changes, historical linking and event replay.
-- Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run test:db`, `bun run lint` and a Vercel-targeted build before release.
-- Store production credentials only in the trusted server runtime. Keep privileged values out of `VITE_*`. See [deployment](docs/DEPLOYMENT.md) and [Communications](docs/COMMUNICATIONS.md).
+### Architecture and repository
+
+- TanStack Start, React, TypeScript and Vite provide the UI, routing and server handlers. Keep routes in `src/routes`, features in `src/components` and `src/hooks`, and shared domain code in `src/lib`.
+- Supabase integration lives in `src/integrations/supabase`. Preserve generated files and use the existing authenticated client, server client and database types. SQL migrations and Auth templates live in `supabase/`. Vitest suites live in `src/test`; isolated database fixtures and permission checks live in `tests/integration`.
+- GitHub is the source of truth. Codex, Lovable, conventional IDEs and other compatible development tools may use the same Bun and Git workflow. Keep `.lovable/`, the Lovable Vite build configuration and generated integration contracts. Keep tool-specific credentials and runtime dependencies out of core application code.
+- Work on `Conspiracy2x/simex-crm` branch `main`. Release through reviewed changes to `boop-lama/simex-crm` with explicit approval. The existing Vercel project releases from upstream and uses the existing production Supabase project.
+
+### Safety and validation
+
+- Read repository instructions and inspect Git status before editing. Preserve existing user changes and working workflows. Identify the root cause, prefer existing strongly typed interfaces, and reuse code before adding dependencies or parallel implementations. Add regression coverage for behavior and authorization changes.
+- Use Bun and the checked-in lockfile. Follow existing TypeScript and Prettier conventions and keep source text in LF via `.gitattributes`. Review the entire diff, including generated output and configuration changes, and report unresolved issues and test limitations.
+- Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run test:db`, `bun run lint`, `bun run build`, `bun audit --json` and the Vercel-targeted build. Exercise affected user flows in a browser against isolated fixtures.
+- Use local fixtures and test provider accounts. The production Supabase endpoint is guarded at build time and server runtime. Store privileged keys only in trusted server runtimes and keep them out of `VITE_*`, Git and local or preview environments.
+- Prepare SQL migrations with the Supabase CLI and keep historical migrations immutable. This is the repository's exception to the Lovable database workflow above. Verify migration order, dependency signatures and RLS with isolated tests. Obtain explicit approval before production migrations, scheduler or Auth changes, provider reconfiguration, upstream merges, deployments, historical linking or event replay.
+- Enforce session, organization and role checks in the server and database. Authorize direct API access with the same rules as the UI. Review service-role use and privileged RPC grants during permission changes. See [deployment](docs/DEPLOYMENT.md) and [Communications](docs/COMMUNICATIONS.md).
+
+### Communications
+
+- Keep the single company email mailbox Developer-managed. Enforce employee grants and conversation restrictions server-side and under RLS. Preserve private historical email unless an authorized sharing workflow explicitly changes access.
+- Keep each employee's WhatsApp Business account, Meta credentials and delivery history scoped to that employee. Use official Meta Embedded Signup, webhook signature verification and durable retry processing.
+- Use only one approved production schedule for the existing Communications worker. Preserve the worker lease, mailbox lease and UID checkpoint behavior. Use the foreground Realtime doorbell and read-only catch-up for UI updates. Keep manual sync available and verify schedule health using recorded HTTP results and heartbeats.
 
 ## Project rules (SIMEX CRM)
 - Sensitive workflows (approval, role/team changes, assign/transfer, status change, collaborators, territories, CSV import) go through `SECURITY DEFINER` SQL functions called with `supabase.rpc`; why: one place enforces permissions and writes audit/history rows.

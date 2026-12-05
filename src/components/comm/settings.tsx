@@ -158,6 +158,7 @@ export function CommunicationSettings() {
   const access = useQuery(workspaceAccessOptions);
   const { data: accounts = [], error } = useQuery({
     ...commAccountsOptions,
+    refetchInterval: 60_000,
     enabled: !!access.data,
   });
   const companyBox = accounts.find(

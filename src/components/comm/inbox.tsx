@@ -99,7 +99,7 @@ export function Inbox({ search }: { search: InboxSearch }) {
   const [infoOpen, setInfoOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [q, setQ] = useState(search.q ?? "");
-  useCommDoorbell(me.profile.organization_id);
+  useCommDoorbell(hasAccess ? me.profile.organization_id : null);
 
   const setSearch = (patch: Partial<InboxSearch>) =>
     navigate({ to: ".", search: (prev: InboxSearch) => ({ ...prev, ...patch }), replace: true });

@@ -153,24 +153,64 @@ this workflow. No historical link runs with the migration.
 
 ## Scheduled sync
 
-The production deployment has a worker endpoint at
-`/api/internal/communications/sync`. Set a server-only `CRON_SECRET` of at least 32 characters
-in the Vercel **Production** environment. Configure one approved scheduler to send HTTPS
-`GET https://<production-crm-host>/api/internal/communications/sync` every five minutes with
-`Authorization: Bearer <CRON_SECRET>`. Store the secret in the scheduler's secret manager.
-Use an external scheduler supporting authorization headers if the Vercel plan cannot run at
-that interval. For a supported Vercel plan, the deployment configuration entry is
-`{"path":"/api/internal/communications/sync","schedule":"*/5 * * * *"}` under `crons`.
-Choose one scheduler and release its configuration separately.
+The worker is `GET https://simex-crm.vercel.app/api/internal/communications/sync`. The CRM uses
+one production scheduler. Its application lease prevents overlapping scheduled work across server
+instances. Manual sync is still protected by the mailbox lease. Realtime prompts active inboxes
+to refresh, and a visible page periodically checks for changes if the broadcast was missed.
 
-After approval, run the scheduler once, verify an HTTP 200 with `heartbeatRecorded: true`,
-then check **Communications → Settings → Integration readiness** for the last scheduler run.
-HTTP 401 means the secret was missing or mismatched. HTTP 503 means a worker or heartbeat
-operation failed. Inspect the scheduled request status and Vercel function logs.
+### Approval and prerequisites
 
-Each run checks company email and claims eligible Meta deliveries and pending media. Automatic
-retries stop after ten webhook attempts. Legacy gateway events stay held for review and need
-their own approved replay.
+1. Compare the production migration ledger and approve application of
+   `20261203105350_company_conversation_permissions.sql`, then
+   `20261205112106_communications_scheduler_lease.sql`. Apply each via the normal migration
+   tooling and confirm PostgREST can resolve the new service-only scheduler RPCs. Verify current
+   company and historical private email access with controlled users.
+2. Release the worker after the lease migration. It requires its lease RPCs and will return
+   503 without them. Set Vercel Production's server-only `CRON_SECRET` to a random value at least
+   32 characters long. Confirm the deployed function's duration cap is below the 15-minute lease.
+3. Inventory Supabase Cron, Vercel Cron and any external scheduler before enabling another. The
+   reminders job is separate. Use a one-minute schedule initially only after a supervised call
+   completes comfortably within the configured HTTP timeout. Check subsequent runs for failures,
+   partial imports, busy responses, heartbeat freshness and queue growth.
+
+### Preferred schedule in Supabase
+
+Have a database administrator enable `pg_net` through the Extensions dashboard after approval.
+Verify `pg_cron` and Vault are installed. Before entering a secret, check that browser-facing or
+untrusted roles cannot read Vault's decrypted view or the `net.http_request_queue` table and
+cannot invoke `net.http_get`. Include custom roles in that ACL review. If the queue's ACLs
+cannot be safely isolated, use an external scheduler with a private secret store instead.
+`pg_net` briefly queues plaintext request headers, so do not expose queue rows in diagnostic
+output. [Vault and pg_net](https://supabase.com/docs/guides/functions/schedule-functions)
+
+In **Supabase → Integrations → Vault**, add a secret named `simex_communications_cron_secret`
+with the exact Vercel Production value. Run the following once as the approved scheduler
+owner. The cron definition contains a Vault lookup and never embeds the secret. Run this
+only after confirming no other scheduler is active:
+
+```sql
+select cron.schedule(
+  'simex-communications-sync',
+  '* * * * *',
+  $job$
+    select net.http_get(
+      url := 'https://simex-crm.vercel.app/api/internal/communications/sync',
+      headers := jsonb_build_object('Authorization', 'Bearer ' || s.decrypted_secret),
+      timeout_milliseconds := 50000
+    )
+    from vault.decrypted_secrets s
+    where s.name = 'simex_communications_cron_secret'
+  $job$
+);
+```
+
+Use Vercel function logs and the Developer integration readiness panel to confirm consecutive
+scheduled HTTP 200 responses and advancing heartbeats. A successful `cron.job_run_details` row
+only confirms dispatch to `pg_net`. A 401 indicates a missing or mismatched secret, 409 indicates
+an active worker lease, and 503 indicates a worker or heartbeat failure. If healthy runs do not
+reliably fit in one minute, use two minutes and measure again. Disable scheduling with
+`select cron.unschedule('simex-communications-sync');` if rollout checks fail. Keep the hourly
+reminders job active. Legacy WhatsApp events remain held for separate approved review.
 
 ## Stabilization rollout
 

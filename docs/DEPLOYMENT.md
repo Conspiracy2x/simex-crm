@@ -1,6 +1,6 @@
 # Deployment guide (GitHub → Vercel → Supabase)
 
-> SIMEX CRM uses Codex on the development fork and releases through the original upstream repository.
+> SIMEX CRM uses GitHub as the source of truth and releases through the original upstream repository.
 
 ## 1. Architecture recap
 - **Frontend + server rendering:** TanStack Start (React 19, Vite). The build is produced by Nitro,
@@ -18,7 +18,7 @@
    may trigger production. Obtain approval before merging or applying production SQL.
 3. Keep local and preview credentials separate. The build rejects the existing production
    Supabase endpoint outside Vercel Production. Use the local Supabase stack or loopback fixtures
-   for Dyad and Codex. Do not copy Production environment variables into local or Preview settings.
+   for local development. Keep Production environment variables scoped to Vercel Production.
 
 ## 3. Supabase
 1. **Migrations** live in `supabase/migrations/`. For a fresh Supabase project:

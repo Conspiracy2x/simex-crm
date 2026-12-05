@@ -1,0 +1,2 @@
+# Keep text files in LF on all platforms; leave binary files untouched.
+* text=auto eol=lf

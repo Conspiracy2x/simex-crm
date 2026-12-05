@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { isSchedulerHeartbeatStale } from "@/lib/comm/rules";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { metaDeliveries, metaRequest } from "@/lib/comm/meta-whatsapp.server";
 import { isScheduledSyncAuthorized } from "@/lib/comm/workspace-sync.server";
@@ -65,4 +66,12 @@ describe("employee office Meta authorization", () => {
       ["200", "346"],
     ]);
   });
+});
+
+it("flags a scheduler heartbeat after 15 minutes without a run", () => {
+  const finishedAt = "2026-12-05T01:00:00.000Z";
+  const fifteenMinutesLater = Date.parse("2026-12-05T01:15:00.000Z");
+  expect(isSchedulerHeartbeatStale(finishedAt, fifteenMinutesLater - 1)).toBe(false);
+  expect(isSchedulerHeartbeatStale(finishedAt, fifteenMinutesLater)).toBe(true);
+  expect(isSchedulerHeartbeatStale("invalid", fifteenMinutesLater)).toBe(true);
 });

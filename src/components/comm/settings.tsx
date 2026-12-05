@@ -56,7 +56,7 @@ import { WorkspaceManagement } from "./workspace-management";
 import { loadWhatsAppSignupSdk, openWhatsAppSignup } from "@/lib/comm/whatsapp-signup.browser";
 import type { WhatsAppSignupInput } from "@/lib/comm/whatsapp-signup";
 
-export const DEFAULT_MAIL_SERVER = {
+const DEFAULT_MAIL_SERVER = {
   host: "premium149.web-hosting.com",
   imapPort: 993,
   smtpPort: 465,

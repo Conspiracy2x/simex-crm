@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/comm/rules";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -55,13 +56,6 @@ export function DeliveryStatus({ status, error }: { status: string; error?: unkn
       {label}
     </span>
   );
-}
-
-export function formatBytes(n: number | null | undefined) {
-  if (!n) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export function AttachmentChip({ a, actions }: { a: CommAttachment; actions?: React.ReactNode }) {

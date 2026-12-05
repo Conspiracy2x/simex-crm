@@ -36,3 +36,20 @@ export function readSupabaseConfig(
   }
   return { url: url.origin, key };
 }
+
+const PRODUCTION_SUPABASE_HOST = "mmeqyxtliivvxwzrahtd.supabase.co";
+
+export function assertSupabaseEnvironment(
+  url: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  allowsProduction: boolean,
+) {
+  if (!url) return;
+  const host = new URL(url).hostname.replace(/\.$/, "");
+  if (
+    host === PRODUCTION_SUPABASE_HOST &&
+    (!allowsProduction || env["VERCEL"] !== "1" || env["VERCEL_ENV"] !== "production")
+  ) {
+    throw new Error("The production Supabase project is available only in Vercel Production.");
+  }
+}

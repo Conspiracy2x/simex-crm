@@ -39,9 +39,9 @@ export function mailSettings(raw: unknown): MailSettings {
   };
 }
 
-export async function openMailbox(s: MailSettings, password: string) {
+export async function openMailbox(s: MailSettings, password: string, deadline?: number) {
   validateMailboxHosts(s.imap_host, s.imap_port, s.smtp_host, s.smtp_port);
-  const imap = await ImapClient.connect(s.imap_host, s.imap_port);
+  const imap = await ImapClient.connect(s.imap_host, s.imap_port, deadline);
   try {
     await imap.login(s.username, password);
   } catch (e) {
@@ -268,7 +268,7 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
       return { imported: 0, skipped: true, partial: false };
     const s = mailSettings(claimed.settings);
     const cursor: Cursor = Object.assign(Object.create(null), claimed.sync_cursor);
-    const imap = await openMailbox(s, password);
+    const imap = await openMailbox(s, password, deadline);
     try {
       let sent = s.sent_folder;
       if (!sent) {
@@ -302,33 +302,41 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
         const sizes = await imap.sizes(uids);
         partial ||= uids.length === 40;
         let last = fresh ? 0 : prev.last;
-        for (const uid of uids) {
-          if (Date.now() > deadline) {
-            partial = true;
-            break;
-          }
-          const big = (sizes.get(uid) ?? 0) > MAX_EMAIL_FETCH_BYTES;
-          const raw = await imap.fetchRaw(uid, big);
-          if (!raw)
-            throw new Error("A mailbox item could not be fetched; the next sync will retry it.");
-          if (
-            await importOne(
-              claimed,
-              raw,
-              kind,
-              `${name}-${box.uidValidity}-${uid}`,
-              !fresh && kind === "inbox",
-              big,
+        let messageFailure: { error: unknown } | undefined;
+        try {
+          for (const uid of uids) {
+            if (Date.now() > deadline) {
+              partial = true;
+              break;
+            }
+            const big = (sizes.get(uid) ?? 0) > MAX_EMAIL_FETCH_BYTES;
+            const raw = await imap.fetchRaw(uid, big);
+            if (!raw)
+              throw new Error("A mailbox item could not be fetched; the next sync will retry it.");
+            if (
+              await importOne(
+                claimed,
+                raw,
+                kind,
+                `${name}-${box.uidValidity}-${uid}`,
+                !fresh && kind === "inbox",
+                big,
+              )
             )
-          )
-            imported++;
-          last = Math.max(last, uid);
+              imported++;
+            last = Math.max(last, uid);
+          }
+        } catch (error) {
+          messageFailure = { error };
         }
+        // Retain successfully handled UIDs even if a later message fails or the socket times out.
         if (fresh && uids.length === 0) last = Math.max(0, box.uidNext - 1);
-        if (fresh && uids.length > 0 && last === 0) continue;
-        cursor[name] = { v: box.uidValidity, last };
-        const { error } = await updateClaim({ sync_cursor: cursor });
-        if (error) throw new Error("The mailbox sync checkpoint could not be saved.");
+        if ((!fresh && last > prev.last) || (fresh && (last > 0 || !uids.length))) {
+          cursor[name] = { v: box.uidValidity, last };
+          const { error } = await updateClaim({ sync_cursor: cursor });
+          if (error) throw new Error("The mailbox sync checkpoint could not be saved.");
+        }
+        if (messageFailure) throw messageFailure.error;
       }
     } finally {
       await imap.logout();

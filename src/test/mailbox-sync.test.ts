@@ -116,6 +116,20 @@ it("keeps the cursor when a candidate message cannot be fetched", async () => {
   expect(fixture.updates.some((update) => "sync_cursor" in update)).toBe(false);
 });
 
+it("checkpoints completed messages when a later message cannot be fetched", async () => {
+  const { syncMailbox } = await import("@/lib/comm/email.server");
+  fixture.fetchRaw
+    .mockResolvedValueOnce(Buffer.from("Message-ID: <test@example.invalid>\r\n\r\nFixture"))
+    .mockResolvedValueOnce(null);
+
+  await expect(syncMailbox("mailbox")).rejects.toThrow("the next sync will retry it");
+  expect(fixture.fetchRaw.mock.calls).toEqual([
+    [10, false],
+    [11, false],
+  ]);
+  expect(fixture.updates).toContainEqual({ sync_cursor: { INBOX: { v: 9, last: 10 } } });
+});
+
 it("reports a database lock error without attempting IMAP", async () => {
   const { syncMailbox } = await import("@/lib/comm/email.server");
   fixture.lockError = true;

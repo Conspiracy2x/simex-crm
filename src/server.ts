@@ -1,5 +1,6 @@
 import "./lib/error-capture";
 import { withSearchPrivacy } from "./lib/search-privacy";
+import { assertSupabaseEnvironment } from "./integrations/supabase/public-config";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -54,6 +55,7 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      assertSupabaseEnvironment(process.env["SUPABASE_URL"], process.env, true);
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return withSearchPrivacy(await normalizeCatastrophicSsrResponse(response));

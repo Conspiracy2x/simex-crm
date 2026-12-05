@@ -1,5 +1,6 @@
 import {
   readWhatsAppSignupEvent,
+  whatsappSignupInput,
   type WhatsAppSignupConfig,
   type WhatsAppSignupInput,
 } from "./whatsapp-signup";
@@ -16,7 +17,7 @@ type FacebookSdk = {
     },
   ): void;
 };
-type FacebookWindow = Window & { FB?: FacebookSdk };
+type FacebookWindow = Window & { FB?: FacebookSdk; fbAsyncInit?: () => void };
 
 let pendingSdk: Promise<FacebookSdk> | undefined;
 
@@ -28,23 +29,35 @@ export function loadWhatsAppSignupSdk(config: WhatsAppSignupConfig) {
       return;
     }
     const script = document.createElement("script");
+    const previousInit = browser.fbAsyncInit;
     script.src = "https://connect.facebook.net/en_US/sdk.js";
     script.async = true;
     script.crossOrigin = "anonymous";
     const timer = window.setTimeout(fail, 12000);
-    function fail() {
+    function clear() {
       window.clearTimeout(timer);
+      if (browser.fbAsyncInit === ready) {
+        if (previousInit) browser.fbAsyncInit = previousInit;
+        else delete browser.fbAsyncInit;
+      }
+      script.onerror = null;
+      script.onload = null;
+    }
+    function fail() {
+      clear();
       script.remove();
       reject(
         new Error("The Meta sign-in window could not load. Allow Facebook scripts and try again."),
       );
     }
+    function ready() {
+      if (!browser.FB) return;
+      clear();
+      resolve(browser.FB);
+    }
+    browser.fbAsyncInit = ready;
     script.onerror = fail;
-    script.onload = () => {
-      window.clearTimeout(timer);
-      if (browser.FB) resolve(browser.FB);
-      else fail();
-    };
+    script.onload = ready;
     document.head.append(script);
   }).catch((error: unknown) => {
     pendingSdk = undefined;
@@ -61,19 +74,22 @@ export function openWhatsAppSignup(
   config: WhatsAppSignupConfig,
   onComplete: (input: WhatsAppSignupInput) => void,
   onStop: (message: string) => void,
+  onWaiting: () => void,
 ) {
   type Finish = Extract<ReturnType<typeof readWhatsAppSignupEvent>, { event: "finish" }>;
   let code: string | undefined;
   let session: Finish | undefined;
   let closed = false;
   let settleTimer: number | undefined;
+  const delayed = window.setTimeout(onWaiting, 25000);
   const expires = window.setTimeout(
-    () => stop("The Meta signup window timed out. Close it and try connecting again."),
-    15 * 60_000,
+    () => stop("Meta did not respond in time. Allow popups for this CRM, then try again."),
+    3 * 60_000,
   );
   function cleanup() {
     closed = true;
     window.clearTimeout(expires);
+    window.clearTimeout(delayed);
     window.clearTimeout(settleTimer);
     window.removeEventListener("message", receive);
   }
@@ -101,9 +117,17 @@ export function openWhatsAppSignup(
         "Meta could not complete signup. Check your business access and number eligibility, then try again.",
       );
     }
-    if (status?.event === "finish") {
+    if (status?.event === "finish" && !session) {
       session = status;
-      finish();
+      if (code) finish();
+      else
+        settleTimer = window.setTimeout(
+          () =>
+            stop(
+              "Meta finished without an authorization code. Try again and click Finish in the Meta window before closing it.",
+            ),
+          12000,
+        );
     }
   }
   window.addEventListener("message", receive);
@@ -112,16 +136,20 @@ export function openWhatsAppSignup(
     sdk.login(
       (response) => {
         if (closed || code) return;
-        code = response?.authResponse?.code;
-        if (!code) {
+        const authorization = whatsappSignupInput.shape.code.safeParse(
+          response?.authResponse?.code,
+        );
+        if (!authorization.success) {
           stop(
-            "No Meta authorization was received. If the window did not open, allow popups and try again.",
+            "Meta did not return authorization. Click Finish in the Meta window. If it did not open, allow popups for this CRM and try again.",
           );
-        } else if (session) {
-          finish();
-        } else {
-          // Meta's login callback and Embedded Signup session info arrive independently.
-          settleTimer = window.setTimeout(finish, 2500);
+          return;
+        }
+        code = authorization.data;
+        if (session) finish();
+        else {
+          // The provider can verify a single account and number if session info never arrives.
+          settleTimer = window.setTimeout(finish, 8000);
         }
       },
       {

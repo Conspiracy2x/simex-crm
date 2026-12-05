@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { whatsappSignupInput } from "./comm/whatsapp-signup";
-import { canSendFreeform, EMAIL_RE } from "./comm/rules";
+import { canSendFreeform, DELIVERY_REPORT_KIND, EMAIL_RE, isDeliveryReport } from "./comm/rules";
 import {
   missingWorkspace,
   workspaceRpc,
@@ -138,17 +138,23 @@ export const sendCommMessage = createServerFn({ method: "POST" })
       if (files > 1) return fail("Send one file per WhatsApp message");
       if (!data.template && !data.body.trim() && files === 0) return fail("Write a message first");
     } else {
+      if (isDeliveryReport({ from_address: conv.contact_address, subject: conv.subject }))
+        return fail("Open the original client conversation to follow up on this delivery report.");
       if (!data.to?.length) return fail("Add at least one recipient");
       if (!data.body.trim() && files === 0) return fail("Write a message first");
       if (!data.forward) {
         const { data: prior } = await context.supabase
           .from("comm_messages")
-          .select("provider_message_id, email_references")
+          .select("provider_message_id, email_references, kind, from_address, subject, direction")
           .eq("conversation_id", conv.id)
           .not("provider_message_id", "is", null)
+          .neq("kind", DELIVERY_REPORT_KIND)
           .order("created_at", { ascending: false })
-          .limit(1);
-        const last = prior?.[0];
+          .order("id", { ascending: false })
+          .limit(25);
+        const last = prior?.find(
+          (message) => message.direction !== "inbound" || !isDeliveryReport(message),
+        );
         if (last?.provider_message_id) {
           inReplyTo = last.provider_message_id;
           references = [...(last.email_references ?? []), last.provider_message_id].slice(-15);
@@ -737,5 +743,5 @@ export const communicationsReadiness = createServerFn({ method: "GET" })
     const signupIssues = signupConfigurationIssues();
     const signup = publicSignupConfig();
     const webhook = signup ? await metaWebhookHealth(signup) : null;
-    return { health: data as WorkspaceHealth, missing, signupIssues, webhook };
+    return { health: data as WorkspaceHealth, missing, signupIssues, signup, webhook };
   });

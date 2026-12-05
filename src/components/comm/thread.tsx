@@ -37,7 +37,13 @@ import {
   type CommMessage,
   type Conversation,
 } from "@/lib/comm/data";
-import { emailReplyNotice, forwardSubject, replyRecipients, replySubject } from "@/lib/comm/rules";
+import {
+  emailReplyNotice,
+  forwardSubject,
+  isDeliveryReport,
+  replyRecipients,
+  replySubject,
+} from "@/lib/comm/rules";
 import { ErrorState, Loading, fmtDate } from "@/components/crm/common";
 import { AttachmentChip, ChannelIcon, DeliveryStatus } from "./parts";
 import { Composer, type ComposerPreset } from "./composer";
@@ -98,7 +104,17 @@ export function Thread({
 
   const identity = metadata?.account;
   const accountStatus = identity?.status ?? account?.status;
-  const canReply = metadata?.canReply === true && accountStatus === "connected";
+  const isEmail = conversation.channel === "email";
+  const isReportThread =
+    isEmail &&
+    (isDeliveryReport({
+      from_address: conversation.contact_address,
+      subject: conversation.subject,
+    }) ||
+      (messages.length > 0 &&
+        !q.hasNextPage &&
+        messages.every((message) => message.direction === "inbound" && isDeliveryReport(message))));
+  const canReply = metadata?.canReply === true && accountStatus === "connected" && !isReportThread;
 
   async function act(kind: "unread" | "archive" | "restore") {
     const { error } =
@@ -259,7 +275,7 @@ export function Thread({
                   : null)
             }
             onEmailAction={
-              conversation.channel === "email" && canReply
+              isEmail && canReply && !(m.direction === "inbound" && isDeliveryReport(m))
                 ? (how) => setPreset(emailPreset(m, how))
                 : undefined
             }
@@ -270,9 +286,13 @@ export function Thread({
         conversation={conversation}
         canReply={canReply}
         unavailableMessage={
-          conversation.channel === "email"
-            ? emailReplyNotice(metadata?.emailScope, emailAccess, accountStatus)
-            : undefined
+          metadata?.emailScope === "private"
+            ? emailReplyNotice(metadata.emailScope, emailAccess, accountStatus)
+            : isReportThread
+              ? "This is an automated delivery report. Open the original client conversation to follow up."
+              : isEmail
+                ? emailReplyNotice(metadata?.emailScope, emailAccess, accountStatus)
+                : undefined
         }
         preset={preset}
         onPresetConsumed={() => setPreset(null)}
@@ -315,6 +335,9 @@ function MessageBubble({
               <div className="break-words">Bcc: {m.bcc_addresses.join(", ")}</div>
             )}
           </div>
+        )}
+        {isEmail && !out && isDeliveryReport(m) && (
+          <Badge variant="outline">Automated delivery report</Badge>
         )}
         {m.kind === "template" && (
           <Badge variant="secondary" className="text-[10px]">

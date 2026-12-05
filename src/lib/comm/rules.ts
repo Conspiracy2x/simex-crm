@@ -17,6 +17,24 @@ export function emailReplyNotice(
   return "You can read this thread. Replying requires Full Communication access and permission to contribute to its linked lead, if any.";
 }
 
+export const DELIVERY_REPORT_KIND = "delivery_report";
+
+/** Older imported mail has no MIME classification. Require both a mail-system sender and a report subject. */
+export function isDeliveryReport(message: {
+  kind?: string;
+  from_address?: string | null;
+  subject?: string | null;
+}) {
+  if (message.kind === DELIVERY_REPORT_KIND) return true;
+  const sender = message.from_address?.trim().toLowerCase().split("@")[0];
+  return (
+    (sender === "mailer-daemon" || sender === "postmaster") &&
+    /^(?:delivery status notification|delivery (?:failure|failed|incomplete)|mail delivery failed|undelivered mail|undeliverable|failure notice)\b/i.test(
+      message.subject?.trim() ?? "",
+    )
+  );
+}
+
 export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_EMAIL_FETCH_BYTES = 8 * 1024 * 1024;

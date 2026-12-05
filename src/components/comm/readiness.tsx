@@ -72,6 +72,7 @@ export function CommunicationsReadiness() {
   const missing = health.data?.missing ?? [];
   const signupIssues = health.data?.signupIssues ?? [];
   const webhook = health.data?.webhook;
+  const signup = health.data?.signup;
   return (
     <Card>
       <CardHeader>
@@ -91,7 +92,7 @@ export function CommunicationsReadiness() {
             <p>
               {status.scheduler
                 ? `Last scheduler run ${new Date(status.scheduler.finishedAt).toLocaleString()}. ${status.scheduler.failures} failures.`
-                : "No scheduler run recorded."}
+                : "No scheduler run recorded. Check the scheduled request and its authorization header."}
             </p>
             <p>
               {status.flags.due} Meta events due, {status.flags.terminal} need investigation, and{" "}
@@ -110,6 +111,11 @@ export function CommunicationsReadiness() {
                 <p>
                   Server configuration present. Confirm the Login for Business configuration and app
                   review in Meta.
+                </p>
+              )}
+              {signup && (
+                <p className="break-words text-muted-foreground">
+                  App {signup.appId} · Configuration {signup.configId} · Graph API {signup.version}
                 </p>
               )}
               {webhook?.state === "verified" && (

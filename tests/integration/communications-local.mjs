@@ -16,6 +16,8 @@ const files = [
   fixture("communications-stabilization.sql"),
   fixture("company-mailbox-conversion.sql"),
   fixture("company-conversation-permissions.sql"),
+  migration("20261205112106_communications_scheduler_lease.sql"),
+  fixture("communications-scheduler-lease.sql"),
 ];
 
 try {

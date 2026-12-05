@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readSupabaseConfig } from "@/integrations/supabase/public-config";
+import {
+  assertSupabaseEnvironment,
+  readSupabaseConfig,
+} from "@/integrations/supabase/public-config";
 import { encryptMailboxSecret, decryptMailboxSecret } from "@/lib/comm/crypto.server";
 import { mailboxBinding, validateMailboxHosts } from "@/lib/comm/mailbox-config.server";
 import {
@@ -29,6 +32,19 @@ describe("environment-safe Supabase configuration", () => {
       "http://localhost:54321",
     );
     expect(() => readSupabaseConfig("https://test.invalid", key("service_role"))).toThrow();
+  });
+
+  it("blocks the production Supabase origin in local and preview runtimes", () => {
+    const url = "https://mmeqyxtliivvxwzrahtd.supabase.co";
+    const vercelProduction = { VERCEL: "1", VERCEL_ENV: "production" };
+    expect(() => assertSupabaseEnvironment(url, {}, true)).toThrow(/only in Vercel Production/);
+    expect(() => assertSupabaseEnvironment(url, { VERCEL_ENV: "production" }, true)).toThrow();
+    expect(() =>
+      assertSupabaseEnvironment(url, { VERCEL: "1", VERCEL_ENV: "preview" }, true),
+    ).toThrow();
+    expect(() => assertSupabaseEnvironment(url + ".", vercelProduction, false)).toThrow();
+    expect(() => assertSupabaseEnvironment(url, vercelProduction, true)).not.toThrow();
+    expect(() => assertSupabaseEnvironment("http://127.0.0.1:54321", {}, false)).not.toThrow();
   });
 
   it("names only the missing settings without showing values", () => {

@@ -181,35 +181,49 @@ export function useCommDoorbell(orgId: string | null | undefined) {
   useEffect(() => {
     if (!orgId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let subscribedOnce = false;
+    let lastRefresh = 0;
+    const fallbackInterval = 60_000;
+    const debounceDelay = 300;
     const refresh = () => {
       clearTimeout(timer);
-      timer = setTimeout(
-        () =>
-          void qc.invalidateQueries({
-            queryKey: ["comm"],
-            predicate: ({ queryKey }) =>
-              !["replies", "preferences", "draft", "workspace-health", "history-review"].includes(
-                String(queryKey[1]),
-              ),
-          }),
-        300,
-      );
+      timer = setTimeout(() => {
+        lastRefresh = Date.now();
+        void qc.invalidateQueries({
+          queryKey: ["comm"],
+          predicate: ({ queryKey }) =>
+            ![
+              "replies",
+              "prefs",
+              "preferences",
+              "draft",
+              "workspace-health",
+              "history-review",
+            ].includes(String(queryKey[1])),
+        });
+      }, debounceDelay);
     };
+    const catchUp = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastRefresh >= fallbackInterval - debounceDelay
+      ) {
+        refresh();
+      }
+    };
+    // A read-only catch-up covers missed broadcasts and disconnected browsers.
+    const fallback = setInterval(catchUp, fallbackInterval);
+    document.addEventListener("visibilitychange", catchUp);
     void supabase.realtime.setAuth();
     const channel = supabase
       .channel(`comm:${orgId}`, { config: { private: true } })
       .on("broadcast", { event: "changed" }, refresh)
       .subscribe((status) => {
-        if (status !== "SUBSCRIBED") return;
-        if (subscribedOnce) refresh();
-        else {
-          if (qc.getQueriesData({ queryKey: ["comm", "conversations"] }).length) refresh();
-        }
-        subscribedOnce = true;
+        if (status === "SUBSCRIBED") refresh();
       });
     return () => {
       clearTimeout(timer);
+      clearInterval(fallback);
+      document.removeEventListener("visibilitychange", catchUp);
       void supabase.removeChannel(channel);
     };
   }, [orgId, qc]);

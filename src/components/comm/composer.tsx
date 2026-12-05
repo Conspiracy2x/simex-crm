@@ -33,13 +33,13 @@ import {
 import {
   canSendFreeform,
   fillTemplate,
+  formatBytes,
   invalidAddresses,
   MAX_ATTACHMENT_BYTES,
   parseAddressList,
   replySubject,
 } from "@/lib/comm/rules";
 import { useNow } from "@/hooks/use-now";
-import { formatBytes } from "./parts";
 
 type Upload = { path: string; name: string; mime: string; size: number };
 type SendData = {
@@ -76,7 +76,7 @@ const WA_MIMES = [
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ];
 
-export function useTemplates(enabled: boolean) {
+function useTemplates(enabled: boolean) {
   const list = useServerFn(listWhatsAppTemplates);
   return useQuery({
     queryKey: ["comm", "templates"],
@@ -103,7 +103,7 @@ export function Composer({
   const qc = useQueryClient();
   const send = useServerFn(sendCommMessage);
   const submitting = useRef(false);
-  const reusable = useQuery(reusableRepliesOptions);
+  const reusable = useQuery({ ...reusableRepliesOptions, enabled: canReply });
   const now = useNow(60_000);
   const isWa = conversation.channel === "whatsapp";
   const windowOpen = isWa && canSendFreeform(conversation.last_inbound_at, now);
@@ -154,7 +154,7 @@ export function Composer({
     if (hydratedFor.current === conversation.id || !draft.isFetched) return;
     hydratedFor.current = conversation.id;
     const d = draft.data;
-    if (!d || !d.body.trim()) return;
+    if (dirty.current || !d || !d.body.trim()) return;
     setBody(d.body);
     if (isWa) {
       setMode("text");
@@ -233,11 +233,11 @@ export function Composer({
 
   const leadFiles = useQuery({
     ...assetsOptions("file", conversation.lead_id ?? undefined),
-    enabled: !!conversation.lead_id,
+    enabled: canReply && !!conversation.lead_id,
   });
   const leadPics = useQuery({
     ...assetsOptions("picture", conversation.lead_id ?? undefined),
-    enabled: !!conversation.lead_id,
+    enabled: canReply && !!conversation.lead_id,
   });
   const leadAssets = useMemo(
     () =>

@@ -142,7 +142,8 @@ type WorkspaceRPCs = {
     },
     boolean,
   ];
-  comm_record_sync_run: [{ _failures: number }, null];
+  comm_begin_scheduled_sync: [undefined, string];
+  comm_finish_scheduled_sync: [{ _token: string; _failures: number }, boolean];
   comm_workspace_health: [undefined, WorkspaceHealth];
   comm_review_history: [undefined, HistoryCandidate[]];
   comm_link_reviewed_history: [{ _conversation: string; _lead: string }, null];

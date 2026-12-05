@@ -13,6 +13,7 @@ type Pending = {
 export class ImapError extends Error {}
 
 export function imapQuote(v: string) {
+  if (/[\r\n\0]/.test(v)) throw new ImapError("Invalid IMAP command argument");
   return `"${v.replace(/[\\"]/g, "\\$&")}"`;
 }
 
@@ -27,7 +28,10 @@ export class ImapClient {
   private closed = false;
   private failure: Error | null = null;
 
-  private constructor(sock: tls.TLSSocket) {
+  private constructor(
+    sock: tls.TLSSocket,
+    private readonly deadline: number,
+  ) {
     this.sock = sock;
     sock.on("data", (d: Buffer) => {
       this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d;
@@ -39,10 +43,12 @@ export class ImapClient {
     sock.on("close", () => this.fail(new ImapError("Mail server closed the connection")));
   }
 
-  static connect(host: string, port: number, timeoutMs = 15000) {
+  static connect(host: string, port: number, deadline = Infinity) {
+    const timeoutMs = Math.min(15000, deadline - Date.now());
+    if (timeoutMs <= 0) return Promise.reject(new ImapError("Mailbox sync time limit reached"));
     return new Promise<ImapClient>((resolve, reject) => {
       const sock = tls.connect({ host, port, servername: host });
-      const client = new ImapClient(sock);
+      const client = new ImapClient(sock, deadline);
       const timer = setTimeout(() => {
         client.destroy();
         reject(new ImapError("Mail server did not answer in time"));
@@ -50,12 +56,11 @@ export class ImapClient {
       client.greeting = (ok, text) => {
         clearTimeout(timer);
         if (ok) resolve(client);
-        else reject(new ImapError(`Mail server refused the connection: ${text}`));
+        else {
+          client.destroy();
+          reject(new ImapError(`Mail server refused the connection: ${text}`));
+        }
       };
-      sock.once("error", (e) => {
-        clearTimeout(timer);
-        reject(new ImapError(`Could not reach ${host}:${port} (${e.message})`));
-      });
     });
   }
 
@@ -120,6 +125,11 @@ export class ImapClient {
   private send(command: string, opts: { literal?: Buffer; timeoutMs?: number } = {}) {
     if (this.closed) return Promise.reject(this.failure ?? new ImapError("Connection closed"));
     if (this.pending) return Promise.reject(new ImapError("Another command is running"));
+    const timeoutMs = Math.min(opts.timeoutMs ?? 30000, this.deadline - Date.now());
+    if (timeoutMs <= 0) {
+      this.destroy();
+      return Promise.reject(new ImapError("Mailbox sync time limit reached"));
+    }
     const tag = `A${++this.tagN}`;
     return new Promise<{ status: string; text: string; untagged: Untagged[] }>(
       (resolve, reject) => {
@@ -127,7 +137,7 @@ export class ImapClient {
           this.pending = null;
           reject(new ImapError("Mail server timed out"));
           this.destroy();
-        }, opts.timeoutMs ?? 30000);
+        }, timeoutMs);
         this.pending = {
           tag,
           untagged: [],

@@ -17,6 +17,12 @@ export function emailReplyNotice(
   return "You can read this thread. Replying requires Full Communication access and permission to contribute to its linked lead, if any.";
 }
 
+/** Flag a missed five-minute schedule after allowing two additional run intervals. */
+export function isSchedulerHeartbeatStale(finishedAt: string, now = Date.now()) {
+  const finished = Date.parse(finishedAt);
+  return !Number.isFinite(finished) || now - finished >= 15 * 60_000;
+}
+
 export const DELIVERY_REPORT_KIND = "delivery_report";
 
 /** Older imported mail has no MIME classification. Require both a mail-system sender and a report subject. */
@@ -36,6 +42,13 @@ export function isDeliveryReport(message: {
 }
 
 export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+export function formatBytes(n: number | null | undefined) {
+  if (!n) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_EMAIL_FETCH_BYTES = 8 * 1024 * 1024;
 

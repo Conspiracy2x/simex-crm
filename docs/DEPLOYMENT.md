@@ -1,6 +1,6 @@
 # Deployment guide (GitHub → Vercel → Supabase)
 
-> SIMEX CRM uses Codex on the development fork and releases through the original upstream repository.
+> SIMEX CRM uses GitHub as the source of truth and releases through the original upstream repository.
 
 ## 1. Architecture recap
 - **Frontend + server rendering:** TanStack Start (React 19, Vite). The build is produced by Nitro,
@@ -17,7 +17,8 @@
 2. Review and validate release changes before opening a pull request upstream. An upstream merge
    may trigger production. Obtain approval before merging or applying production SQL.
 3. Keep local and preview credentials separate. The build rejects the existing production
-   Supabase endpoint outside a Vercel Production build.
+   Supabase endpoint outside Vercel Production. Use the local Supabase stack or loopback fixtures
+   for local development. Keep Production environment variables scoped to Vercel Production.
 
 ## 3. Supabase
 1. **Migrations** live in `supabase/migrations/`. For a fresh Supabase project:
@@ -58,7 +59,9 @@
 ## 4. Vercel
 1. Use the existing Vercel project. Verify the Git source and production domain in its settings.
 2. Framework preset: *Other* (the repo's `vercel.json` sets `bun install --frozen-lockfile` / `npm run build`).
-3. Set Node.js 24.x in Project Settings → General. Use the checked-in Bun lockfile.
+3. Set Node.js 24.x in Project Settings → General. Use the checked-in Bun lockfile. Under
+   Settings → Environment Variables, keep **Automatically expose System Environment Variables**
+   enabled so the build and server can identify Vercel Production.
 4. Set these independently for Production and Preview. Browser and server must agree within each environment:
    | Name | Value |
    |---|---|

@@ -9,6 +9,7 @@ import { ErrorState, Loading } from "@/components/crm/common";
 import { supabase } from "@/integrations/supabase/client";
 import { communicationsReadiness } from "@/lib/communications.functions";
 import { workspaceRpc, type HistoryCandidate } from "@/lib/comm/managed";
+import { isSchedulerHeartbeatStale } from "@/lib/comm/rules";
 
 export function CommunicationsReadiness() {
   const qc = useQueryClient();
@@ -89,11 +90,17 @@ export function CommunicationsReadiness() {
                 ? "Company mailbox connected."
                 : "Company mailbox not connected."}
             </p>
-            <p>
+            <p role="status">
               {status.scheduler
                 ? `Last scheduler run ${new Date(status.scheduler.finishedAt).toLocaleString()}. ${status.scheduler.failures} failures.`
                 : "No scheduler run recorded. Check the scheduled request and its authorization header."}
             </p>
+            {status.scheduler && isSchedulerHeartbeatStale(status.scheduler.finishedAt) && (
+              <p className="text-destructive">
+                Scheduler heartbeat is overdue. Check the scheduled request and Vercel function
+                logs.
+              </p>
+            )}
             <p>
               {status.flags.due} Meta events due, {status.flags.terminal} need investigation, and{" "}
               {status.flags.legacy} legacy events held for review.

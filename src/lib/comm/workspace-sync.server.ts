@@ -18,6 +18,24 @@ export async function runScheduledSync(request: Request) {
   ) {
     return new Response("Unauthorized", { status: 401, headers });
   }
+  let token: string | null;
+  try {
+    const lease = await workspaceRpc(supabaseAdmin, "comm_begin_scheduled_sync", undefined);
+    if (lease.error) throw lease.error;
+    token = lease.data;
+  } catch {
+    return Response.json(
+      { heartbeatRecorded: false, error: "Scheduler lease unavailable" },
+      {
+        status: 503,
+        headers,
+      },
+    );
+  }
+  if (!token) {
+    return Response.json({ heartbeatRecorded: false, skipped: "busy" }, { status: 409, headers });
+  }
+
   const deadline = Date.now() + 25000;
   let failures = 0;
   let recovered = 0;
@@ -46,7 +64,10 @@ export async function runScheduledSync(request: Request) {
       .abortSignal(AbortSignal.timeout(5000));
     if (error) throw error;
     for (const account of accounts ?? []) {
-      if (Date.now() > deadline) break;
+      if (Date.now() >= deadline) {
+        failures++;
+        break;
+      }
       try {
         const result = await syncMailbox(account.id, deadline);
         imported += result.imported;
@@ -61,10 +82,11 @@ export async function runScheduledSync(request: Request) {
   }
   let heartbeatRecorded = false;
   try {
-    const heartbeat = await workspaceRpc(supabaseAdmin, "comm_record_sync_run", {
+    const heartbeat = await workspaceRpc(supabaseAdmin, "comm_finish_scheduled_sync", {
+      _token: token,
       _failures: failures,
     });
-    heartbeatRecorded = !heartbeat.error;
+    heartbeatRecorded = !heartbeat.error && heartbeat.data === true;
   } catch {
     // Still return structured diagnostics if the database cannot save the heartbeat.
   }

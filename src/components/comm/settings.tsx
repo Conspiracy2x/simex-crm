@@ -285,7 +285,9 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
   const getConfig = useServerFn(whatsappSignupConfig);
   const config = useQuery({
     queryKey: ["comm", "whatsapp-signup-config"],
-    queryFn: () => getConfig(),
+    queryFn: ({ signal }) =>
+      getConfig({ signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) }),
+    retry: false,
     staleTime: 5 * 60_000,
   });
   const sdk = useQuery({
@@ -301,6 +303,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
   const stopSignup = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState<"authorizing" | "verifying" | "history" | null>(null);
   const [notice, setNotice] = useState("");
+  const [delayed, setDelayed] = useState(false);
   useEffect(() => () => stopSignup.current?.(), []);
   const expiry = settings?.["token_expires_at"];
   const expired = typeof expiry === "string" && Date.parse(expiry) <= Date.now();
@@ -312,7 +315,14 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
     stopSignup.current = null;
     setBusy("verifying");
     try {
-      const result = await connect({ data });
+      const signal = AbortSignal.timeout(90000);
+      const result = await connect({ data, signal }).catch((error: unknown) => {
+        if (!signal.aborted) throw error;
+        void qc.invalidateQueries({ queryKey: ["comm", "accounts"] });
+        throw new Error(
+          "Verification took too long. Check this page for a connected WhatsApp number before trying again.",
+        );
+      });
       if (!result.ok) throw new Error(result.error);
       toast.success(result.info ?? "Office WhatsApp connected");
       await qc.invalidateQueries({ queryKey: ["comm"] });
@@ -326,6 +336,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
   function start() {
     if (!config.data || !sdk.data || busy || stopSignup.current) return;
     setNotice("");
+    setDelayed(false);
     setBusy("authorizing");
     let stopped = false;
     const stop = openWhatsAppSignup(
@@ -341,6 +352,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
         setBusy(null);
         setNotice(message);
       },
+      () => setDelayed(true),
     );
     if (!stopped) stopSignup.current = stop;
   }
@@ -413,7 +425,10 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
         {config.data === null && <p>Ask a Developer to finish the CRM’s Meta setup.</p>}
         {config.isError && (
           <p className="text-destructive">
-            Could not load WhatsApp setup. Refresh or sign in again.
+            Could not load WhatsApp setup.{" "}
+            <button type="button" className="underline" onClick={() => void config.refetch()}>
+              Retry setup
+            </button>
           </p>
         )}
         {sdk.isError && (
@@ -423,6 +438,12 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
               retry loading
             </button>
             .
+          </p>
+        )}
+        {busy === "authorizing" && delayed && (
+          <p role="status" className="text-muted-foreground">
+            Finish the steps in the Meta window. If it never opened, allow popups for this CRM,
+            cancel this attempt and try again.
           </p>
         )}
         {notice && (

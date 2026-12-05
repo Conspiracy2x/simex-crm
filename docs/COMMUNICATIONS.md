@@ -153,14 +153,24 @@ this workflow. No historical link runs with the migration.
 
 ## Scheduled sync
 
-For unattended sync, set a server-only `CRON_SECRET` of at least 32 characters and configure an
-approved scheduler to send GET with `Authorization: Bearer <secret>` to
-`/api/internal/communications/sync`. The endpoint handles corporate email and durable WhatsApp
-recovery and records its last completion and failure count in Communications settings. Configure one
-scheduler in the existing hosting environment after approval. Only queued Meta deliveries are
-automatically retried. They use a claim lease and stop automatic retries after ten failures. Legacy
-gateway deliveries remain stored for operator review. Do not replay them as a batch or reroute them
-to an employee-owned account. Record the original account and disposition of each legacy delivery.
+The production deployment has a worker endpoint at
+`/api/internal/communications/sync`. Set a server-only `CRON_SECRET` of at least 32 characters
+in the Vercel **Production** environment. Configure one approved scheduler to send HTTPS
+`GET https://<production-crm-host>/api/internal/communications/sync` every five minutes with
+`Authorization: Bearer <CRON_SECRET>`. Store the secret in the scheduler's secret manager.
+Use an external scheduler supporting authorization headers if the Vercel plan cannot run at
+that interval. For a supported Vercel plan, the deployment configuration entry is
+`{"path":"/api/internal/communications/sync","schedule":"*/5 * * * *"}` under `crons`.
+Choose one scheduler and release its configuration separately.
+
+After approval, run the scheduler once, verify an HTTP 200 with `heartbeatRecorded: true`,
+then check **Communications → Settings → Integration readiness** for the last scheduler run.
+HTTP 401 means the secret was missing or mismatched. HTTP 503 means a worker or heartbeat
+operation failed. Inspect the scheduled request status and Vercel function logs.
+
+Each run checks company email and claims eligible Meta deliveries and pending media. Automatic
+retries stop after ten webhook attempts. Legacy gateway events stay held for review and need
+their own approved replay.
 
 ## Stabilization rollout
 

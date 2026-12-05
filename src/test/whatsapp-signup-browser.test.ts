@@ -11,13 +11,15 @@ function start() {
   });
   const complete = vi.fn();
   const stop = vi.fn();
-  const close = openWhatsAppSignup({ login, init: vi.fn() }, config, complete, stop);
+  const waiting = vi.fn();
+  const close = openWhatsAppSignup({ login, init: vi.fn() }, config, complete, stop, waiting);
   return {
     code: (code: string) => callback?.({ authResponse: { code } }),
     login,
     complete,
     stop,
     close,
+    waiting,
   };
 }
 
@@ -65,7 +67,7 @@ describe("WhatsApp signup popup", () => {
     attempt.code("one-time-code");
     metaMessage("FINISH", "https://www.facebook.com.evil.test");
     expect(attempt.complete).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(2500);
+    vi.advanceTimersByTime(8000);
     expect(attempt.complete).toHaveBeenCalledExactlyOnceWith({
       code: "one-time-code",
       wabas: [],
@@ -82,5 +84,27 @@ describe("WhatsApp signup popup", () => {
     expect(attempt.stop).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/cancelled/));
     expect(attempt.complete).not.toHaveBeenCalled();
     attempt.close();
+  });
+  it("stops after a finish event if closing the popup left the application without a code", () => {
+    vi.useFakeTimers();
+    const attempt = start();
+    metaMessage("FINISH");
+    vi.advanceTimersByTime(12000);
+    attempt.code("late-code");
+    expect(attempt.stop).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/without an authorization code/),
+    );
+    expect(attempt.complete).not.toHaveBeenCalled();
+  });
+
+  it("offers blocked-popup guidance and times out a silent SDK callback", () => {
+    vi.useFakeTimers();
+    const attempt = start();
+    vi.advanceTimersByTime(25000);
+    expect(attempt.waiting).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(155000);
+    expect(attempt.stop).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/did not respond in time/),
+    );
   });
 });

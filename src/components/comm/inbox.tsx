@@ -108,8 +108,11 @@ export function Inbox({ search }: { search: InboxSearch }) {
     setSyncing(true);
     try {
       const result = await refresh({ data: { mail: true } });
-      await qc.invalidateQueries({ queryKey: ["comm", "conversations"] });
-      await qc.invalidateQueries({ queryKey: ["comm", "accounts"] });
+      await Promise.all(
+        ["conversations", "accounts", "selected", "messages", "lead-timeline"].map((scope) =>
+          qc.invalidateQueries({ queryKey: ["comm", scope] }),
+        ),
+      );
       if (result.errors.length) toast.error(result.errors.join("\n"));
       else if (result.state === "current") toast.success(mailboxSyncLabel(result));
       else toast.info(mailboxSyncLabel(result));

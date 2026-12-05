@@ -7,6 +7,8 @@ import { mailboxBinding, validateMailboxHosts } from "./mailbox-config.server";
 import { ImapClient, imapDate, pickSentFolder } from "./imap.server";
 import { buildMime } from "./mime-build";
 import {
+  DELIVERY_REPORT_KIND,
+  isDeliveryReport,
   MAX_ATTACHMENT_BYTES,
   MAX_EMAIL_FETCH_BYTES,
   normalizeMessageId,
@@ -147,6 +149,12 @@ async function importOne(
   const to = (parsed.to ?? []).map((t) => t.address?.toLowerCase()).filter((x): x is string => !!x);
   const cc = (parsed.cc ?? []).map((t) => t.address?.toLowerCase()).filter((x): x is string => !!x);
   const outbound = folder === "sent" || fromAddr === me;
+  const contentType = parsed.headers.find(({ key }) => key === "content-type")?.value ?? "";
+  const deliveryReport =
+    !outbound &&
+    ((/^multipart\/report\b/i.test(contentType) &&
+      /;\s*report-type\s*=\s*"?delivery-status(?:"|\s|;|$)/i.test(contentType)) ||
+      isDeliveryReport({ from_address: fromAddr, subject: parsed.subject ?? null }));
   const contact = outbound ? (to.find((t) => t !== me) ?? cc[0] ?? to[0]) : fromAddr;
   if (!contact) return false;
   const attachments: Record<string, unknown>[] = [];
@@ -207,7 +215,7 @@ async function importOne(
       cc,
       subject: parsed.subject ?? "",
       body,
-      kind: "email",
+      kind: deliveryReport ? DELIVERY_REPORT_KIND : "email",
       in_reply_to: normalizeMessageId(parsed.inReplyTo),
       references: splitReferences(parsed.references),
       provider_timestamp: parsed.date ? new Date(parsed.date).toISOString() : null,

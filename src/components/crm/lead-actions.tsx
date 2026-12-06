@@ -68,6 +68,7 @@ export function StatusDialog({
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
   const closed = lead.status === "won" || lead.status === "lost";
+  const canMarkLost = lead.locked_in_value == null || canReopen;
 
   useEffect(() => {
     if (open) {
@@ -123,7 +124,11 @@ export function StatusDialog({
               </SelectTrigger>
               <SelectContent>
                 {LEAD_STATUSES.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>
+                  <SelectItem
+                    key={s.value}
+                    value={s.value}
+                    disabled={s.value === "lost" && !canMarkLost}
+                  >
                     <span
                       className="mr-1 inline-block size-2 rounded-full"
                       style={{ background: s.color }}
@@ -134,6 +139,17 @@ export function StatusDialog({
               </SelectContent>
             </Select>
           </Row>
+          {!canMarkLost && (
+            <p className="text-sm text-muted-foreground">
+              Only authorized management can mark a locked-in project Lost.
+            </p>
+          )}
+          {status === "lost" && lead.locked_in_value != null && (
+            <p className="text-sm text-amber-700 dark:text-amber-400">
+              Marking this lead Lost removes its current locked-in value from the secured business
+              total. Its history is retained.
+            </p>
+          )}
           {status === "lost" && (
             <Row label="Lost reason *">
               <Select value={reason} onValueChange={(v) => setReason(v as LostReason)}>

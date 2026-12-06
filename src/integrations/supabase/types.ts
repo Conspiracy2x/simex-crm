@@ -1282,6 +1282,13 @@ export type Database = {
       }
       leads: {
         Row: {
+          locked_in_value: number | null
+          locked_in_at: string | null
+          locked_in_by: string | null
+          lock_in_method: string | null
+          unlocked_at: string | null
+          unlocked_by: string | null
+          lock_change_reason: string | null
           address: string | null
           assigned_at: string | null
           assigned_by: string | null
@@ -1324,6 +1331,13 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          locked_in_value?: number | null
+          locked_in_at?: string | null
+          locked_in_by?: string | null
+          lock_in_method?: string | null
+          unlocked_at?: string | null
+          unlocked_by?: string | null
+          lock_change_reason?: string | null
           address?: string | null
           assigned_at?: string | null
           assigned_by?: string | null
@@ -1365,6 +1379,13 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          locked_in_value?: number | null
+          locked_in_at?: string | null
+          locked_in_by?: string | null
+          lock_in_method?: string | null
+          unlocked_at?: string | null
+          unlocked_by?: string | null
+          lock_change_reason?: string | null
           address?: string | null
           assigned_at?: string | null
           assigned_by?: string | null
@@ -1406,6 +1427,20 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "leads_locked_in_by_fkey"
+            columns: ["locked_in_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_unlocked_by_fkey"
+            columns: ["unlocked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "leads_assigned_by_fkey"
             columns: ["assigned_by"]
@@ -2195,6 +2230,10 @@ export type Database = {
         Args: { _request_id: string }
         Returns: undefined
       }
+      change_lead_lock_in: {
+        Args: { _lead: string; _action: string; _expected: string; _value?: string; _reason?: string }
+        Returns: undefined
+      }
       change_lead_status: {
         Args: {
           _follow_up_at?: string
@@ -2444,6 +2483,21 @@ export type Database = {
         }
         Returns: string
       }
+      secured_projects: {
+        Args: {
+          _employee?: string
+          _team?: string
+          _territory?: string
+          _search?: string
+          _from?: string
+          _to?: string
+          _sort?: string
+          _page?: number
+          _include_rows?: boolean
+          _eligible?: boolean
+        }
+        Returns: Json
+      }
       set_lead_progress: {
         Args: { _lead_id: string; _progress: number }
         Returns: undefined
@@ -2486,6 +2540,7 @@ export type Database = {
         | "suspended"
         | "deactivated"
       activity_type:
+        | "project_lock_in"
         | "call"
         | "meeting"
         | "visit"
@@ -2673,6 +2728,7 @@ export const Constants = {
         "deactivated",
       ],
       activity_type: [
+        "project_lock_in",
         "call",
         "meeting",
         "visit",

@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { meQueryOptions } from "@/hooks/use-me";
+import { useSecuredProjectsRealtime } from "@/hooks/use-secured-projects";
+import { meQueryOptions, useMe } from "@/hooks/use-me";
 import { AppShell } from "@/components/crm/app-shell";
 
 export const Route = createFileRoute("/_authenticated/_app")({
@@ -8,9 +9,14 @@ export const Route = createFileRoute("/_authenticated/_app")({
     if (!me || me.profile.status !== "active") throw redirect({ to: "/pending" });
     return { me };
   },
-  component: () => (
+  component: AuthenticatedApp,
+});
+function AuthenticatedApp() {
+  const me = useMe();
+  useSecuredProjectsRealtime(me.profile.organization_id);
+  return (
     <AppShell>
       <Outlet />
     </AppShell>
-  ),
-});
+  );
+}

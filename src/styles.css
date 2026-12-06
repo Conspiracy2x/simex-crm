@@ -286,3 +286,18 @@
 body { letter-spacing: 0; }
 .crm-workspace :where(input[type="date"], input[type="datetime-local"]) { display: block; min-width: 0; color-scheme: light; }
 .dark .crm-workspace :where(input[type="date"], input[type="datetime-local"]) { color-scheme: dark; }
+
+.simex-pin .simex-pin-lock {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border: 1px solid white;
+  border-radius: 100%;
+  background: #047857;
+  color: white;
+  transform: rotate(45deg);
+}

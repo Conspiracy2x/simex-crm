@@ -31,6 +31,7 @@ export function countActiveFilters(f: LeadFilters) {
     f.createdFrom,
     f.createdTo,
     f.unassigned,
+    f.lockIn,
   ].filter(Boolean).length;
 }
 
@@ -125,6 +126,22 @@ export function LeadFilterFields({
           onChange={(v) => set({ statuses: v as LeadStatus[] })}
         />
       </div>
+      <label className="block space-y-1.5 text-xs">
+        <span>Lock-in status</span>
+        <select
+          aria-label="Lock-in status"
+          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+          value={value.lockIn ?? ""}
+          onChange={(event) => {
+            const lockIn = event.target.value;
+            set({ lockIn: lockIn === "locked" || lockIn === "unlocked" ? lockIn : undefined });
+          }}
+        >
+          <option value="">All Projects</option>
+          <option value="locked">Locked-In Projects</option>
+          <option value="unlocked">Not Locked-In Projects</option>
+        </select>
+      </label>
       <div className="space-y-1.5">
         <Label className="text-xs">Priority</Label>
         <MultiPick

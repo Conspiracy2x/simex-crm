@@ -97,6 +97,7 @@ export const ACCOUNT_STATUS_LABEL: Record<AccountStatus, string> = {
 };
 
 export const ACTIVITY_LABEL: Record<ActivityType, string> = {
+  project_lock_in: "Project lock-in",
   call: "Call",
   meeting: "Meeting",
   visit: "Site visit",

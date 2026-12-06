@@ -7,7 +7,10 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import type { LeadPriority, LeadStatus, Tables } from "@/lib/crm";
 
-export type Lead = Tables<"leads">;
+export type Lead = Tables<"leads"> & {
+  secured_value_text?: string | null;
+  estimated_value_text?: string | null;
+};
 export type LeadFilters = {
   q?: string | undefined;
   company?: string | undefined;
@@ -20,10 +23,11 @@ export type LeadFilters = {
   createdFrom?: string | undefined;
   createdTo?: string | undefined;
   unassigned?: boolean | undefined;
+  lockIn?: "locked" | "unlocked" | undefined;
 };
 
 export const LEAD_COLUMNS =
-  "id, lead_number, name, company_name, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id" as const;
+  "id, lead_number, name, company_name, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, locked_in_value, locked_in_at, locked_in_by, lock_in_method, unlocked_at, secured_value_text:locked_in_value::text, estimated_value_text:estimated_value::text" as const;
 
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 
@@ -33,7 +37,8 @@ type LeadFilterQuery<Q> = {
   in(column: "status", values: readonly LeadStatus[]): Q;
   in(column: "priority", values: readonly LeadPriority[]): Q;
   eq(column: "team_id" | "owner_id" | "territory_id", value: string): Q;
-  is(column: "owner_id", value: null): Q;
+  is(column: "owner_id" | "locked_in_value", value: null): Q;
+  not(column: "locked_in_value", operator: "is", value: null): Q;
   gte(column: "created_at", value: string): Q;
   lte(column: "created_at", value: string): Q;
 };
@@ -53,6 +58,8 @@ export function applyLeadFilters<Q extends LeadFilterQuery<Q>>(q: Q, f: LeadFilt
   if (f.teamId) query = query.eq("team_id", f.teamId);
   if (f.unassigned) query = query.is("owner_id", null);
   else if (f.ownerId) query = query.eq("owner_id", f.ownerId);
+  if (f.lockIn === "locked") query = query.not("locked_in_value", "is", null);
+  if (f.lockIn === "unlocked") query = query.is("locked_in_value", null);
   if (f.territoryId) query = query.eq("territory_id", f.territoryId);
   if (f.createdFrom) query = query.gte("created_at", new Date(f.createdFrom).toISOString());
   if (f.createdTo)
@@ -122,7 +129,8 @@ export function leadsPageQueryOptions(
         supabase.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null),
         f,
       )
-        .order(sort.col, { ascending: sort.asc })
+        .order(sort.col, { ascending: sort.asc, nullsFirst: false })
+        .order("id")
         .range(page * pageSize, page * pageSize + pageSize - 1);
       const { data, error, count } = await q;
       if (error) throw error;
@@ -156,6 +164,7 @@ export function useInvalidateLead() {
     void qc.invalidateQueries({ queryKey: ["leads"] });
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     void qc.invalidateQueries({ queryKey: ["reports"] });
+    void qc.invalidateQueries({ queryKey: ["secured-projects"] });
     if (id) {
       void qc.invalidateQueries({ queryKey: ["lead", id] });
       void qc.invalidateQueries({ queryKey: ["lead-detail", id] });

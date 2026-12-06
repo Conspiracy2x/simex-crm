@@ -1,6 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
+import { LockedInIndicator } from "@/components/crm/lead-lock-in";
+import { SecuredProjectsSummary } from "@/components/crm/secured-projects-summary";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadProgress } from "@/components/crm/lead-progress";
 import { PersonIdentity } from "@/components/crm/person-avatar";
@@ -163,6 +165,38 @@ function LeadsPage() {
         }
       />
       <PageBody className="space-y-4">
+        <SecuredProjectsSummary />
+        <div className="flex flex-wrap gap-2">
+          <select
+            aria-label="Filter leads by lock-in status"
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            value={filters.lockIn ?? ""}
+            onChange={(event) => {
+              const lockIn = event.target.value;
+              setF({
+                ...filters,
+                lockIn: lockIn === "locked" || lockIn === "unlocked" ? lockIn : undefined,
+              });
+            }}
+          >
+            <option value="">All leads</option>
+            <option value="locked">Locked-in leads</option>
+            <option value="unlocked">Unlocked leads</option>
+          </select>
+          <select
+            aria-label="Sort leads by secured value or date"
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            value={sort.col === "locked_in_value" || sort.col === "locked_in_at" ? sort.col : ""}
+            onChange={(event) => {
+              setPage(0);
+              setSort({ col: event.target.value || "updated_at", asc: false });
+            }}
+          >
+            <option value="">Default lead ordering</option>
+            <option value="locked_in_value">Highest secured value</option>
+            <option value="locked_in_at">Newest lock-in</option>
+          </select>
+        </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <div className="relative col-span-2 min-w-0 sm:flex-1 sm:basis-64">
             <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
@@ -210,6 +244,7 @@ function LeadsPage() {
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                       <div className="min-w-0">
                         <LeadHeading lead={l} />
+                        <LockedInIndicator lead={l} date />
                         <p className="mt-1 text-xs text-muted-foreground">
                           {leadCode(l.lead_number)}
                         </p>
@@ -317,6 +352,7 @@ function LeadsPage() {
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 max-w-64">
                             <LeadHeading lead={l} />
+                            <LockedInIndicator lead={l} date />
                             <p className="font-mono text-xs text-muted-foreground">
                               {leadCode(l.lead_number)}
                             </p>

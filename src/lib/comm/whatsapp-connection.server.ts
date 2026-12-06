@@ -9,7 +9,7 @@ import {
   requestCoexistenceSync,
   WhatsAppSignupError,
 } from "./whatsapp-signup.server";
-import type { WhatsAppSignupConfig, WhatsAppSignupInput } from "./whatsapp-signup";
+import type { SignupTrace, WhatsAppSignupConfig, WhatsAppSignupInput } from "./whatsapp-signup";
 
 type AccountSettings = { [key: string]: Json | undefined };
 
@@ -19,8 +19,9 @@ export async function saveWhatsAppConnection(
   organization: string,
   owner: string,
   onCodeExchanged?: () => void,
+  trace?: SignupTrace,
 ) {
-  const verified = await authorizeWhatsAppSignup(input, config, onCodeExchanged);
+  const verified = await authorizeWhatsAppSignup(input, config, onCodeExchanged, trace);
   const { account, address } = verified;
 
   // Preflight before provider changes. The service-only switch RPC rechecks under its locks.
@@ -41,7 +42,11 @@ export async function saveWhatsAppConnection(
     .filter("employee_managed", "eq", true)
     .eq("address", address)
     .maybeSingle();
-  if (byPhone.error || byAddress.error) throw new Error("Office account ownership lookup failed");
+  if (byPhone.error || byAddress.error)
+    throw new WhatsAppSignupError(
+      "The CRM could not verify the office account assignment. Try again shortly.",
+      "ownership",
+    );
   if (
     byPhone.data.some(
       (row) =>
@@ -51,6 +56,7 @@ export async function saveWhatsAppConnection(
   ) {
     throw new WhatsAppSignupError(
       "This office number is already assigned. Ask a Developer to review the assignment.",
+      "ownership",
     );
   }
   const previous = byAddress.data?.settings as AccountSettings | null | undefined;
@@ -60,15 +66,22 @@ export async function saveWhatsAppConnection(
   ) {
     throw new WhatsAppSignupError(
       "Meta returned a different identity for this saved office number. Ask a Developer to review the account migration.",
+      "ownership",
     );
   }
 
-  await finishWhatsAppProviderSetup(verified, config);
+  await finishWhatsAppProviderSetup(verified, config, trace);
   const ciphertext = await encryptEmployeeWhatsApp(account.token, {
     ...account,
     owner,
     organization,
+  }).catch(() => {
+    throw new WhatsAppSignupError(
+      "The CRM could not encrypt the verified credentials. Ask a Developer to check the server encryption key.",
+      "encryption",
+    );
   });
+  trace?.passed.push("encryption");
   const settings: AccountSettings = {
     phone_number_id: account.phone,
     waba_id: account.waba,
@@ -96,21 +109,19 @@ export async function saveWhatsAppConnection(
   if (error?.code === "42501" || error?.code === "23505") {
     throw new WhatsAppSignupError(
       "This office number could not be assigned. Ask a Developer to review the assignment.",
+      "saved",
     );
   }
-  if (error || !id) throw new Error("Office account could not be saved");
-  let info = "Office WhatsApp connected.";
-  if (verified.coexistence && !settings["history_request_id"]) {
-    try {
-      const requested = await syncWhatsAppPhoneHistory(id, owner, settings, account);
-      info = requested
-        ? "Office WhatsApp connected. Meta accepted the history request."
-        : "Office WhatsApp connected. Phone history is unavailable or still awaiting confirmation.";
-    } catch {
-      // The message connection is durable. The employee can review the import separately.
-      info = "Office WhatsApp connected. Check phone history status before retrying the import.";
-    }
-  }
+  if (error || !id)
+    throw new WhatsAppSignupError(
+      "The verified office account could not be saved. Ask a Developer to check the CRM database connection.",
+      "saved",
+    );
+  trace?.passed.push("saved");
+  const info =
+    verified.coexistence && !settings["history_request_id"]
+      ? "Office WhatsApp connected. Request eligible phone history separately after confirming consent in Meta."
+      : "Office WhatsApp connected.";
   return { id, info };
 }
 

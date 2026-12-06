@@ -180,44 +180,33 @@ to refresh, and a visible page periodically checks for changes if the broadcast 
    completes comfortably within the configured HTTP timeout. Check subsequent runs for failures,
    partial imports, busy responses, heartbeat freshness and queue growth.
 
-### Preferred schedule in Supabase
+### Scheduler configuration and verification
 
-Have a database administrator enable `pg_net` through the Extensions dashboard after approval.
-Verify `pg_cron` and Vault are installed. Before entering a secret, check that browser-facing or
-untrusted roles cannot read Vault's decrypted view or the `net.http_request_queue` table and
-cannot invoke `net.http_get`. Include custom roles in that ACL review. If the queue's ACLs
-cannot be safely isolated, use an external scheduler with a private secret store instead.
-`pg_net` briefly queues plaintext request headers, so do not expose queue rows in diagnostic
-output. [Vault and pg_net](https://supabase.com/docs/guides/functions/schedule-functions)
+Use an approved scheduler that keeps the worker bearer in its private runtime secret store.
+On a Vercel plan that supports minute scheduling, use the existing Vercel project and add a
+single Cron Job for `/api/internal/communications/sync`. Vercel sends the configured Production
+`CRON_SECRET` as a bearer header. If the plan cannot run minute schedules, use an approved
+external HTTPS scheduler that supports a private secret and never logs authorization headers.
+Supabase documents that pg_net queues plaintext authorization headers and its managed grants
+cannot be reconfigured per project. Vault encryption does not cover the queued header, so do
+not route the dedicated production bearer through that queue.
+[Supabase pg_net queue security](https://supabase.com/kb/troubleshooting/database-roles-can-read-request-headers-queued-by-pg_net-ad6357)
 
-In **Supabase → Integrations → Vault**, add a secret named `simex_communications_cron_secret`
-with the exact Vercel Production value. Run the following once as the approved scheduler
-owner. The cron definition contains a Vault lookup and never embeds the secret. Run this
-only after confirming no other scheduler is active:
-
-```sql
-select cron.schedule(
-  'simex-communications-sync',
-  '* * * * *',
-  $job$
-    select net.http_get(
-      url := 'https://simex-crm.vercel.app/api/internal/communications/sync',
-      headers := jsonb_build_object('Authorization', 'Bearer ' || s.decrypted_secret),
-      timeout_milliseconds := 50000
-    )
-    from vault.decrypted_secrets s
-    where s.name = 'simex_communications_cron_secret'
-  $job$
-);
-```
-
-Use Vercel function logs and the Developer integration readiness panel to confirm consecutive
-scheduled HTTP 200 responses and advancing heartbeats. A successful `cron.job_run_details` row
-only confirms dispatch to `pg_net`. A 401 indicates a missing or mismatched secret, 409 indicates
-an active worker lease, and 503 indicates a worker or heartbeat failure. If healthy runs do not
-reliably fit in one minute, use two minutes and measure again. Disable scheduling with
-`select cron.unschedule('simex-communications-sync');` if rollout checks fail. Keep the hourly
-reminders job active. Legacy WhatsApp events remain held for separate approved review.
+- Confirm the existing Vercel Production secret is configured without copying it to source or
+  diagnostics. An authenticated `HEAD` returns 204 without mail retrieval, leasing or heartbeat
+  writes. An unauthorized request returns 401.
+- After approval, start with a supervised authenticated `GET` and measure the worker's
+  `elapsedMs` against the caller's timeout and the Vercel execution cap. Enable a single
+  schedule at 60 seconds only if the measured budget is sufficient. Use two minutes when
+  a longer cadence is needed and supported. Preserve the hourly reminders job.
+- Confirm consecutive results and advancing heartbeats. The response distinguishes checked,
+  completed, busy, partial and deferred mailboxes from the number of imported messages.
+  A 200 response can include partial progress or zero new messages. A 409 indicates an active
+  worker lease. A 503 indicates a worker or heartbeat failure. Check each connected mailbox's
+  last attempt, last completed scan and error status.
+- Test with an approved email while CRM tabs are closed and again while an authorized inbox is
+  open. Check the mailbox checkpoint, inbox, unread count, notifications and deduplication.
+  Pause only the Communications scheduler if authorization or integrity checks fail.
 
 ## Stabilization rollout
 

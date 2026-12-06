@@ -5,7 +5,7 @@ import { isArchived } from "./rules";
 import type { Tables } from "@/lib/crm";
 import { missingWorkspace, workspaceRpc, type InboxCursor } from "./managed";
 
-export type CommAccount = Tables<"comm_accounts">;
+export type CommAccount = Tables<"comm_accounts"> & { last_mailbox_attempt_at?: string | null };
 export type Conversation = Tables<"comm_conversations">;
 export type CommMessage = Tables<"comm_messages"> & {
   sender_display_name?: string | null;
@@ -19,7 +19,8 @@ async function listCommAccounts() {
     .from("comm_accounts")
     .select("*")
     .order("channel")
-    .order("created_at");
+    .order("created_at")
+    .overrideTypes<CommAccount[], { merge: false }>();
   if (error) throw error;
   return data ?? [];
 }

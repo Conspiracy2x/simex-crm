@@ -344,8 +344,8 @@ export async function syncMailbox(accountId: string, deadline = Date.now() + 250
       await imap.logout();
     }
     const { error: completeError } = await updateClaim({
-      sync_status: "idle",
-      last_synced_at: new Date().toISOString(),
+      sync_status: partial ? "partial" : "idle",
+      ...(partial ? {} : { last_synced_at: new Date().toISOString() }),
       last_error: null,
     });
     if (completeError) throw new Error("The mailbox sync result could not be saved.");

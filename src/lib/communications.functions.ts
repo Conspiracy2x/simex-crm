@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { whatsappSignupInput } from "./comm/whatsapp-signup";
+import { whatsappSignupInput, type SignupTrace } from "./comm/whatsapp-signup";
 import { canSendFreeform, DELIVERY_REPORT_KIND, EMAIL_RE, isDeliveryReport } from "./comm/rules";
 import {
   missingWorkspace,
@@ -266,12 +266,20 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
     }): Promise<
       Result & {
         codeExchanged: boolean;
+        diagnostics?: SignupTrace;
         failure?: "configuration" | "authorization" | "connection";
       }
     > => {
       const { publicSignupConfig, WhatsAppSignupError } =
         await import("./comm/whatsapp-signup.server");
       let codeExchanged = false;
+      const trace: SignupTrace = { passed: [] };
+      async function developerDiagnostics() {
+        return await developerOrganization(context).then(
+          () => ({ diagnostics: trace }),
+          () => ({}),
+        );
+      }
       try {
         const organization = await whatsappScope(context);
         await requireWorkspace(context);
@@ -292,10 +300,13 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
           () => {
             codeExchanged = true;
           },
+          trace,
         );
-        return { ok: true, ...result, codeExchanged };
+        return { ok: true, ...result, codeExchanged, ...(await developerDiagnostics()) };
       } catch (error) {
-        if (!(error instanceof WhatsAppSignupError)) console.error("Office WhatsApp signup failed");
+        if (error instanceof WhatsAppSignupError) {
+          if (error.stage) trace.failure = error.stage;
+        } else console.error("Office WhatsApp signup failed");
         return {
           ok: false,
           error:
@@ -303,6 +314,7 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
               ? error.message
               : "The CRM could not finish the WhatsApp connection. Sign in again or ask a Developer to check Integration readiness.",
           codeExchanged,
+          ...(await developerDiagnostics()),
           failure: codeExchanged ? "connection" : "authorization",
         };
       }

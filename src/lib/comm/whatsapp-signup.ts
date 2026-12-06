@@ -52,14 +52,81 @@ const signupEvent = z.object({
   event: z.string(),
   data: z.unknown().optional(),
 });
+const providerId = z
+  .union([assetId, z.number().int().positive().max(Number.MAX_SAFE_INTEGER)])
+  .transform((id) => String(id).replace(/^0+/, ""))
+  .pipe(assetId);
+const accounts = z.array(providerId).max(25);
 const signupSession = z.object({
-  phone_number_id: assetId.optional(),
-  messaging_account_ids: z.array(assetId).max(25).optional(),
-  waba_id: assetId.optional(),
-  waba_ids: z.array(assetId).max(25).optional(),
+  phone_number_id: providerId.optional(),
+  messaging_account_ids: accounts.optional(),
+  waba_id: providerId.optional(),
+  waba_ids: accounts.optional(),
   is_on_biz_app: z.boolean().optional(),
 });
-export function readWhatsAppSignupEvent(origin: string, raw: unknown) {
+
+const sessionFields = [
+  "messaging_account_ids",
+  "waba_id",
+  "waba_ids",
+  "phone_number_id",
+  "business_id",
+  "is_on_biz_app",
+  "primary_waac_ids",
+] as const;
+
+function valueType(value: unknown) {
+  return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+}
+
+export type SignupSessionShape = {
+  origin: string;
+  name: "FINISH" | "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" | "CANCEL" | "ERROR" | "other";
+  dataType: ReturnType<typeof valueType>;
+  fields: Partial<Record<(typeof sessionFields)[number], ReturnType<typeof valueType>>>;
+  otherFieldCount: number;
+  messagingAccountCount?: number;
+  result: "finish" | "incomplete" | "invalid" | "cancel" | "error" | "unrecognized";
+};
+
+function readSession(raw: unknown, coexistenceEvent: boolean) {
+  const session = signupSession.safeParse(raw === undefined ? {} : raw);
+  if (!session.success) return { event: "invalid" as const };
+  const data = session.data;
+  const current = [...new Set(data.messaging_account_ids)];
+  const legacy = [...new Set(data.waba_ids)];
+  if (
+    current.length &&
+    legacy.length &&
+    (current.length !== legacy.length || legacy.some((id) => !current.includes(id)))
+  ) {
+    return { event: "invalid" as const };
+  }
+  const wabas = current.length ? current : legacy;
+  if (data.waba_id && wabas.length && !wabas.includes(data.waba_id)) {
+    return { event: "invalid" as const };
+  }
+  if (!wabas.length && data.waba_id) wabas.push(data.waba_id);
+  if (!data.phone_number_id || !wabas.length) {
+    return {
+      event: "incomplete" as const,
+      hasAccount: !!wabas.length,
+      hasPhone: !!data.phone_number_id,
+    };
+  }
+  return {
+    event: "finish" as const,
+    phone: data.phone_number_id,
+    wabas,
+    coexistence: coexistenceEvent || data.is_on_biz_app === true,
+  };
+}
+
+export function readWhatsAppSignupEvent(
+  origin: string,
+  raw: unknown,
+  inspect?: (shape: SignupSessionShape) => void,
+) {
   if (!metaOrigins.has(origin)) return null;
   let value = raw;
   if (typeof raw === "string") {
@@ -72,17 +139,43 @@ export function readWhatsAppSignupEvent(origin: string, raw: unknown) {
   }
   const parsed = signupEvent.safeParse(value);
   if (!parsed.success) return null;
-  const { event } = parsed.data;
-  if (event === "CANCEL") return { event: "cancel" as const };
-  if (event === "ERROR") return { event: "error" as const };
-  if (event !== "FINISH" && event !== "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") return null;
-  const session = signupSession.safeParse(parsed.data.data ?? {});
-  if (!session.success) return null;
-  const { data } = session;
-  return {
-    event: "finish" as const,
-    phone: data.phone_number_id,
-    wabas: data.messaging_account_ids ?? data.waba_ids ?? (data.waba_id ? [data.waba_id] : []),
-    coexistence: data.is_on_biz_app ?? event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING",
-  };
+  const { event, data } = parsed.data;
+  const name =
+    event === "FINISH" ||
+    event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ||
+    event === "CANCEL" ||
+    event === "ERROR"
+      ? event
+      : "other";
+  const result =
+    name === "CANCEL"
+      ? { event: "cancel" as const }
+      : name === "ERROR"
+        ? { event: "error" as const }
+        : name === "other"
+          ? null
+          : readSession(data, name === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+  if (inspect) {
+    const payload =
+      data && typeof data === "object" && !Array.isArray(data)
+        ? (data as Record<string, unknown>)
+        : {};
+    const fields: SignupSessionShape["fields"] = {};
+    for (const field of sessionFields) {
+      if (Object.hasOwn(payload, field)) fields[field] = valueType(payload[field]);
+    }
+    const messagingAccounts = payload["messaging_account_ids"];
+    inspect({
+      origin,
+      name,
+      dataType: valueType(data),
+      fields,
+      otherFieldCount: Object.keys(payload).length - Object.keys(fields).length,
+      ...(Array.isArray(messagingAccounts)
+        ? { messagingAccountCount: messagingAccounts.length }
+        : {}),
+      result: result?.event ?? "unrecognized",
+    });
+  }
+  return result;
 }

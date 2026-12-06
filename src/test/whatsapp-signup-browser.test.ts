@@ -21,7 +21,8 @@ function start(mode: "popup" | "blocked" | "silent" = "popup") {
   const complete = vi.fn();
   const stop = vi.fn();
   const step = vi.fn();
-  const close = openWhatsAppSignup({ login, init: vi.fn() }, config, complete, stop, step);
+  const inspect = vi.fn();
+  const close = openWhatsAppSignup({ login, init: vi.fn() }, config, complete, stop, step, inspect);
   window.open = native;
   return {
     code: (code?: string) => callback?.(code ? { authResponse: { code } } : undefined),
@@ -30,11 +31,17 @@ function start(mode: "popup" | "blocked" | "silent" = "popup") {
     stop,
     close,
     step,
+    inspect,
     popup,
   };
 }
 
-function metaMessage(source: Window, event: string, origin = "https://www.facebook.com") {
+function metaMessage(
+  source: Window,
+  event: string,
+  origin = "https://www.facebook.com",
+  data: unknown = { phone_number_id: "345", messaging_account_ids: ["123"] },
+) {
   window.dispatchEvent(
     new MessageEvent("message", {
       origin,
@@ -42,7 +49,7 @@ function metaMessage(source: Window, event: string, origin = "https://www.facebo
       data: JSON.stringify({
         type: "WA_EMBEDDED_SIGNUP",
         event,
-        data: { phone_number_id: "345", messaging_account_ids: ["123"] },
+        data,
       }),
     }),
   );
@@ -136,13 +143,54 @@ describe("WhatsApp signup popup", () => {
     metaMessage(attempt.popup, "FINISH", "https://www.facebook.com.evil.test");
     expect(attempt.complete).not.toHaveBeenCalled();
     expect(attempt.stop).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(8000);
+    vi.advanceTimersByTime(15000);
+    expect(attempt.stop).toHaveBeenCalledExactlyOnceWith(expect.any(String), "missing-session");
+    expect(attempt.complete).not.toHaveBeenCalled();
+    expect(attempt.inspect).not.toHaveBeenCalled();
+  });
+
+  it("waits for a delayed complete event even when the first event and code arrived earlier", () => {
+    vi.useFakeTimers();
+    const attempt = start();
+    metaMessage(attempt.popup, "FINISH", undefined, {});
+    attempt.code("one-time-code");
+    vi.advanceTimersByTime(9000);
+    expect(attempt.complete).not.toHaveBeenCalled();
+    metaMessage(attempt.popup, "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+    expect(attempt.inspect).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ result: "incomplete" }),
+      false,
+    );
+    expect(attempt.inspect).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        result: "finish",
+        fields: { messaging_account_ids: "array", phone_number_id: "string" },
+      }),
+      true,
+    );
     expect(attempt.complete).toHaveBeenCalledExactlyOnceWith({
       code: "one-time-code",
-      wabas: [],
-      phone: undefined,
-      coexistence: undefined,
+      phone: "345",
+      wabas: ["123"],
+      coexistence: true,
     });
+  });
+
+  it.each([
+    [{}, "missing-assets"],
+    [{ phone_number_id: "345" }, "missing-account"],
+    [{ waba_id: "123" }, "missing-phone"],
+    [{ waba_id: "123", messaging_account_ids: ["789"], phone_number_id: "345" }, "invalid-assets"],
+  ])("rejects an unresolved signup result without consuming its code", (data, failure) => {
+    vi.useFakeTimers();
+    const attempt = start();
+    attempt.code("one-time-code");
+    metaMessage(attempt.popup, "FINISH", undefined, data);
+    vi.advanceTimersByTime(15000);
+    expect(attempt.stop).toHaveBeenCalledExactlyOnceWith(expect.any(String), failure);
+    expect(attempt.complete).not.toHaveBeenCalled();
   });
 
   it("keeps an empty SDK callback from swallowing the official cancellation event", () => {

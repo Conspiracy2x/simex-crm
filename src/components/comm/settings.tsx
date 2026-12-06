@@ -64,6 +64,7 @@ import {
 } from "@/lib/comm/whatsapp-signup.browser";
 import {
   signupChecks,
+  type SignupSessionShape,
   type SignupTrace,
   type WhatsAppSignupInput,
 } from "@/lib/comm/whatsapp-signup";
@@ -625,6 +626,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
   const [busy, setBusy] = useState<keyof typeof signupStages | "history" | null>(null);
   const [notice, setNotice] = useState("");
   const [trace, setTrace] = useState<SignupBrowserStep[]>([]);
+  const [events, setEvents] = useState<Array<SignupSessionShape & { afterCode: boolean }>>([]);
   const [exchange, setExchange] = useState<boolean | null>(null);
   const [registered, setRegistered] = useState<boolean | null>(null);
   const [signupDetails, setSignupDetails] = useState<SignupTrace>();
@@ -693,6 +695,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
     setRegistered(null);
     setSignupDetails(undefined);
     setTrace([]);
+    setEvents([]);
     setBusy("opening");
     let stopped = false;
     const stop = openWhatsAppSignup(
@@ -715,6 +718,10 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
         else if (step === "popupOpened")
           setBusy((previous) => (previous === "opening" ? "waiting" : previous));
       },
+      me.isOwner
+        ? (shape, afterCode) =>
+            setEvents((previous) => [...previous.slice(-5), { ...shape, afterCode }])
+        : undefined,
     );
     if (!stopped) stopSignup.current = stop;
   }
@@ -833,7 +840,26 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
               <li>FB.login invoked: {trace.includes("loginInvoked") ? "Yes" : "No"}</li>
               <li>Popup observed: {trace.includes("popupOpened") ? "Yes" : "No"}</li>
               <li>Login callback received: {trace.includes("loginCallback") ? "Yes" : "No"}</li>
-              <li>Valid signup event received: {trace.includes("sessionEvent") ? "Yes" : "No"}</li>
+              <li>
+                Authorization code received: {trace.includes("authorizationCode") ? "Yes" : "No"}
+              </li>
+              <li>Signup event envelope received: {events.length ? "Yes" : "No"}</li>
+              <li>
+                Complete signup result received: {trace.includes("sessionEvent") ? "Yes" : "No"}
+              </li>
+              <li>
+                Selected account and phone submitted: {trace.includes("submitted") ? "Yes" : "No"}
+              </li>
+              {events.map((event, index) => (
+                <li key={index} className="break-words">
+                  {event.name} from {event.origin} {event.afterCode ? "after" : "before"} the
+                  authorization code. Result: {event.result}. Data type: {event.dataType}.
+                  {Object.entries(event.fields).map(([field, type]) => ` ${field} (${type}).`)}
+                  {event.messagingAccountCount !== undefined &&
+                    ` Messaging account IDs: ${event.messagingAccountCount}.`}
+                  {event.otherFieldCount > 0 && ` Other fields: ${event.otherFieldCount}.`}
+                </li>
+              ))}
               <li>
                 Authorization code exchanged:{" "}
                 {exchange === null ? "Unconfirmed" : exchange ? "Yes" : "No"}

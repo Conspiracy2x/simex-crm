@@ -1,6 +1,7 @@
 import {
   readWhatsAppSignupEvent,
   whatsappSignupInput,
+  type SignupSessionShape,
   type WhatsAppSignupConfig,
   type WhatsAppSignupInput,
 } from "./whatsapp-signup";
@@ -124,11 +125,27 @@ const signupFailures = {
     "Meta finished without returning an authorization code. Reopen it and click Finish before closing.",
   "missing-callback":
     "Meta did not open a tracked window or return a callback. Check your popup settings and the CRM’s Meta allowed domain.",
+  "missing-session":
+    "Meta returned authorization without the WhatsApp signup result. Retry and finish the setup in Meta.",
+  "missing-account":
+    "Meta’s signup result did not include the selected WhatsApp Business account. Retry and select the office account.",
+  "missing-phone":
+    "Meta’s signup result did not include the selected phone number. Retry and select the office number.",
+  "missing-assets":
+    "Meta’s signup result did not include the selected account or phone number. Retry and select both in Meta.",
+  "invalid-assets":
+    "Meta returned invalid or conflicting account information. Retry and select one office account and number.",
   timeout:
     "WhatsApp authorization timed out. Start a new attempt when you are ready to finish in Meta.",
 } as const;
 type SignupFailure = keyof typeof signupFailures;
-export type SignupBrowserStep = "loginInvoked" | "popupOpened" | "loginCallback" | "sessionEvent";
+export type SignupBrowserStep =
+  | "loginInvoked"
+  | "popupOpened"
+  | "loginCallback"
+  | "authorizationCode"
+  | "sessionEvent"
+  | "submitted";
 
 export function openWhatsAppSignup(
   sdk: FacebookSdk,
@@ -136,10 +153,12 @@ export function openWhatsAppSignup(
   onComplete: (input: WhatsAppSignupInput) => void,
   onStop: (message: string, reason: SignupFailure) => void,
   onStep: (step: SignupBrowserStep) => void,
+  onSession?: (shape: SignupSessionShape, afterCode: boolean) => void,
 ) {
   type Finish = Extract<ReturnType<typeof readWhatsAppSignupEvent>, { event: "finish" }>;
   let code: string | undefined;
   let session: Finish | undefined;
+  let sessionFailure: SignupFailure = "missing-session";
   let popup: Window | null = null;
   let blocked = false;
   let closed = false;
@@ -166,26 +185,38 @@ export function openWhatsAppSignup(
   }
 
   function finish() {
-    if (closed || !code) return;
+    if (closed || !code || !session) return;
     cleanup();
+    onStep("submitted");
     onComplete({
       code,
-      wabas: session?.wabas ?? [],
-      phone: session?.phone,
-      coexistence: session?.coexistence,
+      wabas: session.wabas,
+      phone: session.phone,
+      coexistence: session.coexistence,
     });
   }
 
   function receive(event: MessageEvent) {
     // Bind Meta session messages to this specific popup. Late messages from a previous
-    // attempt cannot be paired with a new code. The server verifies assets on code-only flow.
+    // attempt cannot be paired with a new code.
     if (!popup || event.source !== popup) return;
-    const status = readWhatsAppSignupEvent(event.origin, event.data);
+    const status = readWhatsAppSignupEvent(
+      event.origin,
+      event.data,
+      onSession ? (shape) => onSession(shape, !!code) : undefined,
+    );
     if (!status) return;
-    onStep("sessionEvent");
     if (status.event === "cancel") stop("cancelled");
     else if (status.event === "error") stop("provider-error");
-    else if (status.event === "finish" && !session) {
+    else if (status.event === "invalid") sessionFailure = "invalid-assets";
+    else if (status.event === "incomplete" && sessionFailure !== "invalid-assets") {
+      sessionFailure = status.hasAccount
+        ? "missing-phone"
+        : status.hasPhone
+          ? "missing-account"
+          : "missing-assets";
+    } else if (status.event === "finish" && !session) {
+      onStep("sessionEvent");
       session = status;
       if (code) finish();
       else {
@@ -209,10 +240,12 @@ export function openWhatsAppSignup(
       return;
     }
     code = authorization.data;
+    onStep("authorizationCode");
     window.clearTimeout(closeTimer);
     window.clearTimeout(settleTimer);
     if (session) finish();
-    else settleTimer = window.setTimeout(finish, 8000);
+    // Leave time for the server to exchange Meta's short-lived authorization code.
+    else settleTimer = window.setTimeout(() => stop(sessionFailure), 15000);
   }
 
   window.addEventListener("message", receive);

@@ -343,6 +343,62 @@ describe("official Meta Embedded Signup", () => {
     );
   });
 
+  it.each([undefined, {}, { business_id: "456", primary_waac_ids: ["123"] }])(
+    "does not accept a FINISH envelope without a selected account and phone",
+    (data) => {
+      expect(
+        readWhatsAppSignupEvent("https://www.facebook.com", {
+          type: "WA_EMBEDDED_SIGNUP",
+          event: "FINISH",
+          data,
+        }),
+      ).toEqual({ event: "incomplete", hasAccount: false, hasPhone: false });
+    },
+  );
+
+  it.each([
+    { waba_id: "123" },
+    { messaging_account_ids: [], waba_ids: ["123", "123"] },
+    { messaging_account_ids: [123, "0123"], waba_id: "123" },
+  ])("resolves older WABA fields and deduplicates equivalent account IDs", (data) => {
+    expect(
+      readWhatsAppSignupEvent("https://www.facebook.com", {
+        type: "WA_EMBEDDED_SIGNUP",
+        event: "FINISH",
+        data: { ...data, phone_number_id: 345 },
+      }),
+    ).toEqual({ event: "finish", phone: "345", wabas: ["123"], coexistence: false });
+  });
+
+  it("shows only allowlisted event metadata when legacy and v5 account IDs conflict", () => {
+    const inspect = vi.fn();
+    expect(
+      readWhatsAppSignupEvent(
+        "https://www.facebook.com",
+        {
+          type: "WA_EMBEDDED_SIGNUP",
+          event: "FINISH",
+          data: {
+            messaging_account_ids: ["123"],
+            waba_id: "999",
+            phone_number_id: "345",
+            secret: "private",
+          },
+        },
+        inspect,
+      ),
+    ).toEqual({ event: "invalid" });
+    expect(inspect).toHaveBeenCalledExactlyOnceWith({
+      origin: "https://www.facebook.com",
+      name: "FINISH",
+      dataType: "object",
+      fields: { messaging_account_ids: "array", waba_id: "string", phone_number_id: "string" },
+      otherFieldCount: 1,
+      messagingAccountCount: 1,
+      result: "invalid",
+    });
+  });
+
   it("validates v5 session hints and ignores deceptive message origins", () => {
     const event = {
       type: "WA_EMBEDDED_SIGNUP",
@@ -361,7 +417,7 @@ describe("official Meta Embedded Signup", () => {
         ...event,
         data: { phone_number_id: "345/register" },
       }),
-    ).toBeNull();
+    ).toEqual({ event: "invalid" });
     expect(
       whatsappSignupInput.safeParse({ token: "manual-provider-token", phone: "345", waba: "123" })
         .success,

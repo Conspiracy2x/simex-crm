@@ -104,6 +104,13 @@ Apply that migration only after explicit production approval.
    on the Business app, choose the existing app option and follow the handset authorization
    prompts. Select history sharing in Meta if approved. The employee does not need a Lovable
    session or provider credentials.
+   In the WhatsApp tab, **Signup diagnostics** shows the Developer the current browser
+   attempt's SDK, popup, callback, code exchange and account save status. It records fixed status
+   labels without codes, tokens or provider payloads. If the SDK is ready but no popup is observed,
+   check the browser's popup permissions and the approved production origin in Meta.
+   Embedded Signup v5 enables Business App Coexistence by default and returns v5 session
+   information independently of the configured Graph API version.
+
 6. With an authorized test employee and office number, cancel the popup and check that existing
    settings are preserved. Connect in a standard browser, then reconnect from an incognito browser
    with popups allowed. Verify inbound and outbound messages, delivery/read status, attachments

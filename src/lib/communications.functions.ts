@@ -259,25 +259,55 @@ export const whatsappSignupConfig = createServerFn({ method: "GET" })
 export const connectWhatsApp = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => whatsappSignupInput.parse(data))
-  .handler(async ({ data, context }): Promise<Result> => {
-    const { publicSignupConfig, WhatsAppSignupError } =
-      await import("./comm/whatsapp-signup.server");
-    try {
-      const organization = await whatsappScope(context);
-      await requireWorkspace(context);
-      const config = publicSignupConfig();
-      if (!config) return fail("Ask a Developer to finish the CRM's Meta setup.");
-      const { saveWhatsAppConnection } = await import("./comm/whatsapp-connection.server");
-      const result = await saveWhatsAppConnection(data, config, organization, context.userId);
-      return { ok: true, ...result };
-    } catch (error) {
-      if (error instanceof WhatsAppSignupError) return fail(error.message);
-      console.error("Office WhatsApp signup failed");
-      return fail(
-        "The CRM could not finish the WhatsApp connection. Sign in again or ask a Developer to check Integration readiness.",
-      );
-    }
-  });
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<
+      Result & {
+        codeExchanged: boolean;
+        failure?: "configuration" | "authorization" | "connection";
+      }
+    > => {
+      const { publicSignupConfig, WhatsAppSignupError } =
+        await import("./comm/whatsapp-signup.server");
+      let codeExchanged = false;
+      try {
+        const organization = await whatsappScope(context);
+        await requireWorkspace(context);
+        const config = publicSignupConfig();
+        if (!config)
+          return {
+            ok: false,
+            error: "Ask a Developer to finish the CRM's Meta setup.",
+            codeExchanged,
+            failure: "configuration",
+          };
+        const { saveWhatsAppConnection } = await import("./comm/whatsapp-connection.server");
+        const result = await saveWhatsAppConnection(
+          data,
+          config,
+          organization,
+          context.userId,
+          () => {
+            codeExchanged = true;
+          },
+        );
+        return { ok: true, ...result, codeExchanged };
+      } catch (error) {
+        if (!(error instanceof WhatsAppSignupError)) console.error("Office WhatsApp signup failed");
+        return {
+          ok: false,
+          error:
+            error instanceof WhatsAppSignupError
+              ? error.message
+              : "The CRM could not finish the WhatsApp connection. Sign in again or ask a Developer to check Integration readiness.",
+          codeExchanged,
+          failure: codeExchanged ? "connection" : "authorization",
+        };
+      }
+    },
+  );
 
 export type WaTemplate = {
   name: string;

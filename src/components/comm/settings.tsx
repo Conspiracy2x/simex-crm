@@ -56,7 +56,12 @@ import { CommunicationsReadiness } from "./readiness";
 import { isSchedulerHeartbeatStale, mailboxSyncLabel } from "@/lib/comm/rules";
 import { workspaceRpc, type AccessLevel, type MailboxReview } from "@/lib/comm/managed";
 import { WorkspaceManagement } from "./workspace-management";
-import { loadWhatsAppSignupSdk, openWhatsAppSignup } from "@/lib/comm/whatsapp-signup.browser";
+import {
+  loadWhatsAppSignupSdk,
+  openWhatsAppSignup,
+  WhatsAppSdkError,
+  type SignupBrowserStep,
+} from "@/lib/comm/whatsapp-signup.browser";
 import type { WhatsAppSignupInput } from "@/lib/comm/whatsapp-signup";
 
 const DEFAULT_MAIL_SERVER = {
@@ -270,7 +275,7 @@ export function CommunicationSettings() {
         </Card>
       </TabsContent>
       <TabsContent value="whatsapp" className="grid gap-3">
-        <OfficeWhatsApp key={wa?.id ?? "unconnected"} account={wa} />
+        <OfficeWhatsApp account={wa} />
         {wa?.status === "connected" && <TemplatesCard key={wa.id} />}
         {me.isOwner && <WhatsAppOversight />}
       </TabsContent>
@@ -569,7 +574,17 @@ function WhatsAppOversight() {
   );
 }
 
+const signupStages = {
+  opening: "Opening Meta login…",
+  waiting: "Waiting for authorization in the Meta window…",
+  processing: "Processing authorization…",
+  connecting: "Connecting WhatsApp account…",
+  verifying: "Verifying connection…",
+  connected: "Connected",
+} as const;
+
 function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
+  const me = useMe();
   const qc = useQueryClient();
   const connect = useServerFn(connectWhatsApp);
   const history = useServerFn(requestWhatsAppHistory);
@@ -593,9 +608,14 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
     staleTime: Infinity,
   });
   const stopSignup = useRef<(() => void) | null>(null);
-  const [busy, setBusy] = useState<"authorizing" | "verifying" | "history" | null>(null);
+  const [busy, setBusy] = useState<keyof typeof signupStages | "history" | null>(null);
   const [notice, setNotice] = useState("");
-  const [delayed, setDelayed] = useState(false);
+  const [trace, setTrace] = useState<SignupBrowserStep[]>([]);
+  const [exchange, setExchange] = useState<boolean | null>(null);
+  const [registered, setRegistered] = useState<boolean | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const authorizing = busy === "opening" || busy === "waiting" || busy === "processing";
+  const connecting = busy === "connecting" || busy === "verifying";
   useEffect(() => () => stopSignup.current?.(), []);
   const expiry = settings?.["token_expires_at"];
   const expired = typeof expiry === "string" && Date.parse(expiry) <= Date.now();
@@ -605,31 +625,58 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
 
   async function complete(data: WhatsAppSignupInput) {
     stopSignup.current = null;
-    setBusy("verifying");
+    setBusy("connecting");
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => {
+        controller.abort();
+        reject(new Error("WhatsApp connection timed out."));
+      }, 90000);
+    });
     try {
-      const signal = AbortSignal.timeout(90000);
-      const result = await connect({ data, signal }).catch((error: unknown) => {
-        if (!signal.aborted) throw error;
-        void qc.invalidateQueries({ queryKey: ["comm", "accounts"] });
-        throw new Error(
-          "Verification took too long. Check this page for a connected WhatsApp number before trying again.",
-        );
-      });
-      if (!result.ok) throw new Error(result.error);
+      const result = await Promise.race([connect({ data, signal: controller.signal }), timeout]);
+      setExchange(result.codeExchanged);
+      setRegistered(result.ok);
+      if (!result.ok) {
+        setFailure(result.failure ?? "connection");
+        setNotice(result.error);
+        setBusy(null);
+        return;
+      }
+      setBusy("verifying");
+      const refreshed = await Promise.race([
+        qc.fetchQuery({ ...commAccountsOptions, staleTime: 0 }),
+        timeout,
+      ]);
+      if (!refreshed.some((item) => item.id === result.id && item.status === "connected")) {
+        throw new Error("Saved WhatsApp account was not visible on refresh.");
+      }
+      void qc.invalidateQueries({ queryKey: ["comm"] });
       toast.success(result.info ?? "Office WhatsApp connected");
-      await qc.invalidateQueries({ queryKey: ["comm"] });
-    } catch (error) {
-      setNotice(errMsg(error));
-    } finally {
+      setBusy("connected");
+    } catch {
+      setFailure(controller.signal.aborted ? "connection-timeout" : "connection-request");
+      setNotice(
+        controller.signal.aborted
+          ? "Connection timed out. Refresh the account status before retrying."
+          : "The CRM could not confirm the connection. Check the account status before retrying.",
+      );
+      void qc.invalidateQueries({ queryKey: ["comm", "accounts"] });
       setBusy(null);
+    } finally {
+      clearTimeout(deadline);
     }
   }
 
   function start() {
-    if (!config.data || !sdk.data || busy || stopSignup.current) return;
+    if (!config.data || !sdk.data || (busy && busy !== "connected") || stopSignup.current) return;
     setNotice("");
-    setDelayed(false);
-    setBusy("authorizing");
+    setFailure(null);
+    setExchange(null);
+    setRegistered(null);
+    setTrace([]);
+    setBusy("opening");
     let stopped = false;
     const stop = openWhatsAppSignup(
       sdk.data,
@@ -638,13 +685,19 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
         stopped = true;
         void complete(data);
       },
-      (message) => {
+      (message, reason) => {
         stopped = true;
         stopSignup.current = null;
         setBusy(null);
         setNotice(message);
+        setFailure(reason);
       },
-      () => setDelayed(true),
+      (step) => {
+        setTrace((previous) => (previous.includes(step) ? previous : [...previous, step]));
+        if (step === "loginCallback" || step === "sessionEvent") setBusy("processing");
+        else if (step === "popupOpened")
+          setBusy((previous) => (previous === "opening" ? "waiting" : previous));
+      },
     );
     if (!stopped) stopSignup.current = stop;
   }
@@ -714,7 +767,12 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
           Sign in with Meta and select your office WhatsApp Business number. In Meta, choose to
           connect your existing WhatsApp Business app if you want to keep using it on your phone.
         </p>
-        {config.data === null && <p>Ask a Developer to finish the CRM’s Meta setup.</p>}
+        {config.data === null && (
+          <p>
+            Invalid or incomplete Meta configuration. Ask a Developer to check Integration
+            readiness.
+          </p>
+        )}
         {config.isError && (
           <p className="text-destructive">
             Could not load WhatsApp setup.{" "}
@@ -725,18 +783,50 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
         )}
         {sdk.isError && (
           <p className="text-destructive">
-            Meta’s sign-in script could not load. Allow it in your browser and{" "}
+            {sdk.error instanceof WhatsAppSdkError
+              ? sdk.error.message
+              : "Meta’s SDK is unavailable."}{" "}
             <button type="button" className="underline" onClick={() => void sdk.refetch()}>
-              retry loading
+              Retry loading
             </button>
-            .
           </p>
         )}
-        {busy === "authorizing" && delayed && (
-          <p role="status" className="text-muted-foreground">
-            Finish the steps in the Meta window. If it never opened, allow popups for this CRM,
-            cancel this attempt and try again.
-          </p>
+        <p role="status" className="text-muted-foreground">
+          {busy && busy !== "history"
+            ? signupStages[busy]
+            : config.isPending
+              ? "Loading Meta configuration…"
+              : config.data && sdk.isPending
+                ? "Preparing Meta SDK…"
+                : sdk.data && !notice
+                  ? "Ready to connect."
+                  : null}
+        </p>
+        {me.isOwner && (
+          <details className="text-muted-foreground">
+            <summary>Signup diagnostics</summary>
+            <ul className="mt-2 list-disc pl-5">
+              <li>
+                SDK loaded:{" "}
+                {sdk.data || (sdk.error instanceof WhatsAppSdkError && sdk.error.stage === "init")
+                  ? "Yes"
+                  : "No"}
+              </li>
+              <li>SDK initialized: {sdk.data ? "Yes" : "No"}</li>
+              <li>FB.login invoked: {trace.includes("loginInvoked") ? "Yes" : "No"}</li>
+              <li>Popup observed: {trace.includes("popupOpened") ? "Yes" : "No"}</li>
+              <li>Login callback received: {trace.includes("loginCallback") ? "Yes" : "No"}</li>
+              <li>Valid signup event received: {trace.includes("sessionEvent") ? "Yes" : "No"}</li>
+              <li>
+                Authorization code exchanged:{" "}
+                {exchange === null ? "Unconfirmed" : exchange ? "Yes" : "No"}
+              </li>
+              <li>
+                Account saved: {registered === null ? "Unconfirmed" : registered ? "Yes" : "No"}
+              </li>
+              {failure && <li>Last failure: {failure}</li>}
+            </ul>
+          </details>
         )}
         {notice && (
           <p className="text-destructive" role="status">
@@ -744,24 +834,24 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" disabled={!sdk.data || !!busy} onClick={start}>
-            {busy === "authorizing" ||
-            busy === "verifying" ||
-            config.isPending ||
-            (!!config.data && sdk.isPending) ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={!sdk.data || (busy !== null && busy !== "connected")}
+            onClick={start}
+          >
+            {authorizing || connecting || config.isPending || (!!config.data && sdk.isPending) ? (
               <Loader2 className="animate-spin" />
             ) : (
               <PlugZap />
             )}
-            {busy === "authorizing"
-              ? "Waiting for Meta…"
-              : busy === "verifying"
-                ? "Verifying with Meta…"
-                : account && account.status !== "disconnected"
-                  ? "Reconnect or switch"
-                  : "Connect WhatsApp"}
+            {notice && sdk.data
+              ? "Retry connection"
+              : account && account.status !== "disconnected"
+                ? "Reconnect or switch"
+                : "Connect WhatsApp"}
           </Button>
-          {busy === "authorizing" && (
+          {authorizing && (
             <Button
               type="button"
               size="sm"
@@ -770,12 +860,14 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
                 stopSignup.current?.();
                 stopSignup.current = null;
                 setBusy(null);
+                setNotice("WhatsApp authorization was cancelled. You can try again.");
+                setFailure("cancelled");
               }}
             >
               Cancel
             </Button>
           )}
-          {account && account.status !== "disconnected" && !busy && (
+          {account && account.status !== "disconnected" && (!busy || busy === "connected") && (
             <Disconnect a={account} label="office WhatsApp" />
           )}
           {saved &&
@@ -787,7 +879,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={!!busy}
+                disabled={!!busy && busy !== "connected"}
                 onClick={() => void retryHistory()}
               >
                 {busy === "history" ? "Requesting history…" : "Request eligible phone history"}

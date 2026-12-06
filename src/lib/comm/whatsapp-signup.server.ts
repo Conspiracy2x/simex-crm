@@ -188,6 +188,7 @@ export class WhatsAppSignupError extends Error {}
 export async function authorizeWhatsAppSignup(
   input: WhatsAppSignupInput,
   app: WhatsAppSignupConfig,
+  onCodeExchanged?: () => void,
 ) {
   const exchange = z.object({ access_token: z.string().min(1).max(8192).regex(/^\S+$/) }).safeParse(
     await graph(app, "oauth/access_token", {
@@ -201,6 +202,7 @@ export async function authorizeWhatsAppSignup(
       "Meta could not exchange this authorization. Reopen Connect WhatsApp and finish in one attempt.",
     );
   }
+  onCodeExchanged?.();
   const token = exchange.data.access_token;
   const debug = debugData.safeParse(
     await graph(app, "debug_token", { input_token: token }, appToken(app)),

@@ -18,8 +18,9 @@ export async function saveWhatsAppConnection(
   config: WhatsAppSignupConfig,
   organization: string,
   owner: string,
+  onCodeExchanged?: () => void,
 ) {
-  const verified = await authorizeWhatsAppSignup(input, config);
+  const verified = await authorizeWhatsAppSignup(input, config, onCodeExchanged);
   const { account, address } = verified;
 
   // Preflight before provider changes. The service-only switch RPC rechecks under its locks.

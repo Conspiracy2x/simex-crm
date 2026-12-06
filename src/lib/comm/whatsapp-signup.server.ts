@@ -2,7 +2,12 @@ import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { waRequest } from "./whatsapp.server";
 import { type EmployeeMeta } from "./meta-whatsapp.server";
-import { type WhatsAppSignupConfig, type WhatsAppSignupInput } from "./whatsapp-signup";
+import type {
+  SignupCheck,
+  SignupTrace,
+  WhatsAppSignupConfig,
+  WhatsAppSignupInput,
+} from "./whatsapp-signup";
 
 const id = z.string().regex(/^\d{1,32}$/);
 const numberFields = "id,display_phone_number,verified_name,platform_type,status,is_on_biz_app";
@@ -157,11 +162,26 @@ export async function metaWebhookHealth(app: WhatsAppSignupConfig) {
 const debugData = z.object({
   data: z.object({
     app_id: id,
-    is_valid: z.literal(true),
+    is_valid: z.boolean(),
+    type: z.string().optional(),
     expires_at: z.number().int().nonnegative().optional(),
     data_access_expires_at: z.number().int().nonnegative().optional(),
     scopes: z.array(z.string()),
-    granular_scopes: z.array(z.object({ scope: z.string(), target_ids: z.array(id).optional() })),
+    granular_scopes: z
+      .array(
+        z.object({
+          scope: z.string(),
+          target_ids: z
+            .array(
+              z.union([
+                id,
+                z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String),
+              ]),
+            )
+            .optional(),
+        }),
+      )
+      .default([]),
   }),
 });
 
@@ -178,17 +198,72 @@ async function phoneInfo(account: EmployeeMeta) {
   const reply = await waRequest(`/phone_number?fields=${numberFields}`, {}, account);
   const parsed = numberInfo.safeParse(reply.body);
   if (!reply.ok || !parsed.success || parsed.data.id !== account.phone) {
-    throw new WhatsAppSignupError("Meta could not verify the selected office number.");
+    throw new WhatsAppSignupError("Meta could not verify the selected office number.", "ownership");
   }
   return parsed.data;
 }
 
-export class WhatsAppSignupError extends Error {}
+export class WhatsAppSignupError extends Error {
+  constructor(
+    message: string,
+    public readonly stage?: SignupCheck,
+  ) {
+    super(message);
+  }
+}
+
+const numberPage = z.object({
+  data: z.array(z.object({ id })),
+  paging: z
+    .object({
+      next: z.string().optional(),
+      cursors: z.object({ after: z.string().min(1).max(4096).optional() }).optional(),
+    })
+    .optional(),
+});
+
+async function resolvePhone(account: EmployeeMeta, selected?: string) {
+  const numbers = new Set<string>();
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const query = new URLSearchParams({ fields: "id", limit: "100" });
+    if (after) query.set("after", after);
+    // Use the cursor only, and keep every request on the known Graph edge.
+    const reply = await waRequest(
+      `/phone_numbers?${query}`,
+      { signal: AbortSignal.timeout(8000) },
+      account,
+    );
+    const result = numberPage.safeParse(reply.body);
+    if (!reply.ok || !result.success) {
+      throw new WhatsAppSignupError(
+        "Meta could not list phone numbers on the selected office account.",
+        "phone",
+      );
+    }
+    for (const number of result.data.data) numbers.add(number.id);
+    if (selected && numbers.has(selected)) return selected;
+    if (!selected && numbers.size > 1) break;
+    if (!result.data.paging?.next) {
+      if (!selected && numbers.size === 1) return [...numbers][0]!;
+      break;
+    }
+    after = result.data.paging.cursors?.after;
+    if (!after || cursors.has(after)) break;
+    cursors.add(after);
+  }
+  throw new WhatsAppSignupError(
+    "Meta could not verify one selected office number on this account. Reconnect and choose that number in Meta.",
+    "phone",
+  );
+}
 
 export async function authorizeWhatsAppSignup(
   input: WhatsAppSignupInput,
   app: WhatsAppSignupConfig,
   onCodeExchanged?: () => void,
+  trace?: SignupTrace,
 ) {
   const exchange = z.object({ access_token: z.string().min(1).max(8192).regex(/^\S+$/) }).safeParse(
     await graph(app, "oauth/access_token", {
@@ -207,82 +282,120 @@ export async function authorizeWhatsAppSignup(
   const debug = debugData.safeParse(
     await graph(app, "debug_token", { input_token: token }, appToken(app)),
   );
-  if (
-    !debug.success ||
-    debug.data.data.app_id !== app.appId ||
-    ![managementPermission, messagesPermission].every((scope) =>
-      debug.data.data.scopes.includes(scope),
-    )
-  ) {
+  if (!debug.success) {
     throw new WhatsAppSignupError(
-      "Meta did not grant the SIMEX app permission to manage and message from this account. Reconnect and grant both WhatsApp permissions.",
+      "Meta returned an unexpected token verification response. Ask a Developer to check integration readiness.",
+      "token",
     );
   }
   const details = debug.data.data;
+  if (trace) {
+    if (details.type) {
+      trace.tokenType =
+        details.type === "USER" || details.type === "SYSTEM_USER" || details.type === "BUSINESS"
+          ? details.type
+          : "OTHER";
+    }
+    trace.selectedCount = new Set(input.wabas).size;
+    trace.phoneHint = input.phone !== undefined;
+  }
+  if (!details.is_valid || details.app_id !== app.appId) {
+    throw new WhatsAppSignupError(
+      "Meta authorization is invalid for the SIMEX app. Reconnect to obtain a new authorization.",
+      "token",
+    );
+  }
   const expiries = [details.expires_at, details.data_access_expires_at].filter(
     (value): value is number => !!value,
   );
   const expiry = expiries.length ? Math.min(...expiries) : null;
   if (expiry !== null && expiry <= Date.now() / 1000) {
-    throw new WhatsAppSignupError("Meta authorization expired. Reconnect the office number.");
-  }
-  const targets = (scope: string) =>
-    details.granular_scopes
-      .filter((grant) => grant.scope === scope)
-      .flatMap((grant) => grant.target_ids ?? []);
-  const messaging = new Set(targets(messagesPermission));
-  const allowed = [...new Set(targets(managementPermission))].filter((waba) => messaging.has(waba));
-  const candidates = input.wabas.length
-    ? allowed.filter((waba) => input.wabas.includes(waba))
-    : allowed;
-  if (candidates.length !== 1) {
     throw new WhatsAppSignupError(
-      "Meta did not verify one authorized WhatsApp Business account. Reconnect and select one office account.",
+      "Meta authorization expired. Reconnect the office number.",
+      "token",
     );
   }
-  const waba = candidates[0]!;
-  // All IDs are provider-verified before they are used in a credential binding or a write.
-  const reply = await waRequest(
-    "/phone_numbers?fields=id&limit=100",
-    {},
-    {
-      waba,
-      phone: input.phone ?? waba,
-      token,
-      embedded: true,
-    },
-  );
-  const numbers = z
-    .object({
-      data: z.array(z.object({ id })),
-      paging: z.object({ next: z.string().optional() }).optional(),
-    })
-    .safeParse(reply.body);
-  const selectedPhone =
-    input.phone ??
-    (numbers.success && numbers.data.data.length === 1 && !numbers.data.paging?.next
-      ? numbers.data.data[0]?.id
-      : undefined);
+  trace?.passed.push("token");
   if (
-    !reply.ok ||
-    !numbers.success ||
-    !selectedPhone ||
-    !numbers.data.data.some((number) => number.id === selectedPhone)
+    ![managementPermission, messagesPermission].every((scope) => details.scopes.includes(scope))
   ) {
     throw new WhatsAppSignupError(
-      "Meta could not verify a single selected office number on that account. Reconnect and choose the office number.",
+      "Meta did not grant both required WhatsApp permissions. Reconnect and grant management and messaging.",
+      "permissions",
     );
   }
-  const account: EmployeeMeta = { phone: selectedPhone, waba, token, embedded: true };
+  trace?.passed.push("permissions");
+
+  function restriction(scope: string) {
+    const explicit = details.granular_scopes.flatMap((grant) =>
+      grant.scope === scope && grant.target_ids !== undefined ? [grant.target_ids] : [],
+    );
+    // An omitted list cannot override an explicit restriction, including an empty list.
+    return explicit.length ? new Set(explicit.flat()) : null;
+  }
+  const manage = restriction(managementPermission);
+  const message = restriction(messagesPermission);
+  if (trace) {
+    const shape = (set: Set<string> | null) =>
+      set === null ? "omitted" : set.size ? "restricted" : "empty";
+    trace.managementTargets = shape(manage);
+    trace.messagingTargets = shape(message);
+  }
+  const provided = input.wabas.length ? new Set(input.wabas) : (manage ?? message);
+  const candidates = [...(provided ?? [])].filter(
+    (waba) => (!manage || manage.has(waba)) && (!message || message.has(waba)),
+  );
+  if (trace) trace.candidateCount = candidates.length;
+  if (!candidates.length) {
+    throw new WhatsAppSignupError(
+      provided
+        ? "The selected WhatsApp Business account is not authorized for both permissions. Reconnect and review the accounts shared in Meta."
+        : "Meta did not identify a selected WhatsApp Business account. Reconnect and select one office account.",
+      "candidates",
+    );
+  }
+  if (candidates.length !== 1) {
+    throw new WhatsAppSignupError(
+      "Meta returned multiple possible accounts. Reconnect and explicitly select one office account.",
+      "candidates",
+    );
+  }
+  trace?.passed.push("candidates");
+
+  const waba = candidates[0]!;
+  const account: EmployeeMeta = { phone: input.phone ?? waba, waba, token, embedded: true };
+  const wabaReply = await waRequest(
+    "/waba?fields=id",
+    { signal: AbortSignal.timeout(8000) },
+    account,
+  );
+  const wabaIdentity = z.object({ id }).safeParse(wabaReply.body);
+  if (!wabaReply.ok || !wabaIdentity.success || wabaIdentity.data.id !== waba) {
+    throw new WhatsAppSignupError(
+      "Meta did not verify access to the selected WhatsApp Business account. Review the assets shared with SIMEX.",
+      "waba",
+    );
+  }
+  trace?.passed.push("waba");
+  account.phone = await resolvePhone(account, input.phone);
+  trace?.passed.push("phone");
   const phone = await phoneInfo(account);
+  trace?.passed.push("ownership");
   const address = phone.display_phone_number.replace(/\D/g, "");
   if (!/^[1-9]\d{6,14}$/.test(address)) {
-    throw new WhatsAppSignupError("Meta did not return an international office phone number.");
+    throw new WhatsAppSignupError(
+      "Meta did not return an international office phone number.",
+      "ownership",
+    );
   }
   const coexistence = phone.is_on_biz_app === true;
   if (input.coexistence === true && !coexistence) {
-    throw new WhatsAppSignupError("Meta has not confirmed Business Coexistence for this number.");
+    throw new WhatsAppSignupError(
+      "Meta has not confirmed Business Coexistence for this number.",
+      "coexistence",
+    );
   }
+  if (coexistence) trace?.passed.push("coexistence");
   const expiresAt = expiry !== null ? new Date(expiry * 1000).toISOString() : null;
   return { account, phone, address, coexistence, expiresAt };
 }
@@ -290,6 +403,7 @@ export async function authorizeWhatsAppSignup(
 export async function finishWhatsAppProviderSetup(
   signup: Awaited<ReturnType<typeof authorizeWhatsAppSignup>>,
   app: WhatsAppSignupConfig,
+  trace?: SignupTrace,
 ) {
   const health = await metaWebhookHealth(app);
   const required = signup.coexistence
@@ -298,6 +412,7 @@ export async function finishWhatsAppProviderSetup(
   if (health.state !== "verified" || required.length) {
     throw new WhatsAppSignupError(
       "The SIMEX Meta webhook is not ready for this connection. Ask a Developer to check Integration readiness.",
+      "webhook",
     );
   }
 
@@ -349,9 +464,11 @@ export async function finishWhatsAppProviderSetup(
     ) {
       throw new WhatsAppSignupError(
         "Meta could not confirm the SIMEX app subscription for this business account.",
+        "webhook",
       );
     }
   }
+  trace?.passed.push("webhook");
 }
 
 function jsonPost(body: Record<string, string>): RequestInit {

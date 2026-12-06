@@ -43,8 +43,12 @@ function mockMeta(
   options: {
     app?: string;
     callback?: string;
-    managementIds?: string[];
-    messagingIds?: string[];
+    managementIds?: string[] | null;
+    messagingIds?: string[] | null;
+    validToken?: boolean;
+    wabaAccess?: boolean;
+    phonePage?: { ids: string[]; after: string };
+    dataExpiry?: number;
     permissions?: string[];
     phoneIds?: string[];
     expiry?: number;
@@ -85,13 +89,23 @@ function mockMeta(
       }
       return Response.json({
         data: {
-          is_valid: true,
+          is_valid: options.validToken ?? true,
+          type: "SYSTEM_USER",
           app_id: options.app ?? "8000",
           expires_at: options.expiry ?? 0,
+          data_access_expires_at: options.dataExpiry,
           scopes: options.permissions ?? [management, messaging],
           granular_scopes: [
-            { scope: management, target_ids: options.managementIds ?? ["123"] },
-            { scope: messaging, target_ids: options.messagingIds ?? ["123"] },
+            {
+              scope: management,
+              target_ids:
+                options.managementIds === null ? undefined : (options.managementIds ?? ["123"]),
+            },
+            {
+              scope: messaging,
+              target_ids:
+                options.messagingIds === null ? undefined : (options.messagingIds ?? ["123"]),
+            },
           ],
         },
       });
@@ -100,8 +114,23 @@ function mockMeta(
     expect(url.searchParams.get("appsecret_proof")).toMatch(/^[a-f0-9]{64}$/);
     if (init.method === "POST")
       writes.push({ path, body: init.body ? JSON.parse(String(init.body)) : null });
-    if (path.endsWith("phone_numbers"))
+    if (path === "123")
+      return options.wabaAccess === false
+        ? Response.json({ error: { message: "redacted provider error" } }, { status: 403 })
+        : Response.json({ id: "123" });
+    if (path.endsWith("phone_numbers")) {
+      if (options.phonePage && !url.searchParams.has("after")) {
+        return Response.json({
+          data: options.phonePage.ids.map((id) => ({ id })),
+          paging: {
+            next: "https://untrusted.example.test/no-follow",
+            cursors: { after: options.phonePage.after },
+          },
+        });
+      }
+      if (options.phonePage) expect(url.searchParams.get("after")).toBe(options.phonePage.after);
       return Response.json({ data: (options.phoneIds ?? ["345"]).map((id) => ({ id })) });
+    }
     if (path === "345")
       return Response.json({
         id: "345",
@@ -165,16 +194,78 @@ describe("official Meta Embedded Signup", () => {
   });
 
   it.each([
-    [{ app: "999" }, "permission"],
+    [{ app: "999" }, "invalid"],
+    [{ validToken: false }, "invalid"],
     [{ permissions: [management] }, "permission"],
+    [{ permissions: [messaging] }, "permission"],
     [{ messagingIds: ["999"] }, "authorized"],
     [{ phoneIds: ["999"] }, "selected office number"],
+    [{ wabaAccess: false }, "did not verify access"],
+    [{ managementIds: [], messagingIds: null }, "not authorized"],
+    [{ managementIds: null, messagingIds: [] }, "not authorized"],
     [{ expiry: 1000000000 }, "expired"],
+    [{ dataExpiry: 1000000000 }, "expired"],
     [{ failExchange: true }, "Reopen Connect WhatsApp"],
   ])("rejects incomplete or unauthorized provider responses", async (options, message) => {
     const { writes } = mockMeta(options);
     await expect(authorizeWhatsAppSignup(input, config)).rejects.toThrow(message);
     expect(writes).toHaveLength(0);
+  });
+
+  it.each([
+    { managementIds: null, messagingIds: ["123"] },
+    { managementIds: ["123"], messagingIds: null },
+    { managementIds: null, messagingIds: null },
+    { managementIds: ["123", "999"], messagingIds: ["123", "999"] },
+  ])(
+    "verifies the explicitly selected account when granular targets are broad or include other accounts",
+    async (options) => {
+      const { request } = mockMeta(options);
+      const trace: import("@/lib/comm/whatsapp-signup").SignupTrace = { passed: [] };
+      const result = await authorizeWhatsAppSignup(input, config, undefined, trace);
+      expect(result.account).toMatchObject({ waba: "123", phone: "345" });
+      expect(request.mock.calls.some(([url]) => new URL(url).pathname.endsWith("/123"))).toBe(true);
+      expect(trace).toMatchObject({
+        tokenType: "SYSTEM_USER",
+        candidateCount: 1,
+        selectedCount: 1,
+        phoneHint: true,
+      });
+      expect(trace.passed).toEqual([
+        "token",
+        "permissions",
+        "candidates",
+        "waba",
+        "phone",
+        "ownership",
+      ]);
+      expect(JSON.stringify(trace)).not.toContain("account-token");
+    },
+  );
+
+  it("rejects missing and ambiguous WABA selections before querying an asset", async () => {
+    mockMeta({ managementIds: null, messagingIds: null });
+    await expect(authorizeWhatsAppSignup({ ...input, wabas: [] }, config)).rejects.toThrow(
+      "did not identify",
+    );
+    mockMeta({ managementIds: ["123", "999"], messagingIds: null });
+    await expect(authorizeWhatsAppSignup({ ...input, wabas: [] }, config)).rejects.toThrow(
+      "multiple possible accounts",
+    );
+    mockMeta({ managementIds: ["123"], messagingIds: null });
+    await expect(authorizeWhatsAppSignup({ ...input, wabas: ["999"] }, config)).rejects.toThrow(
+      "not authorized",
+    );
+  });
+
+  it("verifies a phone on a later page using only Graph's cursor", async () => {
+    mockMeta({ phonePage: { ids: ["999"], after: "fixture-cursor" } });
+    await expect(authorizeWhatsAppSignup(input, config)).resolves.toMatchObject({
+      account: { phone: "345" },
+    });
+    await expect(authorizeWhatsAppSignup({ ...input, phone: undefined }, config)).rejects.toThrow(
+      "selected office number",
+    );
   });
 
   it("does not trust Coexistence or an ambiguous phone claimed by the browser", async () => {

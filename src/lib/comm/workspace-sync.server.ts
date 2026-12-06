@@ -18,6 +18,9 @@ export async function runScheduledSync(request: Request) {
   ) {
     return new Response("Unauthorized", { status: 401, headers });
   }
+  // A scheduler operator can verify the configured bearer without touching mailboxes or leases.
+  if (request.method === "HEAD") return new Response(null, { status: 204, headers });
+  const startedAt = Date.now();
   let token: string | null;
   try {
     const lease = await workspaceRpc(supabaseAdmin, "comm_begin_scheduled_sync", undefined);
@@ -51,6 +54,9 @@ export async function runScheduledSync(request: Request) {
       failures++;
     });
   let imported = 0;
+  let checkedMailboxes = 0;
+  let completedMailboxes = 0;
+  let eligibleInBatch = 0;
   let partialMailboxes = 0;
   let busyMailboxes = 0;
   try {
@@ -69,16 +75,19 @@ export async function runScheduledSync(request: Request) {
       .limit(12)
       .abortSignal(AbortSignal.timeout(5000));
     if (error) throw error;
+    eligibleInBatch = accounts?.length ?? 0;
     for (let offset = 0; offset < (accounts?.length ?? 0); offset += 4) {
       if (Date.now() >= deadline) break;
       const batchDeadline = Math.min(deadline, Date.now() + mailboxAttemptMs);
       await Promise.all(
         (accounts ?? []).slice(offset, offset + 4).map(async (account) => {
+          checkedMailboxes++;
           try {
             const result = await syncMailbox(account.id, batchDeadline);
             imported += result.imported;
             if (result.partial) partialMailboxes++;
             if (result.skipped) busyMailboxes++;
+            else if (!result.partial) completedMailboxes++;
           } catch {
             failures++;
           }
@@ -100,13 +109,23 @@ export async function runScheduledSync(request: Request) {
     // Still return structured diagnostics if the database cannot save the heartbeat.
   }
   if (!heartbeatRecorded) failures++;
-  if (failures)
-    console.warn("Communications scheduler completed with failures", {
-      failures,
-      heartbeatRecorded,
-    });
-  return Response.json(
-    { imported, recovered, media, partialMailboxes, busyMailboxes, failures, heartbeatRecorded },
-    { status: failures ? 503 : 200, headers },
-  );
+  const summary = {
+    imported,
+    recovered,
+    media,
+    checkedMailboxes,
+    completedMailboxes,
+    partialMailboxes,
+    busyMailboxes,
+    deferredInBatch: eligibleInBatch - checkedMailboxes,
+    failures,
+    heartbeatRecorded,
+    elapsedMs: Date.now() - startedAt,
+  };
+  if (failures) {
+    console.warn("Communications scheduler completed with failures", summary);
+  } else {
+    console.info("Communications scheduler completed", summary);
+  }
+  return Response.json(summary, { status: failures ? 503 : 200, headers });
 }

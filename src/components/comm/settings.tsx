@@ -62,7 +62,11 @@ import {
   WhatsAppSdkError,
   type SignupBrowserStep,
 } from "@/lib/comm/whatsapp-signup.browser";
-import type { WhatsAppSignupInput } from "@/lib/comm/whatsapp-signup";
+import {
+  signupChecks,
+  type SignupTrace,
+  type WhatsAppSignupInput,
+} from "@/lib/comm/whatsapp-signup";
 
 const DEFAULT_MAIL_SERVER = {
   host: "premium149.web-hosting.com",
@@ -310,8 +314,18 @@ export function CommunicationSettings() {
                     <div className="space-y-1">
                       <StatusPill a={account} />
                       <div className="text-xs text-muted-foreground">
-                        Last synced <TimeAgo date={account.last_synced_at} />
+                        Last completed sync <TimeAgo date={account.last_synced_at} />
                       </div>
+                      {account.last_mailbox_attempt_at && (
+                        <div className="text-xs text-muted-foreground">
+                          Last attempt <TimeAgo date={account.last_mailbox_attempt_at} />
+                        </div>
+                      )}
+                      {account.status === "connected" && account.sync_status === "partial" && (
+                        <p className="text-xs text-muted-foreground">
+                          Partial progress saved. The next run will continue.
+                        </p>
+                      )}
                       {account.last_error && (
                         <p className="break-words text-xs text-destructive">{account.last_error}</p>
                       )}
@@ -613,6 +627,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
   const [trace, setTrace] = useState<SignupBrowserStep[]>([]);
   const [exchange, setExchange] = useState<boolean | null>(null);
   const [registered, setRegistered] = useState<boolean | null>(null);
+  const [signupDetails, setSignupDetails] = useState<SignupTrace>();
   const [failure, setFailure] = useState<string | null>(null);
   const authorizing = busy === "opening" || busy === "waiting" || busy === "processing";
   const connecting = busy === "connecting" || busy === "verifying";
@@ -637,6 +652,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
     try {
       const result = await Promise.race([connect({ data, signal: controller.signal }), timeout]);
       setExchange(result.codeExchanged);
+      setSignupDetails(result.diagnostics);
       setRegistered(result.ok);
       if (!result.ok) {
         setFailure(result.failure ?? "connection");
@@ -675,6 +691,7 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
     setFailure(null);
     setExchange(null);
     setRegistered(null);
+    setSignupDetails(undefined);
     setTrace([]);
     setBusy("opening");
     let stopped = false;
@@ -824,7 +841,41 @@ function OfficeWhatsApp({ account }: { account: CommAccount | undefined }) {
               <li>
                 Account saved: {registered === null ? "Unconfirmed" : registered ? "Yes" : "No"}
               </li>
-              {failure && <li>Last failure: {failure}</li>}
+              {signupDetails &&
+                Object.entries(signupChecks)
+                  .filter(([check]) => check !== "saved")
+                  .map(([check, label]) => (
+                    <li key={check}>
+                      {label}:{" "}
+                      {signupDetails.passed.some((passed) => passed === check)
+                        ? "Yes"
+                        : signupDetails.failure === check
+                          ? "Failed"
+                          : "Unconfirmed"}
+                    </li>
+                  ))}
+              {signupDetails?.tokenType && <li>Token type: {signupDetails.tokenType}</li>}
+              {signupDetails?.managementTargets && (
+                <li>Management targets: {signupDetails.managementTargets}</li>
+              )}
+              {signupDetails?.messagingTargets && (
+                <li>Messaging targets: {signupDetails.messagingTargets}</li>
+              )}
+              {signupDetails?.candidateCount !== undefined && (
+                <li>Candidate accounts: {signupDetails.candidateCount}</li>
+              )}
+              {signupDetails?.selectedCount !== undefined && (
+                <li>
+                  Account hints: {signupDetails.selectedCount} · Phone hint:{" "}
+                  {signupDetails.phoneHint ? "Yes" : "No"}
+                </li>
+              )}
+              {failure && (
+                <li>
+                  Last failure:{" "}
+                  {signupDetails?.failure ? signupChecks[signupDetails.failure] : failure}
+                </li>
+              )}
             </ul>
           </details>
         )}
@@ -922,10 +973,18 @@ function MailboxStatus({ a }: { a: CommAccount }) {
         <dd className="break-words">
           {String(s["imap_host"])} (IMAP {String(s["imap_port"])}, SMTP {String(s["smtp_port"])})
         </dd>
-        <dt className="text-muted-foreground">Last sync</dt>
+        <dt className="text-muted-foreground">Last completed sync</dt>
         <dd>
           <TimeAgo date={a.last_synced_at} />
-          {a.sync_status === "syncing" ? " · syncing…" : ""}
+          {a.sync_status === "syncing"
+            ? " · syncing…"
+            : a.sync_status === "partial"
+              ? " · partial progress saved"
+              : ""}
+        </dd>
+        <dt className="text-muted-foreground">Last attempt</dt>
+        <dd>
+          <TimeAgo date={a.last_mailbox_attempt_at ?? null} />
         </dd>
         <dt className="text-muted-foreground">Sent folder</dt>
         <dd>{String(s["sent_folder"] ?? "Not found yet")}</dd>

@@ -80,6 +80,7 @@ export function employeeMetaTarget(path: string, account: EmployeeMeta) {
   const [endpoint, query] = path.split("?", 2);
   let resource: string;
   if (endpoint === "/phone_number") resource = account.phone;
+  else if (endpoint === "/waba") resource = account.waba;
   else if (endpoint === "/messages" || endpoint === "/smb_app_data" || endpoint === "/register")
     resource = account.phone + endpoint;
   else if (

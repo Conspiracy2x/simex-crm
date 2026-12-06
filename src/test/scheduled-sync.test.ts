@@ -54,6 +54,36 @@ it("rejects an unauthorized request before any database work", async () => {
   expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
+it("checks the scheduler bearer without taking a lease on HEAD", async () => {
+  for (const [authorization, status] of [
+    [`Bearer ${secret}`, 204],
+    ["Bearer wrong-secret", 401],
+  ] as const) {
+    const response = await runScheduledSync(
+      new Request(request().url, { method: "HEAD", headers: { authorization } }),
+    );
+    expect(response.status).toBe(status);
+  }
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect(mocks.syncMailbox).not.toHaveBeenCalled();
+});
+
+it("distinguishes a saved partial pass from completed mailboxes in scheduler output", async () => {
+  mocks.accounts = [{ id: "company" }, { id: "finance" }];
+  mocks.rpc.mockResolvedValueOnce({ data: "lease", error: null });
+  mocks.rpc.mockResolvedValueOnce({ data: true, error: null });
+  mocks.syncMailbox.mockResolvedValueOnce({ imported: 1, partial: true, skipped: false });
+  const response = await runScheduledSync(request(`Bearer ${secret}`));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    checkedMailboxes: 2,
+    completedMailboxes: 1,
+    partialMailboxes: 1,
+    deferredInBatch: 0,
+    heartbeatRecorded: true,
+  });
+});
+
 it("skips a concurrent invocation without running providers or writing a heartbeat", async () => {
   mocks.rpc.mockResolvedValueOnce({ data: null, error: null });
   const response = await runScheduledSync(request(`Bearer ${secret}`));

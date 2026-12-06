@@ -14,6 +14,32 @@ export const whatsappSignupInput = z.object({
 export type WhatsAppSignupInput = z.infer<typeof whatsappSignupInput>;
 export type WhatsAppSignupConfig = { appId: string; configId: string; version: string };
 
+export const signupChecks = {
+  token: "Token validated",
+  permissions: "Required permissions verified",
+  candidates: "WABA candidates resolved",
+  waba: "Selected WABA verified",
+  phone: "Selected phone resolved",
+  ownership: "Phone ownership verified",
+  coexistence: "Coexistence verified",
+  webhook: "Webhook subscription verified",
+  encryption: "Credentials encrypted",
+  saved: "Account saved",
+} as const;
+
+export type SignupCheck = keyof typeof signupChecks;
+export type SignupTargetState = "omitted" | "empty" | "restricted";
+export type SignupTrace = {
+  passed: SignupCheck[];
+  failure?: SignupCheck;
+  tokenType?: "USER" | "SYSTEM_USER" | "BUSINESS" | "OTHER";
+  managementTargets?: SignupTargetState;
+  messagingTargets?: SignupTargetState;
+  candidateCount?: number;
+  selectedCount?: number;
+  phoneHint?: boolean;
+};
+
 const metaOrigins = new Set([
   "https://www.facebook.com",
   "https://web.facebook.com",
@@ -30,6 +56,7 @@ const signupSession = z.object({
   phone_number_id: assetId.optional(),
   messaging_account_ids: z.array(assetId).max(25).optional(),
   waba_id: assetId.optional(),
+  waba_ids: z.array(assetId).max(25).optional(),
   is_on_biz_app: z.boolean().optional(),
 });
 export function readWhatsAppSignupEvent(origin: string, raw: unknown) {
@@ -55,7 +82,7 @@ export function readWhatsAppSignupEvent(origin: string, raw: unknown) {
   return {
     event: "finish" as const,
     phone: data.phone_number_id,
-    wabas: data.messaging_account_ids ?? (data.waba_id ? [data.waba_id] : []),
+    wabas: data.messaging_account_ids ?? data.waba_ids ?? (data.waba_id ? [data.waba_id] : []),
     coexistence: data.is_on_biz_app ?? event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING",
   };
 }

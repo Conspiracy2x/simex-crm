@@ -58,9 +58,12 @@ import {
   latestLocationsQueryOptions,
   pagedMapLeadsOptions,
   territoriesQueryOptions,
+  useLead,
   type LeadFilters,
 } from "@/hooks/use-leads";
 import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
+import { SecuredProjectsSummary } from "@/components/crm/secured-projects-summary";
+import { LockedInIndicator } from "@/components/crm/lead-lock-in";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadFormDialog } from "@/components/crm/lead-form";
@@ -220,10 +223,18 @@ function MapPage() {
     () => mapLeadRows.filter((l) => matchesMapPriority(l.priority, priorities)),
     [mapLeadRows, priorities],
   );
-  const mapped = useMemo(
-    () => leads.filter((l) => l.latitude != null && l.longitude != null),
-    [leads],
-  );
+  const selectedLead = useLead(panel?.kind === "lead" ? panel.id : null).data?.lead;
+  const mapped = useMemo(() => {
+    const rows = leads.filter((lead) => lead.latitude != null && lead.longitude != null);
+    if (
+      selectedLead?.latitude != null &&
+      selectedLead.longitude != null &&
+      !rows.some((lead) => lead.id === selectedLead.id)
+    )
+      rows.push(selectedLead);
+    return rows;
+  }, [leads, selectedLead]);
+
   const unmapped = useMemo(() => leads.filter((l) => l.latitude == null), [leads]);
   const mapLeads = useMemo(
     () =>
@@ -237,6 +248,7 @@ function MapPage() {
                 lng: l.longitude,
                 status: l.status,
                 priority: l.priority,
+                lockedIn: l.locked_in_value != null,
               },
             ]
           : [],
@@ -448,6 +460,7 @@ function MapPage() {
   }
   function refresh() {
     void qc.invalidateQueries({ queryKey: ["leads"] });
+    void qc.invalidateQueries({ queryKey: ["secured-projects"] });
     void qc.invalidateQueries({ queryKey: ["territories"] });
     void qc.invalidateQueries({ queryKey: ["locations"] });
     void qc.invalidateQueries({ queryKey: ["map-activities"] });
@@ -572,6 +585,7 @@ function MapPage() {
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                     <div>
                       <LeadHeading lead={l} />
+                      <LockedInIndicator lead={l} />
                     </div>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                       {leadCode(l.lead_number)}
@@ -928,6 +942,19 @@ function MapPage() {
               })}
             </div>
           </div>
+          {mode === "browse" && (
+            <div className="pointer-events-none absolute inset-x-3 bottom-8 z-20 flex md:justify-end">
+              <div className="pointer-events-auto min-w-0 max-w-full">
+                <SecuredProjectsSummary
+                  onLocate={(id, latitude, longitude) => {
+                    setLayers((previous) => ({ ...previous, leads: true }));
+                    openLead(id);
+                    mapRef.current?.flyTo(latitude, longitude, 16);
+                  }}
+                />
+              </div>
+            </div>
+          )}
           {mode === "pick" && (
             <div className="absolute bottom-8 left-3 right-3 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">
               <Crosshair className="size-4 shrink-0 text-primary" />

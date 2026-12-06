@@ -24,11 +24,12 @@ function leadIcon(
   status: CrmMapProps["leads"][number]["status"],
   priority: string,
   selected: boolean,
+  lockedIn = false,
 ) {
   const color = statusMeta(status).color;
   return L.divIcon({
     className: "",
-    html: `<div class="simex-pin${selected ? " is-selected" : ""}" style="background:${color}"><span>${PRIORITY_MARK[priority] ?? ""}</span></div>`,
+    html: `<div class="simex-pin${selected ? " is-selected" : ""}" style="background:${color}"><span>${PRIORITY_MARK[priority] ?? ""}</span>${lockedIn ? '<span class="simex-pin-lock" aria-hidden="true"><svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="8" height="6" rx="1"/><path d="M6 7V5a2 2 0 0 1 4 0v2"/></svg></span>' : ""}</div>`,
     iconSize: [26, 26],
     iconAnchor: [13, 26],
   });
@@ -168,11 +169,14 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     leadMarkers.current.clear();
     const markers = props.leads.map((l) => {
       const mk = L.marker([l.lat, l.lng], {
-        icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId),
-        title: l.name,
+        icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId, l.lockedIn),
+        title: l.lockedIn ? `${l.name} · Locked In` : l.name,
         keyboard: true,
       });
-      mk.bindTooltip(textTip(l.name), { direction: "top", offset: [0, -24] });
+      mk.bindTooltip(textTip(l.lockedIn ? `${l.name} · Locked In` : l.name), {
+        direction: "top",
+        offset: [0, -24],
+      });
       mk.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.id);
@@ -192,7 +196,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       if (!id) continue;
       const mk = leadMarkers.current.get(id);
       const l = byId.get(id);
-      if (mk && l) mk.setIcon(leadIcon(l.status, l.priority, id === props.selectedLeadId));
+      if (mk && l)
+        mk.setIcon(leadIcon(l.status, l.priority, id === props.selectedLeadId, l.lockedIn));
     }
     prevSel.current = props.selectedLeadId ?? null;
   }, [props.selectedLeadId, props.leads]);

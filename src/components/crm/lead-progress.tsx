@@ -35,6 +35,21 @@ export function LeadProgress({
       toast.error(error.message);
     } else {
       invalidate(lead.id);
+      if (p === 100 && lead.locked_in_value == null && lead.status !== "lost") {
+        const { data } = await supabase
+          .from("leads")
+          .select("locked_in_value,estimated_value")
+          .eq("id", lead.id)
+          .maybeSingle();
+        if (data?.locked_in_value != null) {
+          toast.success("Project locked in successfully. Secured business value updated.");
+          return;
+        }
+        if (data && !(Number(data.estimated_value) > 0)) {
+          toast.info("Progress saved. Enter a positive project value to lock in this project.");
+          return;
+        }
+      }
       toast.success("Progress saved");
     }
   }

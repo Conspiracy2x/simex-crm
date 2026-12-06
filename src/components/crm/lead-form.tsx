@@ -243,7 +243,7 @@ export function LeadFormDialog({
     if (busy || gpsPending || location.kind !== "ready") return;
     const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
-    if (value !== null && (Number.isNaN(value) || value < 0))
+    if (value !== null && (!Number.isFinite(value) || value < 0))
       return void toast.error("Estimated value must be a positive number");
 
     setBusy(true);
@@ -283,9 +283,18 @@ export function LeadFormDialog({
         boq_notes: f.boq_notes.trim() || null,
       };
       if (editing && lead) {
-        const { error } = await supabase.from("leads").update(payload).eq("id", lead.id);
+        const { data, error } = await supabase
+          .from("leads")
+          .update(payload)
+          .eq("id", lead.id)
+          .select("locked_in_value")
+          .maybeSingle();
         if (error) throw error;
-        toast.success("Lead updated");
+        toast.success(
+          lead.locked_in_value == null && data?.locked_in_value != null
+            ? "Project locked in successfully. Secured business value updated."
+            : "Lead updated",
+        );
         invalidate(lead.id);
         onSaved?.(lead.id, point);
       } else {

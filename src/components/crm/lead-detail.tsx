@@ -1,4 +1,5 @@
 import { LeadHeading } from "./lead-heading";
+import { LeadLockIn } from "./lead-lock-in";
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
 import { LeadCommunications } from "@/components/comm/lead-communications";
@@ -367,6 +368,7 @@ function LeadDetailInner({
           </DropdownMenu>
         </div>
         <LeadProgress lead={lead} editable={canEdit} details />
+        <LeadLockIn lead={lead} editable={canEdit} manager={isMgr} />
         {pending && (
           <div className="mt-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
             <p className="font-medium">
@@ -881,6 +883,8 @@ function LeadDetailInner({
             <AlertDialogDescription>
               The lead is hidden from everyone and its open tasks are cancelled. History stays in
               the audit log.
+              {lead.locked_in_value != null &&
+                " Deleting this lead removes its locked-in value from the secured business total."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

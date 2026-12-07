@@ -21,6 +21,7 @@ import { Route as AuthenticatedAppApprovalsRouteImport } from './routes/_authent
 import { Route as AuthenticatedAppAttendanceRouteImport } from './routes/_authenticated/_app/attendance'
 import { Route as AuthenticatedAppAuditRouteImport } from './routes/_authenticated/_app/audit'
 import { Route as AuthenticatedAppFilesRouteImport } from './routes/_authenticated/_app/files'
+import { Route as AuthenticatedAppLeadsLogRouteImport } from './routes/_authenticated/_app/leads-log'
 import { Route as AuthenticatedAppMapRouteImport } from './routes/_authenticated/_app/map'
 import { Route as AuthenticatedAppMembersRouteImport } from './routes/_authenticated/_app/members'
 import { Route as AuthenticatedAppNotesRouteImport } from './routes/_authenticated/_app/notes'
@@ -103,6 +104,12 @@ const AuthenticatedAppFilesRoute = AuthenticatedAppFilesRouteImport.update({
   path: '/files',
   getParentRoute: () => AuthenticatedAppRouteRoute,
 } as any)
+const AuthenticatedAppLeadsLogRoute =
+  AuthenticatedAppLeadsLogRouteImport.update({
+    id: '/leads-log',
+    path: '/leads-log',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
 const AuthenticatedAppMapRoute = AuthenticatedAppMapRouteImport.update({
   id: '/map',
   path: '/map',
@@ -233,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/attendance': typeof AuthenticatedAppAttendanceRoute
   '/audit': typeof AuthenticatedAppAuditRoute
   '/files': typeof AuthenticatedAppFilesRoute
+  '/leads-log': typeof AuthenticatedAppLeadsLogRoute
   '/map': typeof AuthenticatedAppMapRoute
   '/members': typeof AuthenticatedAppMembersRoute
   '/notes': typeof AuthenticatedAppNotesRoute
@@ -266,6 +274,7 @@ export interface FileRoutesByTo {
   '/attendance': typeof AuthenticatedAppAttendanceRoute
   '/audit': typeof AuthenticatedAppAuditRoute
   '/files': typeof AuthenticatedAppFilesRoute
+  '/leads-log': typeof AuthenticatedAppLeadsLogRoute
   '/map': typeof AuthenticatedAppMapRoute
   '/members': typeof AuthenticatedAppMembersRoute
   '/notes': typeof AuthenticatedAppNotesRoute
@@ -302,6 +311,7 @@ export interface FileRoutesById {
   '/_authenticated/_app/attendance': typeof AuthenticatedAppAttendanceRoute
   '/_authenticated/_app/audit': typeof AuthenticatedAppAuditRoute
   '/_authenticated/_app/files': typeof AuthenticatedAppFilesRoute
+  '/_authenticated/_app/leads-log': typeof AuthenticatedAppLeadsLogRoute
   '/_authenticated/_app/map': typeof AuthenticatedAppMapRoute
   '/_authenticated/_app/members': typeof AuthenticatedAppMembersRoute
   '/_authenticated/_app/notes': typeof AuthenticatedAppNotesRoute
@@ -337,6 +347,7 @@ export interface FileRouteTypes {
     | '/attendance'
     | '/audit'
     | '/files'
+    | '/leads-log'
     | '/map'
     | '/members'
     | '/notes'
@@ -370,6 +381,7 @@ export interface FileRouteTypes {
     | '/attendance'
     | '/audit'
     | '/files'
+    | '/leads-log'
     | '/map'
     | '/members'
     | '/notes'
@@ -405,6 +417,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_app/attendance'
     | '/_authenticated/_app/audit'
     | '/_authenticated/_app/files'
+    | '/_authenticated/_app/leads-log'
     | '/_authenticated/_app/map'
     | '/_authenticated/_app/members'
     | '/_authenticated/_app/notes'
@@ -523,6 +536,13 @@ declare module '@tanstack/react-router' {
       path: '/files'
       fullPath: '/files'
       preLoaderRoute: typeof AuthenticatedAppFilesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/leads-log': {
+      id: '/_authenticated/_app/leads-log'
+      path: '/leads-log'
+      fullPath: '/leads-log'
+      preLoaderRoute: typeof AuthenticatedAppLeadsLogRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
     '/_authenticated/_app/map': {
@@ -680,6 +700,7 @@ interface AuthenticatedAppRouteRouteChildren {
   AuthenticatedAppAttendanceRoute: typeof AuthenticatedAppAttendanceRoute
   AuthenticatedAppAuditRoute: typeof AuthenticatedAppAuditRoute
   AuthenticatedAppFilesRoute: typeof AuthenticatedAppFilesRoute
+  AuthenticatedAppLeadsLogRoute: typeof AuthenticatedAppLeadsLogRoute
   AuthenticatedAppMapRoute: typeof AuthenticatedAppMapRoute
   AuthenticatedAppMembersRoute: typeof AuthenticatedAppMembersRoute
   AuthenticatedAppNotesRoute: typeof AuthenticatedAppNotesRoute
@@ -706,6 +727,7 @@ const AuthenticatedAppRouteRouteChildren: AuthenticatedAppRouteRouteChildren = {
   AuthenticatedAppAttendanceRoute: AuthenticatedAppAttendanceRoute,
   AuthenticatedAppAuditRoute: AuthenticatedAppAuditRoute,
   AuthenticatedAppFilesRoute: AuthenticatedAppFilesRoute,
+  AuthenticatedAppLeadsLogRoute: AuthenticatedAppLeadsLogRoute,
   AuthenticatedAppMapRoute: AuthenticatedAppMapRoute,
   AuthenticatedAppMembersRoute: AuthenticatedAppMembersRoute,
   AuthenticatedAppNotesRoute: AuthenticatedAppNotesRoute,

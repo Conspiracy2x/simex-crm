@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -16,7 +16,7 @@ import {
 } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { PageBody, PageHeader } from "@/components/crm/app-shell";
-import { ErrorState, Loading, NONE, fmtDate } from "@/components/crm/common";
+import { ErrorState, Loading, NONE } from "@/components/crm/common";
 import {
   Select,
   SelectContent,
@@ -35,11 +35,9 @@ import {
 import { useMe } from "@/hooks/use-me";
 import { useTeams } from "@/hooks/use-directory";
 import {
-  ACTIVITY_LABEL,
   LEAD_STATUSES,
   formatMoney,
   priorityLabel,
-  type ActivityType,
   type LeadPriority,
   type LeadStatus,
 } from "@/lib/crm";
@@ -82,15 +80,6 @@ type Summary = {
   by_priority: { priority: LeadPriority; count: number }[];
   by_team: { team_id: string | null; team: string; count: number; won: number; lost: number }[];
   by_employee: { user_id: string | null; name: string; count: number; won: number; lost: number }[];
-  recent_activities: {
-    id: string;
-    type: ActivityType;
-    description: string;
-    occurred_at: string;
-    lead_id: string;
-    lead_name: string;
-    user_name: string | null;
-  }[];
 };
 
 const PERIODS = [
@@ -297,68 +286,39 @@ function Reports() {
                 </Chart>
               </div>
             )}
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="rounded-xl border bg-card">
-                <p className="border-b p-4 font-semibold">Conversion performance</p>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Owner</TableHead>
-                      <TableHead className="text-right">Leads</TableHead>
-                      <TableHead className="text-right">Won</TableHead>
-                      <TableHead className="text-right">Lost</TableHead>
-                      <TableHead className="text-right">Win rate</TableHead>
+            <div className="rounded-xl border bg-card">
+              <p className="border-b p-4 font-semibold">Conversion performance</p>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Owner</TableHead>
+                    <TableHead className="text-right">Leads</TableHead>
+                    <TableHead className="text-right">Won</TableHead>
+                    <TableHead className="text-right">Lost</TableHead>
+                    <TableHead className="text-right">Win rate</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {d.by_employee.map((e) => (
+                    <TableRow key={e.user_id ?? "none"}>
+                      <TableCell className="text-sm">{e.name}</TableCell>
+                      <TableCell className="text-right tabular-nums">{e.count}</TableCell>
+                      <TableCell className="text-right tabular-nums">{e.won}</TableCell>
+                      <TableCell className="text-right tabular-nums">{e.lost}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {rate(e.won, e.lost)}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {d.by_employee.map((e) => (
-                      <TableRow key={e.user_id ?? "none"}>
-                        <TableCell className="text-sm">{e.name}</TableCell>
-                        <TableCell className="text-right tabular-nums">{e.count}</TableCell>
-                        <TableCell className="text-right tabular-nums">{e.won}</TableCell>
-                        <TableCell className="text-right tabular-nums">{e.lost}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {rate(e.won, e.lost)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {d.by_employee.length === 0 && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={5}
-                          className="text-center text-sm text-muted-foreground"
-                        >
-                          No data.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-              <div className="rounded-xl border bg-card">
-                <p className="border-b p-4 font-semibold">Recent activities</p>
-                <div className="divide-y">
-                  {d.recent_activities.map((a) => (
-                    <div key={a.id} className="p-3 text-sm">
-                      <span className="font-medium">{ACTIVITY_LABEL[a.type]}</span> ·{" "}
-                      <Link
-                        to="/leads/$leadId"
-                        params={{ leadId: a.lead_id }}
-                        className="text-primary hover:underline"
-                      >
-                        {a.lead_name}
-                      </Link>
-                      <p className="text-muted-foreground">{a.description}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {a.user_name ?? "—"} · {fmtDate(a.occurred_at, true)}
-                      </p>
-                    </div>
                   ))}
-                  {d.recent_activities.length === 0 && (
-                    <p className="p-6 text-center text-sm text-muted-foreground">No activity.</p>
+                  {d.by_employee.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
+                        No data.
+                      </TableCell>
+                    </TableRow>
                   )}
-                </div>
-              </div>
+                </TableBody>
+              </Table>
             </div>
           </>
         )}

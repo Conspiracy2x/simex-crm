@@ -98,7 +98,7 @@ export function LeadLockIn({
         if (error.code === "40001") invalidate(lead.id);
         return;
       }
-      invalidate(lead.id);
+      await invalidate(lead.id);
       toast.success(
         action === "lock"
           ? "Project locked in successfully. Secured business value updated."

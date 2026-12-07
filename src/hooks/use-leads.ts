@@ -70,6 +70,7 @@ export function applyLeadFilters<Q extends LeadFilterQuery<Q>>(q: Q, f: LeadFilt
 export function mapLeadsQueryOptions(f: LeadFilters) {
   return queryOptions({
     queryKey: ["leads", "map", f],
+    refetchOnWindowFocus: "always",
     queryFn: async () => {
       const q = applyLeadFilters(
         supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
@@ -88,6 +89,7 @@ export function pagedMapLeadsOptions(f: LeadFilters) {
   const size = 250;
   return infiniteQueryOptions({
     queryKey: ["leads", "map-viewport", f],
+    refetchOnWindowFocus: "always",
     initialPageParam: null as Pick<Lead, "updated_at" | "id"> | null,
     queryFn: async ({ pageParam, signal }) => {
       let query = applyLeadFilters(
@@ -124,6 +126,7 @@ export function leadsPageQueryOptions(
 ) {
   return queryOptions({
     queryKey: ["leads", "page", f, page, pageSize, sort],
+    refetchOnWindowFocus: "always",
     queryFn: async () => {
       const q = applyLeadFilters(
         supabase.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null),
@@ -143,6 +146,7 @@ export function leadsPageQueryOptions(
 export function leadQueryOptions(id: string) {
   return queryOptions({
     queryKey: ["lead", id],
+    refetchOnWindowFocus: "always",
     queryFn: async () => {
       const [{ data, error }, { data: access }] = await Promise.all([
         supabase.from("leads").select(LEAD_COLUMNS).eq("id", id).maybeSingle(),
@@ -161,14 +165,9 @@ export function useLead(id: string | null | undefined) {
 export function useInvalidateLead() {
   const qc = useQueryClient();
   return (id?: string) => {
-    void qc.invalidateQueries({ queryKey: ["leads"] });
-    void qc.invalidateQueries({ queryKey: ["tasks"] });
-    void qc.invalidateQueries({ queryKey: ["reports"] });
-    void qc.invalidateQueries({ queryKey: ["secured-projects"] });
-    if (id) {
-      void qc.invalidateQueries({ queryKey: ["lead", id] });
-      void qc.invalidateQueries({ queryKey: ["lead-detail", id] });
-    }
+    const keys = [["leads"], ["tasks"], ["reports"], ["secured-projects"], ["leads-log"]];
+    if (id) keys.push(["lead", id], ["lead-detail", id]);
+    return Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
   };
 }
 

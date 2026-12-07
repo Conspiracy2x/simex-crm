@@ -9,6 +9,7 @@ export type MapLead = {
   status: LeadStatus;
   priority: LeadPriority;
   lockedIn?: boolean;
+  category?: string | undefined;
 };
 export type MapTerritory = {
   id: string;

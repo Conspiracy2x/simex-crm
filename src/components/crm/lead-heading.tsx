@@ -1,10 +1,13 @@
+import { CompanyCategoryLabel } from "./company-category-label";
 import { cn } from "@/lib/utils";
 
 export function LeadHeading({
   lead,
   as: Heading = "span",
+  showCategory = false,
 }: {
-  lead: { name: string; company_name: string | null };
+  lead: { name: string; company_name: string | null; company_category_id?: string | null };
+  showCategory?: boolean;
   as?: "span" | "h1" | "h2";
 }) {
   const company = lead.company_name?.trim();
@@ -30,6 +33,7 @@ export function LeadHeading({
           {lead.name}
         </span>
       )}
+      {showCategory && <CompanyCategoryLabel id={lead.company_category_id ?? null} />}
     </>
   );
 }

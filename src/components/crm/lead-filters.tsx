@@ -82,11 +82,17 @@ export function LeadFilterFields({
   onChange,
   territories,
   showSearch = true,
+  showClear = true,
+  ownerOptions,
+  teamOptions,
 }: {
   value: LeadFilters;
   onChange: (f: LeadFilters) => void;
   territories: Territory[];
   showSearch?: boolean;
+  showClear?: boolean;
+  ownerOptions?: { id: string; name: string }[];
+  teamOptions?: { id: string; name: string }[];
 }) {
   const dateId = useId();
   const { data: teams = [] } = useTeams();
@@ -162,7 +168,7 @@ export function LeadFilterFields({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE}>Any team</SelectItem>
-            {teams.map((t) => (
+            {(teamOptions ?? teams).map((t) => (
               <SelectItem key={t.id} value={t.id}>
                 {t.name}
               </SelectItem>
@@ -182,9 +188,11 @@ export function LeadFilterFields({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE}>Anyone</SelectItem>
-            {owners.map((p) => (
+            {(
+              ownerOptions ?? owners.map((person) => ({ id: person.id, name: personName(person) }))
+            ).map((p) => (
               <SelectItem key={p.id} value={p.id}>
-                {personName(p)}
+                {p.name}
               </SelectItem>
             ))}
           </SelectContent>
@@ -244,7 +252,7 @@ export function LeadFilterFields({
         />
         Unassigned leads only
       </label>
-      {countActiveFilters(value) > 0 && (
+      {showClear && countActiveFilters(value) > 0 && (
         <Button variant="ghost" size="sm" className="w-full" onClick={() => onChange({})}>
           <X /> Clear filters
         </Button>

@@ -247,7 +247,7 @@ function LeadDetailInner({
               )}
             </div>
             <div className="mt-1">
-              <LeadHeading lead={lead} as={compact ? "h2" : "h1"} />
+              <LeadHeading showCategory lead={lead} as={compact ? "h2" : "h1"} />
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">

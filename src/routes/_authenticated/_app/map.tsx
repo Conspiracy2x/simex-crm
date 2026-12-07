@@ -1,19 +1,28 @@
 import {
   DEFAULT_MAP_LAYERS,
-  DEFAULT_PRIORITY_FILTERS,
   isMemberLayerVisible,
   isTaskLayerVisible,
-  matchesMapPriority,
   toggleMapCategory,
-  toggleMapPriority,
   type MapCategory,
 } from "@/lib/map-layer-rules";
 import {
-  MAP_CONTROL,
-  MAP_CONTROL_ACTIVE,
-  MapIconToolbar,
-  type MapToolbarKey,
-} from "@/components/crm/map-icon-toolbar";
+  MapButton,
+  MapCategoryRail,
+  MapMenu,
+  MapOptionPicker,
+  type CategoryMatch,
+} from "@/components/crm/map-floating-controls";
+import { BusinessRanges, BusinessSwitches } from "@/components/crm/map-business-filters";
+import { CompanyCategoryManager } from "@/components/crm/company-category-manager";
+import { useCompanyCategories } from "@/hooks/use-company-categories";
+import { categoryKey, UNCATEGORIZED } from "@/lib/company-categories";
+import {
+  activeLock,
+  hasMapPosition,
+  mapLeadPredicate,
+  toggleChoice,
+  type MapLeadFilters,
+} from "@/lib/map-lead-filters";
 import {
   MapCategoryPanel,
   type MemberRow,
@@ -25,14 +34,21 @@ import { memberZone } from "@/lib/territory-zone";
 import { isMemberLocationVisible } from "@/lib/member-location-visibility";
 import { useLocationClock } from "@/hooks/use-location-clock";
 import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import {
   Crosshair,
   Expand,
-  Filter,
+  SlidersHorizontal,
+  Users,
+  Network,
+  LockKeyhole,
+  ListFilter,
+  List,
+  Settings2,
+  UserCheck,
   Layers,
   Locate,
   Minus,
@@ -40,8 +56,6 @@ import {
   RefreshCw,
   Shrink,
   MapPinPlus,
-  PanelLeftClose,
-  PanelLeftOpen,
   ScanSearch,
   X,
   Search,
@@ -56,10 +70,8 @@ import { useMe } from "@/hooks/use-me";
 import { useOrgSettings, usePeople, useTeamsMap, personName } from "@/hooks/use-directory";
 import {
   latestLocationsQueryOptions,
-  pagedMapLeadsOptions,
+  allMapLeadsOptions,
   territoriesQueryOptions,
-  useLead,
-  type LeadFilters,
 } from "@/hooks/use-leads";
 import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
 import { SecuredProjectsSummary } from "@/components/crm/secured-projects-summary";
@@ -75,7 +87,6 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { initials, LEAD_STATUSES, leadCode } from "@/lib/crm";
 import { cn } from "@/lib/utils";
@@ -122,15 +133,13 @@ function MapPage() {
   const isMobile = useIsMobile(1024);
   const sheetDetails = useIsMobile(1280);
   const mapRef = useRef<CrmMapHandle>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
   const { data: org } = useOrgSettings();
   const { data: people = [] } = usePeople();
-  const [filters, setFilters] = useState<LeadFilters>({});
+  const [filters, setFilters] = useState<MapLeadFilters>({});
+  const categoriesQ = useCompanyCategories();
   const deferred = useDeferredValue(filters);
   const [layers, setLayers] = useState<MapLayers>(DEFAULT_MAP_LAYERS);
-  const [priorities, setPriorities] = useState(DEFAULT_PRIORITY_FILTERS);
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
-  const [iconsExpanded, setIconsExpanded] = useState(false);
   const [openCategory, setOpenCategory] = useState<MapCategory | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<{ kind: MapCategory; id: string } | null>(
     null,
@@ -141,18 +150,14 @@ function MapPage() {
   const [mode, setMode] = useState<MapMode>("browse");
   const [addOpen, setAddOpen] = useState(false);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [sideOpen, setSideOpen] = useState(true);
-  const [mobileSideOpen, setMobileSideOpen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [resultLimit, setResultLimit] = useState(80);
   const [cssFull, setCssFull] = useState(false);
   const [tab, setTab] = useState("results");
   const [style, setStyle] = useState<(typeof TILE_STYLES)[number]["id"]>("org");
 
-  const leadsQ = useInfiniteQuery(pagedMapLeadsOptions(deferred));
-  const mapLeadRows = useMemo(
-    () => leadsQ.data?.pages.flatMap((page) => page.rows) ?? [],
-    [leadsQ.data],
-  );
+  const leadsQ = useQuery(allMapLeadsOptions);
+  const mapLeadRows = leadsQ.data;
   const terrQ = useQuery(territoriesQueryOptions);
   const locQ = useQuery({
     ...latestLocationsQueryOptions,
@@ -177,16 +182,26 @@ function MapPage() {
 
   const taskQ = useQuery({
     queryKey: ["map-tasks"],
-    enabled: !!layers.tasks || !!layers.siteVisits,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tasks")
-        .select("*, lead:leads!tasks_lead_id_fkey(id,name,latitude,longitude)")
-        .in("status", ["pending", "in_progress"])
-        .order("due_at", { nullsFirst: false })
-        .limit(1000);
-      if (error) throw error;
-      return data ?? [];
+    enabled: !!layers.tasks || !!layers.siteVisits || !!filters.followUps?.length,
+    queryFn: async ({ signal }) => {
+      const size = 500;
+      const base = () =>
+        supabase
+          .from("tasks")
+          .select("*, lead:leads!tasks_lead_id_fkey(id,name,latitude,longitude)")
+          .in("status", ["pending", "in_progress"]);
+      let cursor: string | undefined;
+      const rows: NonNullable<Awaited<ReturnType<typeof base>>["data"]> = [];
+      for (;;) {
+        let query = base();
+        if (cursor) query = query.gt("id", cursor);
+        const { data, error } = await query.order("id").limit(size).abortSignal(signal);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < size) break;
+        cursor = data.at(-1)!.id;
+      }
+      return rows.sort((left, right) => (left.due_at ?? "z").localeCompare(right.due_at ?? "z"));
     },
   });
   const taskMarkers = useMemo(
@@ -214,46 +229,110 @@ function MapPage() {
   }, [search.lead]);
 
   useEffect(() => {
-    const onFs = () => setFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
+    if (!cssFull) return;
+    function exit(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector('[role="dialog"]')
+      ) {
+        setCssFull(false);
+      }
+    }
+    window.addEventListener("keydown", exit);
+    return () => window.removeEventListener("keydown", exit);
+  }, [cssFull]);
 
-  const leads = useMemo(
-    () => mapLeadRows.filter((l) => matchesMapPriority(l.priority, priorities)),
-    [mapLeadRows, priorities],
+  const currentTime = useLocationClock(EMPTY_LOCATIONS);
+  const filterTime = deferred.recent || deferred.followUps?.length ? currentTime : 0;
+  const followUpTasks = useMemo(() => {
+    const dates = new Map<string, string[]>();
+    for (const task of taskQ.data ?? []) {
+      if (task.kind === "site_visit" || !task.lead_id || !task.due_at) continue;
+      const list = dates.get(task.lead_id) ?? [];
+      list.push(task.due_at);
+      dates.set(task.lead_id, list);
+    }
+    return dates;
+  }, [taskQ.data]);
+
+  const availableCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const lead of mapLeadRows ?? []) {
+      if (!hasMapPosition(lead)) continue;
+      const id = categoryKey(lead.company_category_id);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }, [mapLeadRows]);
+
+  // Drop selections that no longer have any accessible, mappable leads.
+  useEffect(() => {
+    if (!leadsQ.isSuccess) return;
+    setFilters((previous) => {
+      if (!previous.categories?.length) return previous;
+      const categories = previous.categories.filter((id) => availableCounts.has(id));
+      return categories.length === previous.categories.length
+        ? previous
+        : { ...previous, categories };
+    });
+  }, [availableCounts, leadsQ.isSuccess]);
+
+  const eligibleLeads = useMemo(() => {
+    const match = mapLeadPredicate(deferred, filterTime, followUpTasks, true);
+    return (mapLeadRows ?? []).filter(match);
+  }, [mapLeadRows, deferred, filterTime, followUpTasks]);
+  const leads = useMemo(() => {
+    const ids = new Set(deferred.categories);
+    return ids.size
+      ? eligibleLeads.filter((lead) => ids.has(categoryKey(lead.company_category_id)))
+      : eligibleLeads;
+  }, [eligibleLeads, deferred.categories]);
+  const categoryMetadata = useMemo(
+    () => new Map(categoriesQ.data?.map((item) => [item.id, item])),
+    [categoriesQ.data],
   );
-  const selectedLead = useLead(panel?.kind === "lead" ? panel.id : null).data?.lead;
-  const mapped = useMemo(() => {
-    const rows = leads.filter((lead) => lead.latitude != null && lead.longitude != null);
-    if (
-      selectedLead?.latitude != null &&
-      selectedLead.longitude != null &&
-      !rows.some((lead) => lead.id === selectedLead.id)
-    )
-      rows.push(selectedLead);
-    return rows;
-  }, [leads, selectedLead]);
-
-  const unmapped = useMemo(() => leads.filter((l) => l.latitude == null), [leads]);
+  const categoryOptions = useMemo((): CategoryMatch[] => {
+    const matching = new Map<string, number>();
+    for (const lead of eligibleLeads) {
+      if (!hasMapPosition(lead)) continue;
+      const id = categoryKey(lead.company_category_id);
+      matching.set(id, (matching.get(id) ?? 0) + 1);
+    }
+    const list: CategoryMatch[] = (categoriesQ.data ?? [])
+      .filter((item) => availableCounts.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        icon: item.icon,
+        count: matching.get(item.id) ?? 0,
+      }));
+    if (availableCounts.has(UNCATEGORIZED)) {
+      list.push({
+        id: UNCATEGORIZED,
+        name: "Uncategorized",
+        count: matching.get(UNCATEGORIZED) ?? 0,
+      });
+    }
+    return list;
+  }, [categoriesQ.data, eligibleLeads, availableCounts]);
+  const mapped = useMemo(() => leads.filter(hasMapPosition), [leads]);
+  const unmapped = useMemo(() => leads.filter((lead) => !hasMapPosition(lead)), [leads]);
   const mapLeads = useMemo(
     () =>
-      mapped.flatMap((l) =>
-        l.latitude != null && l.longitude != null
-          ? [
-              {
-                id: l.id,
-                name: l.name,
-                lat: l.latitude,
-                lng: l.longitude,
-                status: l.status,
-                priority: l.priority,
-                lockedIn: l.locked_in_value != null,
-              },
-            ]
-          : [],
-      ),
-    [mapped],
+      mapped.map((lead) => ({
+        id: lead.id,
+        name: lead.company_name?.trim() || lead.name,
+        lat: lead.latitude!,
+        lng: lead.longitude!,
+        status: lead.status,
+        priority: lead.priority,
+        lockedIn: activeLock(lead),
+        category: lead.company_category_id
+          ? categoryMetadata.get(lead.company_category_id)?.name
+          : "Uncategorized",
+      })),
+    [mapped, categoryMetadata],
   );
   const territories = useMemo(
     () =>
@@ -360,7 +439,7 @@ function MapPage() {
   const territoryRows = useMemo((): TerritoryRow[] => {
     if (openCategory !== "territories") return [];
     const counts = new Map<string, number>();
-    for (const l of mapLeadRows)
+    for (const l of mapLeadRows ?? [])
       if (l.territory_id) counts.set(l.territory_id, (counts.get(l.territory_id) ?? 0) + 1);
     return (terrQ.data ?? []).map((t) => ({
       id: t.id,
@@ -373,19 +452,8 @@ function MapPage() {
     }));
   }, [openCategory, terrQ.data, mapLeadRows, teamsById, hiddenTerritories]);
 
-  function toggleToolbar(key: MapToolbarKey) {
-    if (key === "high" || key === "medium") {
-      setPriorities((p) => toggleMapPriority(key, p));
-      setFilters((f) => ({ ...f, priorities: [] }));
-      setOpenCategory(null);
-      setSelectedRecord(null);
-      setTab("results");
-      setLayers((s) => ({ ...s, leads: true }));
-      if (isMobile) setMobileSideOpen(true);
-      else setSideOpen(true);
-      return;
-    }
-    setMobileSideOpen(false);
+  function toggleLayerPanel(key: MapCategory) {
+    setWorkspaceOpen(false);
     const next = toggleMapCategory(key, layers, openCategory);
     setLayers(next.layers);
     setOpenCategory(next.openCategory);
@@ -450,7 +518,7 @@ function MapPage() {
   ];
 
   function openLead(id: string) {
-    setMobileSideOpen(false);
+    setWorkspaceOpen(false);
     setPanel({ kind: "lead", id });
     navigate({ search: { lead: id }, replace: true });
   }
@@ -465,17 +533,28 @@ function MapPage() {
     void qc.invalidateQueries({ queryKey: ["locations"] });
     void qc.invalidateQueries({ queryKey: ["map-activities"] });
     void qc.invalidateQueries({ queryKey: ["map-tasks"] });
+    void qc.invalidateQueries({ queryKey: ["company-categories"] });
     toast.success("Map refreshed");
   }
   function toggleFullscreen() {
-    // Real fullscreen when the browser allows it; otherwise (e.g. inside a frame) fill the window.
-    if (document.fullscreenElement) return void document.exitFullscreen();
-    if (cssFull) return setCssFull(false);
-    const el = wrapRef.current;
-    if (el?.requestFullscreen && document.fullscreenEnabled)
-      el.requestFullscreen().catch(() => setCssFull(true));
-    else setCssFull(true);
+    // Keep popovers and sheets in the same document overlay stack in fullscreen.
+    setCssFull((previous) => !previous);
   }
+
+  const visibleIds = useMemo(() => new Set(leads.map((lead) => lead.id)), [leads]);
+  const hasSettledFilters = deferred === filters && (!filters.followUps?.length || taskQ.isSuccess);
+  useEffect(() => {
+    if (
+      panel?.kind === "lead" &&
+      leadsQ.isSuccess &&
+      !leadsQ.isFetching &&
+      hasSettledFilters &&
+      !visibleIds.has(panel.id)
+    ) {
+      setPanel(null);
+      void navigate({ search: {}, replace: true });
+    }
+  }, [panel, navigate, leadsQ.isSuccess, leadsQ.isFetching, hasSettledFilters, visibleIds]);
 
   const selectedPosition =
     panel?.kind === "lead" ? mapped.find((l) => l.id === panel.id) : undefined;
@@ -486,55 +565,67 @@ function MapPage() {
     }
   }, [selectedPosition?.id, selectedPosition?.latitude, selectedPosition?.longitude]);
 
-  const filterCount = countActiveFilters(filters);
-  function changeLeadFilters(next: LeadFilters) {
-    if (JSON.stringify(next.priorities ?? []) !== JSON.stringify(filters.priorities ?? [])) {
-      setPriorities(DEFAULT_PRIORITY_FILTERS);
-    }
-    setFilters(next);
+  const filterCount =
+    countActiveFilters({ ...filters, q: filters.q?.trim() }) +
+    [
+      filters.categories?.length,
+      filters.recent,
+      filters.progress?.length,
+      filters.minValue || filters.maxValue,
+      filters.followUps?.length,
+    ].filter(Boolean).length;
+  const updateFilters = (patch: Partial<MapLeadFilters>) => {
+    setFilters((previous) => ({ ...previous, ...patch }));
+    setResultLimit(80);
+  };
+  function resetFilters() {
+    setFilters({});
+    setResultLimit(80);
   }
+  function openWorkspace(next: string) {
+    setOpenCategory(null);
+    setTab(next);
+    setWorkspaceOpen(true);
+  }
+  const { ownerIds, teamIds } = useMemo(() => {
+    const ownerIds = new Set<string>();
+    const teamIds = new Set<string>();
+    for (const lead of mapLeadRows ?? []) {
+      if (lead.owner_id) ownerIds.add(lead.owner_id);
+      if (lead.team_id) teamIds.add(lead.team_id);
+    }
+    return { ownerIds, teamIds };
+  }, [mapLeadRows]);
+  const employeeOptions = people
+    .filter(
+      (p) =>
+        p.id === me.id ||
+        ownerIds.has(p.id) ||
+        me.isAdmin ||
+        (p.primary_team_id != null && me.managedTeamIds.includes(p.primary_team_id)),
+    )
+    .map((p) => ({ id: p.id, name: personName(p) }));
+  const teamOptions = [...teamsById.values()].filter(
+    (t) =>
+      teamIds.has(t.id) ||
+      me.isAdmin ||
+      t.id === me.profile.primary_team_id ||
+      me.managedTeamIds.includes(t.id),
+  );
+  const followUpUnavailable = !!filters.followUps?.length && taskQ.isError;
 
   const side = (
     <div className="flex h-full flex-col">
-      <div className="space-y-2 border-b p-3">
-        {isMobile && (
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center">
-            <h2 className="text-sm font-semibold">Leads & filters</h2>
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={() => setMobileSideOpen(false)}
-              aria-label="Close leads and filters"
-            >
-              <X />
-            </Button>
-          </div>
-        )}
-        <div className="relative">
-          <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
-          <Input
-            className="pl-8"
-            value={filters.q ?? ""}
-            onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-            placeholder="Search name, company, phone, address"
-            aria-label="Search leads"
-          />
-        </div>
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>
-            {leadsQ.isFetching
-              ? "Updating…"
-              : `${mapped.length} on map · ${unmapped.length} unmapped`}
-          </span>
-          {filterCount > 0 && (
-            <button
-              className="font-medium text-primary hover:underline"
-              onClick={() => setFilters({})}
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+        <h2 className="text-sm font-semibold">Map workspace</h2>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Close map workspace"
+          onClick={() => setWorkspaceOpen(false)}
+        >
+          <X />
+        </Button>
       </div>
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList className="mx-3 mt-2 grid h-10 grid-cols-3 lg:h-9">
@@ -547,17 +638,6 @@ function MapPage() {
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <TabsContent value="results" className="mt-0 space-y-1.5 lg:space-y-1">
-            {leadsQ.hasNextPage && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={leadsQ.isFetchingNextPage}
-                onClick={() => void leadsQ.fetchNextPage()}
-              >
-                Load more leads
-              </Button>
-            )}
             {leadsQ.isLoading && <Loading />}
             {leadsQ.error && <ErrorState error={leadsQ.error} />}
             {leadsQ.isSuccess && leads.length === 0 && (
@@ -568,7 +648,7 @@ function MapPage() {
                 Unmapped leads ({unmapped.length})
               </p>
             )}
-            {[...unmapped, ...mapped].map((l, i) => (
+            {[...unmapped, ...mapped].slice(0, resultLimit).map((l, i) => (
               <div key={l.id}>
                 {i === unmapped.length && unmapped.length > 0 && (
                   <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
@@ -584,7 +664,7 @@ function MapPage() {
                 >
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                     <div>
-                      <LeadHeading lead={l} />
+                      <LeadHeading showCategory lead={l} />
                       <LockedInIndicator lead={l} />
                     </div>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
@@ -602,13 +682,70 @@ function MapPage() {
                 </button>
               </div>
             ))}
+            {leads.length > resultLimit && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setResultLimit((limit) => limit + 80)}
+              >
+                Show more leads
+              </Button>
+            )}
           </TabsContent>
-          <TabsContent value="filters" className="mt-0">
+          <TabsContent value="filters" className="mt-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <Button variant="outline" size="sm" disabled={!filterCount} onClick={resetFilters}>
+                Reset all filters
+              </Button>
+              <CompanyCategoryManager />
+            </div>
+            {categoriesQ.isError && <ErrorState error={categoriesQ.error} />}
+            {categoryOptions.length > 0 && (
+              <fieldset>
+                <legend className="mb-1.5 text-xs font-medium">Company categories</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {categoryOptions.map((category) => (
+                    <Button
+                      key={category.id}
+                      size="sm"
+                      variant={filters.categories?.includes(category.id) ? "default" : "outline"}
+                      aria-pressed={!!filters.categories?.includes(category.id)}
+                      className="h-auto min-h-8 whitespace-normal px-2 text-left text-xs"
+                      onClick={() =>
+                        updateFilters({ categories: toggleChoice(filters.categories, category.id) })
+                      }
+                    >
+                      {category.name} ({category.count})
+                    </Button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            <BusinessRanges filters={filters} update={updateFilters} />
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={!!filters.recent}
+                onCheckedChange={(recent) => updateFilters({ recent })}
+              />{" "}
+              Added in the last 7 days
+            </label>
             <LeadFilterFields
               value={filters}
-              onChange={changeLeadFilters}
+              onChange={(next) => {
+                if (next.unassigned && !filters.unassigned) {
+                  setFilters({ ...next, teamId: undefined });
+                } else if (next.teamId && next.teamId !== filters.teamId) {
+                  setFilters({ ...next, unassigned: false });
+                } else {
+                  setFilters(next);
+                }
+                setResultLimit(80);
+              }}
               territories={terrQ.data ?? []}
+              ownerOptions={employeeOptions}
+              teamOptions={teamOptions}
               showSearch={false}
+              showClear={false}
             />
           </TabsContent>
           <TabsContent value="layers" className="mt-0 space-y-3">
@@ -627,17 +764,33 @@ function MapPage() {
                 ["activities", "Visits & check-ins", "Last 30 days"],
               ] as const
             ).map(([k, label, hint]) => (
-              <label key={k} className="flex items-center justify-between rounded-lg border p-3">
+              <div
+                key={k}
+                className="flex items-center justify-between gap-2 rounded-lg border p-3"
+              >
                 <span>
                   <span className="block text-sm font-medium">{label}</span>
                   <span className="text-xs text-muted-foreground">{hint}</span>
                 </span>
-                <Switch
-                  checked={!!layers[k]}
-                  onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))}
-                  aria-label={`Show ${label}`}
-                />
-              </label>
+                <div className="flex shrink-0 items-center gap-2">
+                  {k !== "leads" && k !== "activities" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      aria-label={`Browse ${label}`}
+                      onClick={() => toggleLayerPanel(k)}
+                    >
+                      Browse
+                    </Button>
+                  )}
+                  <Switch
+                    checked={!!layers[k]}
+                    onCheckedChange={(c) => setLayers((s) => ({ ...s, [k]: c }))}
+                    aria-label={`Show ${label}`}
+                  />
+                </div>
+              </div>
             ))}
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">Map style</p>
@@ -725,36 +878,14 @@ function MapPage() {
         id={panel.id}
         onClose={closePanel}
         leadsInside={leads.filter((l) => l.territory_id === panel.id).length}
-        onFilter={() => setFilters({ ...filters, territoryId: panel.id })}
+        onFilter={() => updateFilters({ territoryId: panel.id })}
       />
     ));
 
-  const ctrl = (icon: React.ReactNode, label: string, onClick: () => void, active?: boolean) => (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          size="icon"
-          variant="secondary"
-          className={cn(MAP_CONTROL, active && MAP_CONTROL_ACTIVE)}
-          onClick={onClick}
-          aria-label={label}
-          aria-pressed={!!active}
-        >
-          {icon}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="left">{label}</TooltipContent>
-    </Tooltip>
-  );
-
   return (
     <div
-      ref={wrapRef}
       className={cn("isolate flex h-full min-h-0 bg-background", cssFull && "fixed inset-0 z-40")}
     >
-      {!isMobile && sideOpen && (
-        <aside className="w-64 shrink-0 border-r bg-card xl:w-80">{side}</aside>
-      )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="relative min-h-0 flex-1">
           <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
@@ -806,95 +937,191 @@ function MapPage() {
             </Suspense>
           </ClientOnly>
 
-          <div className="pointer-events-none absolute left-3 right-[6.5rem] top-3 z-20 sm:right-16">
-            <div className="flex flex-wrap items-start gap-1.5">
-              <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-                {isMobile ? (
-                  <Button
-                    variant="secondary"
-                    className={cn(MAP_CONTROL, "w-auto px-3")}
-                    onClick={() => {
-                      setTab("results");
-                      setMobileSideOpen(true);
-                    }}
-                  >
-                    <Filter /> Leads
-                  </Button>
-                ) : (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        size="icon"
-                        variant="secondary"
-                        className={MAP_CONTROL}
-                        onClick={() => setSideOpen((s) => !s)}
-                        aria-label={sideOpen ? "Hide side panel" : "Show side panel"}
-                      >
-                        {sideOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {sideOpen ? "Hide side panel" : "Show side panel"}
-                    </TooltipContent>
-                  </Tooltip>
-                )}
-                <Button
-                  className="h-10 shrink-0 rounded-lg px-3 shadow-sm [&_svg]:size-[18px]"
+          <div className="pointer-events-none absolute inset-x-3 bottom-20 top-3 z-20 flex flex-col gap-2">
+            <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
+              <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-sm">
+                <MapButton
+                  label="Map results"
+                  icon={<List />}
+                  onClick={() => openWorkspace("results")}
+                />
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
+                  <Input
+                    className="h-10 bg-card pl-9 shadow-sm"
+                    value={filters.q ?? ""}
+                    onChange={(e) => updateFilters({ q: e.target.value })}
+                    placeholder="Search leads"
+                    aria-label="Search leads"
+                  />
+                </div>
+                <MapButton
+                  label="Add lead"
+                  icon={<Plus />}
                   onClick={() => {
                     setCoords(null);
                     setAddOpen(true);
                   }}
-                  aria-label="Add lead"
-                >
-                  <Plus />
-                  <span className="hidden sm:inline">Add lead</span>
-                </Button>
-              </div>
-              <div className="pointer-events-auto contents [&>*]:pointer-events-auto">
-                <MapIconToolbar
-                  expanded={iconsExpanded}
-                  onExpandedChange={setIconsExpanded}
-                  layers={layers}
-                  priorities={priorities}
-                  openCategory={openCategory}
-                  priorityPanelOpen={
-                    !openCategory && tab === "results" && (isMobile ? mobileSideOpen : sideOpen)
-                  }
-                  onToggle={toggleToolbar}
                 />
               </div>
+              {mode === "browse" && (
+                <div className="pointer-events-auto max-w-full basis-full sm:basis-auto [&>section]:ml-auto">
+                  <SecuredProjectsSummary
+                    onLocate={(id, latitude, longitude) => {
+                      if (!visibleIds.has(id)) resetFilters();
+                      setLayers((previous) => ({ ...previous, leads: true }));
+                      openLead(id);
+                      mapRef.current?.flyTo(latitude, longitude, 16);
+                    }}
+                  />
+                </div>
+              )}
             </div>
-            {(priorities.high || priorities.medium) && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Active priority filters">
-                {(["high", "medium"] as const)
-                  .filter((k) => priorities[k])
-                  .map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setPriorities((p) => ({ ...p, [k]: false }))}
-                      className="pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs font-medium shadow-sm hover:bg-accent"
-                      aria-label={`Remove ${k === "high" ? "High" : "Medium"} priority filter`}
-                    >
-                      <span
-                        className={cn(
-                          "size-2 rounded-full",
-                          k === "high" ? "bg-destructive" : "bg-warning",
-                        )}
-                      />
-                      {k === "high" ? "High priority" : "Medium priority"}
-                      <X className="size-3" />
-                    </button>
-                  ))}
+            <div className="flex min-h-0 flex-1 items-start justify-between gap-4">
+              <div className="flex max-h-full flex-col gap-2">
+                <div
+                  className="pointer-events-auto flex flex-col gap-1.5"
+                  role="group"
+                  aria-label="Map zoom"
+                >
+                  <MapButton
+                    label="Zoom in"
+                    icon={<Plus />}
+                    onClick={() => mapRef.current?.zoomIn()}
+                  />
+                  <MapButton
+                    label="Zoom out"
+                    icon={<Minus />}
+                    onClick={() => mapRef.current?.zoomOut()}
+                  />
+                </div>
+                <div className="pointer-events-auto min-h-0 overflow-y-auto overscroll-contain rounded-lg">
+                  <MapCategoryRail
+                    categories={categoryOptions}
+                    selected={filters.categories ?? []}
+                    onToggle={(id) =>
+                      updateFilters({ categories: toggleChoice(filters.categories, id) })
+                    }
+                  />
+                </div>
               </div>
-            )}
+
+              <div
+                className="pointer-events-auto flex max-h-full flex-col items-end gap-1.5 overflow-y-auto overscroll-contain rounded-lg p-0.5"
+                role="group"
+                aria-label="Map business controls"
+              >
+                <MapButton
+                  label="My leads"
+                  icon={<UserCheck />}
+                  active={filters.ownerId === me.id}
+                  onClick={() =>
+                    updateFilters({
+                      ownerId: filters.ownerId === me.id ? undefined : me.id,
+                      unassigned: false,
+                    })
+                  }
+                />
+                <MapMenu label="Employees" icon={<Users />} active={!!filters.ownerId}>
+                  <MapOptionPicker
+                    label="employees"
+                    items={employeeOptions}
+                    selected={filters.ownerId}
+                    onSelect={(ownerId) =>
+                      updateFilters({ ownerId, ...(ownerId ? { unassigned: false } : {}) })
+                    }
+                  />
+                </MapMenu>
+                <MapMenu label="Teams" icon={<Network />} active={!!filters.teamId}>
+                  <MapOptionPicker
+                    label="teams"
+                    items={teamOptions}
+                    selected={filters.teamId}
+                    onSelect={(teamId) =>
+                      updateFilters({ teamId, ...(teamId ? { unassigned: false } : {}) })
+                    }
+                  />
+                </MapMenu>
+                <MapButton
+                  label="Locked-in projects"
+                  icon={<LockKeyhole />}
+                  active={filters.lockIn === "locked"}
+                  onClick={() =>
+                    updateFilters({ lockIn: filters.lockIn === "locked" ? undefined : "locked" })
+                  }
+                />
+                <MapMenu
+                  label="Business filters"
+                  icon={<ListFilter />}
+                  active={
+                    !!(
+                      filters.unassigned ||
+                      filters.recent ||
+                      filters.priorities?.length ||
+                      filters.statuses?.length ||
+                      filters.progress?.length ||
+                      filters.followUps?.length ||
+                      filters.minValue ||
+                      filters.maxValue
+                    )
+                  }
+                >
+                  <BusinessSwitches filters={filters} update={updateFilters} />
+                  <div className="mt-2 border-t pt-2">
+                    <BusinessRanges filters={filters} update={updateFilters} includeStatuses />
+                  </div>
+                </MapMenu>
+                <MapButton
+                  label="Advanced filters"
+                  icon={<SlidersHorizontal />}
+                  active={tab === "filters" && workspaceOpen}
+                  detail={filterCount ? `${filterCount} active` : undefined}
+                  badge={filterCount}
+                  onClick={() => openWorkspace("filters")}
+                />
+                <MapMenu label="Map tools" icon={<Settings2 />} active={mode === "pick" || cssFull}>
+                  <div className="grid gap-1 [&>button]:justify-start [&>button]:px-2">
+                    <Button variant="ghost" size="sm" onClick={toggleFullscreen}>
+                      {cssFull ? <Shrink /> : <Expand />}
+                      {cssFull ? "Exit fullscreen" : "Fullscreen map"}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => mapRef.current?.locate()}>
+                      <Locate /> My current location
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        if (mapLeads.length && layers.leads) mapRef.current?.fitLeads();
+                        else toast.info("No visible lead markers to fit");
+                      }}
+                    >
+                      <ScanSearch /> Fit all matching leads
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={refresh}>
+                      <RefreshCw /> Refresh map
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setMode((m) => (m === "pick" ? "browse" : "pick"))}
+                    >
+                      <MapPinPlus />{" "}
+                      {mode === "pick" ? "Cancel picking" : "Add lead at a map point"}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => openWorkspace("layers")}>
+                      <Layers /> Map layers and style
+                    </Button>
+                  </div>
+                </MapMenu>
+              </div>
+            </div>
           </div>
           {openCategory && (
             <MapCategoryPanel
               key={openCategory}
               category={openCategory}
               mobile={isMobile}
-              lowered={priorities.high || priorities.medium}
               members={memberRows}
               tasks={taskRows}
               territories={territoryRows}
@@ -908,50 +1135,31 @@ function MapPage() {
               onToggleTerritory={toggleTerritory}
             />
           )}
-
-          <div className="pointer-events-none absolute right-3 top-3 z-20">
-            <div className="pointer-events-auto grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-1">
-              {!isMobile && ctrl(<Plus />, "Zoom in", () => mapRef.current?.zoomIn())}
-              {!isMobile && ctrl(<Minus />, "Zoom out", () => mapRef.current?.zoomOut())}
-              {ctrl(
-                fullscreen || cssFull ? <Shrink /> : <Expand />,
-                fullscreen || cssFull ? "Exit fullscreen" : "Fullscreen",
-                toggleFullscreen,
-              )}
-              {ctrl(<Locate />, "My location", () => mapRef.current?.locate())}
-              {ctrl(<ScanSearch />, "Fit all leads", () =>
-                mapLeads.length
-                  ? mapRef.current?.fitLeads()
-                  : toast.info("No leads with a map position to fit"),
-              )}
-              {ctrl(
-                <RefreshCw className={leadsQ.isFetching ? "animate-spin" : ""} />,
-                "Refresh map",
-                refresh,
-              )}
-              {ctrl(
-                <MapPinPlus />,
-                mode === "pick" ? "Cancel picking" : "Add lead at a map point",
-                () => setMode((m) => (m === "pick" ? "browse" : "pick")),
-                mode === "pick",
-              )}
-              {ctrl(<Layers />, "Map layers / filters", () => {
-                setTab("layers");
-                if (isMobile) setMobileSideOpen(true);
-                else setSideOpen(true);
-              })}
-            </div>
-          </div>
           {mode === "browse" && (
-            <div className="pointer-events-none absolute inset-x-3 bottom-8 z-20 flex md:justify-end">
-              <div className="pointer-events-auto min-w-0 max-w-full">
-                <SecuredProjectsSummary
-                  onLocate={(id, latitude, longitude) => {
-                    setLayers((previous) => ({ ...previous, leads: true }));
-                    openLead(id);
-                    mapRef.current?.flyTo(latitude, longitude, 16);
-                  }}
-                />
+            <div className="pointer-events-none absolute inset-x-3 bottom-7 z-20 flex justify-center">
+              <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs shadow-sm">
+                <span role="status">
+                  {leadsQ.isError
+                    ? "Map leads unavailable"
+                    : leadsQ.isPending ||
+                        (!hasSettledFilters && filters.followUps?.length && !followUpUnavailable)
+                      ? "Updating map…"
+                      : followUpUnavailable
+                        ? "Follow-ups unavailable"
+                        : !leads.length
+                          ? "No leads match"
+                          : `${mapped.length} on map${unmapped.length ? ` · ${unmapped.length} unmapped` : ""}`}
+                </span>
+                {filterCount > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={resetFilters}
+                  >
+                    Reset ({filterCount})
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -987,14 +1195,18 @@ function MapPage() {
               {panelContent}
             </SheetContent>
           </Sheet>
-          <Sheet open={mobileSideOpen} onOpenChange={setMobileSideOpen}>
-            <SheetContent side="left" className="w-[88vw] overflow-hidden p-0 [&>button]:hidden">
-              <SheetTitle className="sr-only">Leads and filters</SheetTitle>
-              {side}
-            </SheetContent>
-          </Sheet>
         </>
       )}
+
+      <Sheet open={workspaceOpen} onOpenChange={setWorkspaceOpen}>
+        <SheetContent
+          side={isMobile ? "bottom" : "right"}
+          className="flex h-[min(76dvh,48rem)] flex-col overflow-hidden rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] lg:h-dvh lg:w-[380px] lg:max-w-[380px] lg:rounded-none [&>button]:hidden"
+        >
+          <SheetTitle className="sr-only">Map workspace</SheetTitle>
+          {side}
+        </SheetContent>
+      </Sheet>
 
       <LeadFormDialog
         open={addOpen}

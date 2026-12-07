@@ -136,6 +136,7 @@ function LeadsLog() {
     queryKey: ["leads-log", me.profile.organization_id, me.id, args, page],
     queryFn: ({ signal }) => fetchLeadsLog({ ...args, _page: page }, signal),
     enabled: ready,
+    refetchOnWindowFocus: "always",
   });
 
   const data = query.data;
@@ -203,7 +204,7 @@ function LeadsLog() {
     ["New Leads", data?.created, CirclePlus],
     ["Updated Leads", data?.updated, ClipboardPenLine],
     ["Deleted Leads", data?.deleted, Trash2],
-    ["Locked-In Projects", data?.locked, Lock],
+    ["Currently Locked-In Projects", data?.locked, Lock],
   ] as const;
   const categoryLabel = (key: string) => leadsLogCategories[key as keyof typeof leadsLogCategories];
   const chips: [keyof Filters, string][] = [
@@ -256,7 +257,7 @@ function LeadsLog() {
             <div key={name} className="min-w-0 rounded-xl border bg-card p-3 sm:p-4">
               <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                 <Icon
-                  className={`size-4 shrink-0 ${name === "Locked-In Projects" ? "text-emerald-600" : "text-primary"}`}
+                  className={`size-4 shrink-0 ${Icon === Lock ? "text-emerald-600" : "text-primary"}`}
                   aria-hidden="true"
                 />
                 {name}

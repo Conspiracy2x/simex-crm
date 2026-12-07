@@ -96,6 +96,15 @@ try {
       ('${org}','${id(1)}','${owner}','editor');
   `);
   await db.exec(await readFile(migration, "utf8"));
+  await db.exec(
+    await readFile(
+      new URL(
+        "../../supabase/migrations/20261207092712_active_project_lock_state.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
 
   await actor(developer);
   assert.equal((await getSummary()).count, 0);
@@ -175,7 +184,13 @@ try {
   await assert.rejects(action(1, "revise", (await row(1)).updated_at, "20.123", "Precision"));
   await action(1, "revise", (await row(1)).updated_at, "130.20", "Signed amendment");
   await setProgress(1, 100);
+  const lockedTotal = await getSummary();
   await action(1, "unlock", (await row(1)).updated_at, null, "Cancelled");
+  const unlockedTotal = await getSummary("_include_rows => true");
+  assert.equal(unlockedTotal.count, lockedTotal.count - 1);
+  assert.equal(unlockedTotal.total, "100000000000000.19");
+  assert(!unlockedTotal.rows.some((lead) => lead.id === id(1)));
+  await actor(manager);
   await setProgress(1, 100);
   await db.query("UPDATE leads SET company_name='Alpha renamed' WHERE id=$1", [id(1)]);
   assert.equal((await row(1)).locked_in_value, null);
@@ -184,8 +199,15 @@ try {
   await action(1, "unlock", (await row(1)).updated_at, null, "Review");
   await setProgress(1, 99);
   await setProgress(1, 100);
-  assert.equal((await row(1)).locked_in_value, "120.10");
-  assert.equal((await row(1)).lock_in_method, "automatic");
+  await db.query("UPDATE leads SET estimated_value=150.50 WHERE id=$1", [id(1)]);
+  assert.equal((await row(1)).locked_in_value, null);
+  assert.equal((await getSummary()).count, unlockedTotal.count);
+  const beforeRelock = (await row(1)).updated_at;
+  await Promise.all([action(1, "lock", beforeRelock), action(1, "lock", beforeRelock)]);
+  assert.equal((await row(1)).locked_in_value, "150.50");
+  assert.equal((await row(1)).lock_in_method, "manual");
+  assert.equal((await getSummary()).count, lockedTotal.count);
+  assert.equal((await getSummary()).total, "100000000000150.69");
 
   await db.exec("RESET ROLE");
   await db.query("UPDATE leads SET status='lost' WHERE id=$1", [id(1)]);

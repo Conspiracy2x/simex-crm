@@ -45,7 +45,7 @@ try {
   await db.exec(`
     ALTER FUNCTION private.current_org() SET search_path = public;
     ALTER FUNCTION private.my_role() SET search_path = public;
-    ALTER TABLE public.leads ADD COLUMN name text, ADD COLUMN description text;
+    ALTER TABLE public.leads ADD COLUMN name text, ADD COLUMN description text, ADD COLUMN locked_in_value numeric;
     ALTER TABLE public.audit_logs ADD COLUMN id uuid DEFAULT gen_random_uuid(),
       ADD COLUMN old_values jsonb, ADD COLUMN created_at timestamptz DEFAULT now();
     -- Match the column order and behavior of the production audit source.
@@ -158,6 +158,17 @@ try {
     ),
   );
 
+  await db.exec(
+    await readFile(
+      new URL(
+        "../../supabase/migrations/20261207092750_active_locked_projects_log.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  await db.query("UPDATE leads SET locked_in_value=3000000 WHERE id=$1", [lead]);
+
   // Real triggers record writes after installation. Unchanged field saves and status acknowledgements are deduplicated.
   await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [owner]);
   await db.query(
@@ -259,6 +270,27 @@ try {
   assert((await log("_period => 'all', _oldest => true")).rows[0].actions.includes("lead.created"));
   await assert.rejects(log("_period => 'all', _export => true"), { code: "42501" });
   await assert.rejects(db.query("DELETE FROM private.leads_log_events"), { code: "42501" });
+
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE leads SET locked_in_value=NULL WHERE id=$1", [lead]);
+  await audit(owner, lead, "lead.project_unlocked", { value: "3000000.00" }, null);
+  await actor(owner);
+  const unlocked = await log("_period => 'all', _category => 'lock_in'");
+  assert.equal(unlocked.locked, 0);
+  assert(unlocked.rows.some((row) => row.actions.includes("lead.project_automatically_locked")));
+  assert(unlocked.rows.some((row) => row.actions.includes("lead.project_unlocked")));
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE leads SET locked_in_value=3000000 WHERE id=$1", [lead]);
+  await audit(
+    owner,
+    lead,
+    "lead.project_relocked",
+    null,
+    { value: "3000000.00" },
+    "2026-12-07T01:00:00Z",
+  );
+  await actor(owner);
+  assert.equal((await log("_period => 'all', _category => 'lock_in'")).locked, 1);
 
   await actor(manager);
   const management = await log("_period => 'all', _export => true");

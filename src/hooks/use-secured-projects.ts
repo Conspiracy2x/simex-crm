@@ -32,6 +32,7 @@ export function securedProjectsOptions(
 ) {
   return queryOptions({
     queryKey: ["secured-projects", scope, filters],
+    refetchOnWindowFocus: "always",
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase.rpc("secured_projects", filters).abortSignal(signal);
       if (error) throw error;

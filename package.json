@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:db": "node tests/integration/communications-local.mjs && node tests/integration/secured-projects-local.mjs",
+    "test:db": "node tests/integration/communications-local.mjs && node tests/integration/secured-projects-local.mjs && node tests/integration/leads-log-local.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

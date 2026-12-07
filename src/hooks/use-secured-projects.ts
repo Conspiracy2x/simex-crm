@@ -54,6 +54,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
     const reset = () => {
       clearTimeout(timer);
       for (const key of keys) void qc.resetQueries({ queryKey: [key] });
+      void qc.resetQueries({ queryKey: ["leads-log"] });
       void qc.invalidateQueries({ queryKey: ["me"] });
     };
     void supabase.realtime.setAuth();

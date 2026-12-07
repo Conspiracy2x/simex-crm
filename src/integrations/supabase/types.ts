@@ -2378,6 +2378,23 @@ export type Database = {
           won_leads: number
         }[]
       }
+      get_leads_log: {
+        Args: {
+          _period?: string
+          _from?: string
+          _to?: string
+          _actor?: string
+          _category?: string
+          _team?: string
+          _source?: string
+          _search?: string
+          _lead_search?: string
+          _oldest?: boolean
+          _page?: number
+          _export?: boolean
+        }
+        Returns: Json
+      }
       get_report_summary: {
         Args: { _since?: string; _team_id?: string }
         Returns: Json

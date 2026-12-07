@@ -1,0 +1,360 @@
+// Reads and small helpers for the Site Office. Every read goes through the signed-in
+// person's own access, so the database decides which sites and workers come back.
+import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
+import type { QueryClient } from "@tanstack/react-query";
+
+import {
+  NO_EVENTS,
+  clockTo12Hour,
+  dayContext,
+  dhakaNow,
+  minutesOnDate,
+  rulesForDate,
+  summarizeDay,
+  type DayEvents,
+  type DaySummary,
+} from "./attendance-rules";
+
+export type Site = Tables<"sites">;
+export type Employee = Tables<"employees">;
+export type Team = Tables<"teams">;
+export type Holiday = Tables<"holidays">;
+export type Leave = Tables<"leave_requests">;
+export type Correction = Tables<"attendance_corrections">;
+export type Batch = Tables<"attendance_batches">;
+export type PolicyVersion = Tables<"site_policy_versions">;
+export type OvertimeDecision = Tables<"overtime_approvals">;
+export interface StaffMember {
+  user_id: string;
+  full_name: string;
+  role: string;
+  site_ids: string[];
+}
+
+export const soKeys = {
+  all: ["site-office"] as const,
+  sites: ["site-office", "sites"] as const,
+  staff: ["site-office", "staff"] as const,
+  employees: (siteId: string) => ["site-office", "employees", siteId] as const,
+  teams: (siteId: string) => ["site-office", "teams", siteId] as const,
+  calendar: (siteId: string, from: string, to: string) =>
+    ["site-office", "calendar", siteId, from, to] as const,
+  days: (siteId: string, from: string, to: string) =>
+    ["site-office", "days", siteId, from, to] as const,
+  batches: (siteId: string, from: string, to: string) =>
+    ["site-office", "batches", siteId, from, to] as const,
+  corrections: (siteId: string) => ["site-office", "corrections", siteId] as const,
+  leaves: (siteId: string) => ["site-office", "leaves", siteId] as const,
+  holidays: ["site-office", "holidays"] as const,
+  timeline: (employeeId: string, date: string) =>
+    ["site-office", "timeline", employeeId, date] as const,
+  overtime: (siteId: string, from: string, to: string) =>
+    ["site-office", "overtime", siteId, from, to] as const,
+};
+
+/** Lists that change rarely (workers, teams, rules) are reused for this long before being read again. */
+export const SLOW_STALE_MS = 5 * 60 * 1000;
+const LIVE_KEYS = new Set(["days", "batches", "dashboard", "timeline", "overtime"]);
+/** After attendance is recorded only the attendance lists are read again, not workers or teams. */
+export function refreshAttendance(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: (q) =>
+      q.queryKey[0] === "site-office" &&
+      typeof q.queryKey[1] === "string" &&
+      LIVE_KEYS.has(q.queryKey[1]),
+  });
+}
+
+interface Result<T> {
+  data: T | null;
+  error: { message: string } | null;
+}
+export function unwrap<T>(result: Result<T>): T {
+  if (result.error) throw new Error(result.error.message);
+  return result.data as T;
+}
+/** Reads every row of a list in pages, because one request returns at most 1,000 rows. */
+async function allRows<T>(
+  page: (from: number, to: number) => PromiseLike<Result<T[]>>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = unwrap(await page(from, from + 999));
+    out.push(...rows);
+    if (rows.length < 1000) return out;
+  }
+}
+
+export const fetchSites = async (): Promise<Site[]> =>
+  unwrap(await supabase.from("sites").select("*").order("name"));
+export const fetchEmployees = (siteId: string): Promise<Employee[]> =>
+  allRows((a, b) =>
+    supabase
+      .from("employees")
+      .select("*")
+      .eq("site_id", siteId)
+      .order("full_name")
+      .order("id")
+      .range(a, b),
+  );
+export const fetchTeams = async (siteId: string): Promise<Team[]> =>
+  unwrap(await supabase.from("teams").select("*").eq("site_id", siteId).order("name"));
+export const fetchStaff = async (): Promise<StaffMember[]> =>
+  unwrap(await supabase.rpc("staff_directory"));
+export const fetchHolidays = async (): Promise<Holiday[]> =>
+  unwrap(await supabase.from("holidays").select("*").order("day", { ascending: false }).limit(500));
+export const fetchLeaves = (siteId: string): Promise<Leave[]> =>
+  allRows((a, b) =>
+    supabase
+      .from("leave_requests")
+      .select("*")
+      .eq("site_id", siteId)
+      .order("start_date", { ascending: false })
+      .order("id")
+      .range(a, b),
+  );
+export const fetchCorrections = async (siteId: string): Promise<Correction[]> =>
+  unwrap(
+    await supabase
+      .from("attendance_corrections")
+      .select("*")
+      .eq("site_id", siteId)
+      .order("requested_at", { ascending: false })
+      .limit(300),
+  );
+export const fetchBatches = (siteId: string, from: string, to: string): Promise<Batch[]> =>
+  allRows((a, b) =>
+    supabase
+      .from("attendance_batches")
+      .select("*")
+      .eq("site_id", siteId)
+      .gte("work_date", from)
+      .lte("work_date", to)
+      .order("submitted_at", { ascending: false })
+      .order("id")
+      .range(a, b),
+  );
+export const fetchOvertimeDecisions = (
+  siteId: string,
+  from: string,
+  to: string,
+): Promise<OvertimeDecision[]> =>
+  allRows((a, b) =>
+    supabase
+      .from("overtime_approvals")
+      .select("*")
+      .eq("site_id", siteId)
+      .gte("work_date", from)
+      .lte("work_date", to)
+      .order("id")
+      .range(a, b),
+  );
+
+export interface TimelineEntry {
+  id: string;
+  event: string;
+  recordedAt: string;
+  recordedBy: string;
+  status: string;
+  mode: string;
+  teamId: string | null;
+  gpsVerified: boolean;
+  distanceM: number | null;
+  exceptionStatus: string | null;
+  exceptionReason: string | null;
+  photos: { id: string; path: string; removed: boolean }[];
+}
+export interface Timeline {
+  entries: TimelineEntry[];
+  corrections: Correction[];
+  /** Short-lived viewing links by storage path. */
+  links: Record<string, string>;
+}
+/** Everything recorded for one worker on one date: each event, who recorded it and the shared photographs. */
+export async function fetchTimeline(employeeId: string, date: string): Promise<Timeline> {
+  const [records, corrections] = await Promise.all([
+    supabase
+      .from("attendance_records")
+      .select("id,batch_id,event,recorded_at,recorded_by,status")
+      .eq("employee_id", employeeId)
+      .eq("work_date", date)
+      .order("recorded_at"),
+    supabase
+      .from("attendance_corrections")
+      .select("*")
+      .eq("employee_id", employeeId)
+      .eq("work_date", date)
+      .order("requested_at"),
+  ]);
+  const rows = unwrap(records);
+  const batchIds = [...new Set(rows.map((r) => r.batch_id))];
+  const [batches, photos] =
+    batchIds.length === 0
+      ? [[], []]
+      : await Promise.all([
+          supabase
+            .from("attendance_batches")
+            .select("id,mode,team_id,gps_verified,distance_m,exception_status,exception_reason")
+            .in("id", batchIds)
+            .then(unwrap),
+          supabase
+            .from("attendance_photos")
+            .select("id,batch_id,storage_path,deleted_at")
+            .in("batch_id", batchIds)
+            .order("created_at")
+            .then(unwrap),
+        ]);
+  const live = photos.filter((p) => !p.deleted_at).map((p) => p.storage_path);
+  const links: Record<string, string> = {};
+  if (live.length > 0) {
+    const { data } = await supabase.storage.from("attendance-photos").createSignedUrls(live, 300);
+    for (const l of data ?? []) if (l.path && l.signedUrl) links[l.path] = l.signedUrl;
+  }
+  return {
+    corrections: unwrap(corrections),
+    links,
+    entries: rows.map((r) => {
+      const b = batches.find((x) => x.id === r.batch_id);
+      return {
+        id: r.id,
+        event: r.event,
+        recordedAt: r.recorded_at,
+        recordedBy: r.recorded_by,
+        status: r.status,
+        mode: b?.mode ?? "team",
+        teamId: b?.team_id ?? null,
+        gpsVerified: b?.gps_verified ?? false,
+        distanceM: b?.distance_m ?? null,
+        exceptionStatus: b?.exception_status ?? null,
+        exceptionReason: b?.exception_reason ?? null,
+        photos: photos
+          .filter((p) => p.batch_id === r.batch_id)
+          .map((p) => ({ id: p.id, path: p.storage_path, removed: p.deleted_at !== null })),
+      };
+    }),
+  };
+}
+
+export interface DayRow extends DayEvents {
+  employeeId: string;
+  date: string;
+  corrected: boolean;
+}
+/** Each worker's four recorded times per day, with approved corrections already applied by the server. */
+export async function fetchDays(
+  from: string,
+  to: string,
+  siteId: string,
+  employeeId?: string,
+): Promise<DayRow[]> {
+  const raw = unwrap(
+    await supabase.rpc(
+      "attendance_days",
+      employeeId
+        ? { _from: from, _to: to, _site_id: siteId, _employee_id: employeeId }
+        : { _from: from, _to: to, _site_id: siteId },
+    ),
+  );
+  if (!Array.isArray(raw)) return [];
+  const out: DayRow[] = [];
+  for (const r of raw) {
+    if (!Array.isArray(r) || typeof r[0] !== "string" || typeof r[1] !== "string") continue;
+    const date = r[1];
+    const m = (v: unknown) => (typeof v === "number" ? minutesOnDate(v, date) : null);
+    out.push({
+      employeeId: r[0],
+      date,
+      mi: m(r[2]),
+      mo: m(r[3]),
+      ai: m(r[4]),
+      fo: m(r[5]),
+      corrected: r[6] === true,
+    });
+  }
+  return out;
+}
+
+export interface Calendar {
+  versions: PolicyVersion[];
+  holidays: Holiday[];
+  leaves: Leave[];
+}
+export async function fetchCalendar(siteId: string, from: string, to: string): Promise<Calendar> {
+  const [versions, holidays, leaves] = await Promise.all([
+    supabase
+      .from("site_policy_versions")
+      .select("*")
+      .eq("site_id", siteId)
+      .order("effective_from", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("holidays").select("*").gte("day", from).lte("day", to),
+    allRows<Leave>((a, b) =>
+      supabase
+        .from("leave_requests")
+        .select("*")
+        .eq("site_id", siteId)
+        .eq("status", "approved")
+        .lte("start_date", to)
+        .gte("end_date", from)
+        .order("id")
+        .range(a, b),
+    ),
+  ]);
+  return { versions: unwrap(versions), holidays: unwrap(holidays), leaves };
+}
+
+export const dayKey = (employeeId: string, date: string) => `${employeeId}|${date}`;
+export function indexDays(rows: readonly DayRow[]): Map<string, DayRow> {
+  return new Map(rows.map((r) => [dayKey(r.employeeId, r.date), r]));
+}
+/** One worker's summary for one date using the rules, holidays and leave in force on that date. */
+export function summarize(
+  employeeId: string,
+  siteId: string,
+  date: string,
+  days: Map<string, DayRow>,
+  cal: Calendar,
+  now = dhakaNow(),
+): DaySummary & { events: DayEvents; corrected: boolean } {
+  const row = days.get(dayKey(employeeId, date));
+  const rules = rulesForDate(cal.versions, date);
+  const ctx = dayContext({
+    date,
+    employeeId,
+    siteId,
+    workingDays: rules.workingDays,
+    holidays: cal.holidays,
+    leaves: cal.leaves,
+    today: now.date,
+    nowMinutes: now.minutes,
+    policy: rules.policy,
+  });
+  const events: DayEvents = row ? { mi: row.mi, mo: row.mo, ai: row.ai, fo: row.fo } : NO_EVENTS;
+  return { ...summarizeDay(events, rules.policy, ctx), events, corrected: row?.corrected ?? false };
+}
+
+export function friendlyError(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  if (/duplicate key|already exists/i.test(msg)) return "That ID, code or name is already in use.";
+  if (/row-level security|permission denied|not allowed/i.test(msg))
+    return "You do not have permission to do that.";
+  if (/failed to fetch|network/i.test(msg))
+    return "No internet connection. Check your connection and try again.";
+  return msg ? clockTo12Hour(msg) : "Something went wrong. Try again.";
+}
+
+export function monthRange(month: string): { from: string; to: string } {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y ?? 1970, m ?? 1, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+}
+
+export function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

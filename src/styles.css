@@ -1,21 +1,42 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file. Install an
+ *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+ *   build resolves @import from the filesystem. Load those with a <link> in the head() of
+ *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
-@import "leaflet/dist/leaflet.css";
-@import "leaflet.markercluster/dist/MarkerCluster.css";
-@import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Design system definition.
+ *
+ * The design lives in this file: oklch color tokens on the shadcn variables
+ * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
+ * new tokens as needed, font tokens, and custom styles and animations.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
 @theme inline {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
-  --color-overlay: var(--overlay);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -32,13 +53,18 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-info: var(--info);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-ring-offset-background: var(--background);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-navy: var(--navy);
+  --color-navy-foreground: var(--navy-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --font-sans: "Inter", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -52,108 +78,93 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  /* lead status palette */
-  --color-st-new: var(--st-new);
-  --color-st-contacted: var(--st-contacted);
-  --color-st-qualified: var(--st-qualified);
-  --color-st-visit: var(--st-visit);
-  --color-st-visited: var(--st-visited);
-  --color-st-proposal: var(--st-proposal);
-  --color-st-negotiation: var(--st-negotiation);
-  --color-st-hold: var(--st-hold);
-  --color-st-won: var(--st-won);
-  --color-st-lost: var(--st-lost);
-  --shadow-panel: var(--shadow-panel);
 }
 
 :root {
-  --overlay: oklch(0.12 0.01 258);
-  --radius: 0.5rem;
-  --background: oklch(0.985 0.003 250);
-  --foreground: oklch(0.22 0.03 258);
+  --radius: 0.625rem;
+  --background: oklch(0.982 0.004 271.4);
+  --foreground: oklch(0.279 0.037 260.0);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.03 258);
+  --card-foreground: oklch(0.279 0.037 260.0);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.03 258);
-  --primary: oklch(0.53 0.19 258);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.01 255);
-  --secondary-foreground: oklch(0.3 0.04 258);
-  --muted: oklch(0.965 0.006 255);
-  --muted-foreground: oklch(0.52 0.025 258);
-  --accent: oklch(0.95 0.03 258);
-  --accent-foreground: oklch(0.38 0.14 258);
-  --destructive: oklch(0.58 0.22 27);
-  --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.6 0.15 155);
-  --warning: oklch(0.75 0.16 70);
-  --info: oklch(0.62 0.14 230);
-  --border: oklch(0.91 0.01 255);
-  --input: oklch(0.89 0.012 255);
-  --ring: oklch(0.53 0.19 258);
-  --chart-1: oklch(0.53 0.19 258);
-  --chart-2: oklch(0.62 0.14 200);
-  --chart-3: oklch(0.6 0.15 155);
-  --chart-4: oklch(0.75 0.16 70);
-  --chart-5: oklch(0.58 0.22 27);
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.3 0.03 258);
-  --sidebar-primary: oklch(0.53 0.19 258);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.955 0.02 258);
-  --sidebar-accent-foreground: oklch(0.38 0.14 258);
-  --sidebar-border: oklch(0.92 0.01 255);
-  --sidebar-ring: oklch(0.53 0.19 258);
-  --st-new: oklch(0.62 0.17 255);
-  --st-contacted: oklch(0.64 0.13 220);
-  --st-qualified: oklch(0.6 0.15 185);
-  --st-visit: oklch(0.6 0.19 295);
-  --st-visited: oklch(0.55 0.17 310);
-  --st-proposal: oklch(0.7 0.15 75);
-  --st-negotiation: oklch(0.66 0.17 50);
-  --st-hold: oklch(0.6 0.02 255);
-  --st-won: oklch(0.6 0.16 150);
-  --st-lost: oklch(0.58 0.2 25);
-  --shadow-panel: 0 1px 2px oklch(0.2 0.03 258 / 6%), 0 8px 24px oklch(0.2 0.03 258 / 8%);
+  --popover-foreground: oklch(0.279 0.037 260.0);
+  /* Accessible darker SIMEX orange for buttons and links; --brand is the exact brand orange. */
+  --primary: oklch(0.565 0.170 40.6);
+  --primary-foreground: oklch(1 0 0);
+  --brand: oklch(0.683 0.185 44.0);
+  --brand-soft: oklch(0.967 0.019 55.2);
+  --navy: oklch(0.234 0.067 267.5);
+  --navy-foreground: oklch(0.985 0.003 248);
+  --secondary: oklch(0.968 0.007 247.9);
+  --secondary-foreground: oklch(0.234 0.067 267.5);
+  --muted: oklch(0.968 0.007 247.9);
+  --muted-foreground: oklch(0.554 0.041 257.4);
+  --accent: oklch(0.968 0.007 247.9);
+  --accent-foreground: oklch(0.234 0.067 267.5);
+  --destructive: oklch(0.577 0.215 27.3);
+  --destructive-foreground: oklch(1 0 0);
+  --success: oklch(0.527 0.137 150.1);
+  --warning: oklch(0.555 0.146 49.0);
+  --info: oklch(0.546 0.215 262.9);
+  --border: oklch(0.929 0.013 255.5);
+  --input: oklch(0.929 0.013 255.5);
+  --ring: oklch(0.565 0.170 40.6);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.984 0.003 247.858);
+  --sidebar-foreground: oklch(0.129 0.042 264.695);
+  --sidebar-primary: oklch(0.208 0.042 265.755);
+  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-accent: oklch(0.968 0.007 247.896);
+  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
+  --sidebar-border: oklch(0.929 0.013 255.508);
+  --sidebar-ring: oklch(0.704 0.04 256.788);
 }
 
 .dark {
-  --background: oklch(0.18 0.02 258);
-  --foreground: oklch(0.96 0.005 255);
-  --card: oklch(0.22 0.025 258);
-  --card-foreground: oklch(0.96 0.005 255);
-  --popover: oklch(0.22 0.025 258);
-  --popover-foreground: oklch(0.96 0.005 255);
-  --primary: oklch(0.65 0.17 258);
-  --primary-foreground: oklch(0.15 0.02 258);
-  --secondary: oklch(0.28 0.03 258);
-  --secondary-foreground: oklch(0.96 0.005 255);
-  --muted: oklch(0.27 0.025 258);
-  --muted-foreground: oklch(0.7 0.02 255);
-  --accent: oklch(0.3 0.05 258);
-  --accent-foreground: oklch(0.96 0.005 255);
-  --destructive: oklch(0.65 0.2 25);
-  --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.68 0.15 155);
-  --warning: oklch(0.78 0.15 70);
-  --info: oklch(0.7 0.13 230);
+  color-scheme: dark;
+  --background: oklch(0.129 0.042 264.695);
+  --foreground: oklch(0.984 0.003 247.858);
+  --card: oklch(0.208 0.042 265.755);
+  --card-foreground: oklch(0.984 0.003 247.858);
+  --popover: oklch(0.208 0.042 265.755);
+  --popover-foreground: oklch(0.984 0.003 247.858);
+  --primary: oklch(0.929 0.013 255.508);
+  --primary-foreground: oklch(0.208 0.042 265.755);
+  --secondary: oklch(0.279 0.041 260.031);
+  --secondary-foreground: oklch(0.984 0.003 247.858);
+  --muted: oklch(0.279 0.041 260.031);
+  --muted-foreground: oklch(0.704 0.04 256.788);
+  --accent: oklch(0.279 0.041 260.031);
+  --accent-foreground: oklch(0.984 0.003 247.858);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.65 0.17 258);
-  --sidebar: oklch(0.2 0.02 258);
-  --sidebar-foreground: oklch(0.92 0.01 255);
-  --sidebar-primary: oklch(0.65 0.17 258);
-  --sidebar-primary-foreground: oklch(0.15 0.02 258);
-  --sidebar-accent: oklch(0.28 0.04 258);
-  --sidebar-accent-foreground: oklch(0.96 0.005 255);
+  --ring: oklch(0.551 0.027 264.364);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.208 0.042 265.755);
+  --sidebar-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-accent: oklch(0.279 0.041 260.031);
+  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.65 0.17 258);
+  --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
 @layer base {
   * {
     border-color: var(--color-border);
   }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -162,142 +173,12 @@
   }
 }
 
-/* ---- Map styling ---- */
-.leaflet-container {
-  font-family: var(--font-sans);
-  background: var(--muted);
-}
-.simex-pin {
-  width: 26px;
-  height: 26px;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  border: 2px solid var(--card);
-  box-shadow: 0 2px 6px oklch(0.2 0.03 258 / 35%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.simex-pin > span {
-  transform: rotate(45deg);
-  color: var(--card);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-}
-.simex-pin.is-selected {
-  outline: 3px solid var(--primary);
-  outline-offset: 2px;
-}
-.simex-emp {
-  width: 30px;
-  height: 30px;
-  border-radius: 9999px;
-  border: 3px solid var(--card);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 11px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 8px oklch(0.2 0.03 258 / 35%);
-}
-.simex-emp.zone-inside {
-  background: var(--success, oklch(0.62 0.17 150));
-  color: oklch(1 0 0);
-}
-.simex-emp.zone-outside {
-  background: var(--destructive);
-  color: oklch(1 0 0);
-}
-.simex-emp.zone-none {
-  background: var(--info, oklch(0.6 0.16 250));
-  color: oklch(1 0 0);
-}
-.simex-emp.is-selected,
-.simex-task.is-selected {
-  outline: 3px solid var(--primary);
-  outline-offset: 2px;
-}
-.simex-emp.is-stale {
-  opacity: 0.6;
-  border-style: dashed;
-}
-.simex-me {
-  width: 16px;
-  height: 16px;
-  border-radius: 9999px;
-  background: var(--info);
-  border: 3px solid var(--card);
-  box-shadow: 0 0 0 6px oklch(0.62 0.14 230 / 25%);
-}
-.marker-cluster-small,
-.marker-cluster-medium,
-.marker-cluster-large {
-  background-color: oklch(0.53 0.19 258 / 20%);
-}
-.marker-cluster-small div,
-.marker-cluster-medium div,
-.marker-cluster-large div {
-  background-color: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: 600;
-}
-.marker-cluster {
-  background-clip: padding-box;
-  border-radius: 20px;
-}
-.marker-cluster div {
-  width: 30px;
-  height: 30px;
-  margin-left: 5px;
-  margin-top: 5px;
-  text-align: center;
-  border-radius: 15px;
-  font-size: 12px;
-}
-.marker-cluster span {
-  line-height: 30px;
-}
-
-/* Shared narrow-screen safeguards for all CRM sections and forms. */
-.crm-date-filter {
-  display: block;
-  box-sizing: border-box;
-  color-scheme: light;
-}
-.dark .crm-date-filter { color-scheme: dark; }
-.crm-date-filter::-webkit-date-and-time-value { text-align: left; }
-.crm-date-filter::-webkit-datetime-edit { min-width: 0; padding: 0; }
-.crm-date-filter::-webkit-calendar-picker-indicator { margin-left: 0.5rem; cursor: pointer; }
-.crm-workspace :where(.grid > *, .flex > *) { min-width: 0; }
-@media (max-width: 767px) {
-  input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }
-  .crm-workspace :where(p, dd, h1, h2, h3) { overflow-wrap: anywhere; }
-  .leaflet-control-attribution { max-width: min(75vw, 480px); font-size: 9px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
-
-.simex-task { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); border-radius: 4px; background: var(--warning); color: var(--foreground); font-size: 18px; box-shadow: var(--shadow-panel); }
-.simex-task.is-visit { background: var(--info); color: var(--primary-foreground); border-radius: 50%; }
-body { letter-spacing: 0; }
-.crm-workspace :where(input[type="date"], input[type="datetime-local"]) { display: block; min-width: 0; color-scheme: light; }
-.dark .crm-workspace :where(input[type="date"], input[type="datetime-local"]) { color-scheme: dark; }
-
-.simex-pin .simex-pin-lock {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  display: grid;
-  width: 14px;
-  height: 14px;
-  place-items: center;
-  border: 1px solid white;
-  border-radius: 100%;
-  background: #047857;
-  color: white;
-  transform: rotate(45deg);
+/* Google's sign-in button colours are fixed by Google's branding rules. */
+@utility google-button {
+  background-color: #ffffff;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+  &:hover {
+    background-color: #f8f9fa;
+  }
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FilePlus2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Building2, FilePlus2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   documentAccept,
@@ -11,6 +11,7 @@ import {
   uploadDocument,
   type DocumentDirection,
 } from "@/lib/lead-documents";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -51,6 +52,23 @@ export function DirectionSelect({
     </select>
   );
 }
+
+const uploadDirections = {
+  incoming: {
+    Icon: ArrowDownLeft,
+    accent: "hover:bg-info/10 peer-checked:border-info peer-checked:bg-info/10 [&>svg]:text-info",
+  },
+  outgoing: {
+    Icon: ArrowUpRight,
+    accent:
+      "hover:bg-success/10 peer-checked:border-success peer-checked:bg-success/10 [&>svg]:text-success",
+  },
+  internal: {
+    Icon: Building2,
+    accent:
+      "hover:bg-muted peer-checked:border-muted-foreground peer-checked:bg-muted [&>svg]:text-muted-foreground",
+  },
+};
 
 type QueuedFile = { file: File; id: string; error?: string; uploaded?: boolean };
 
@@ -236,15 +254,36 @@ export function DocumentUpload({
             ))}
           </ul>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor="lead-upload-direction">Direction</Label>
-          <DirectionSelect
-            id="lead-upload-direction"
-            value={direction}
-            onChange={setDirection}
-            disabled={settingsLocked}
-          />
-        </div>
+        <fieldset className="space-y-1.5" disabled={settingsLocked}>
+          <legend className="text-sm font-medium">Direction</legend>
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            {documentDirections.map((option) => {
+              const { Icon, accent } = uploadDirections[option];
+              return (
+                <label key={option} className="relative min-w-0">
+                  <input
+                    type="radio"
+                    name="lead-upload-direction"
+                    value={option}
+                    checked={direction === option}
+                    onChange={() => setDirection(option)}
+                    className="peer sr-only"
+                  />
+                  <span
+                    className={cn(
+                      "flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-xs font-medium",
+                      "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:cursor-default peer-disabled:opacity-65",
+                      accent,
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    {directionLabel[option]}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
         <div className="space-y-1.5">
           <Label htmlFor="lead-upload-description">
             Description <span className="font-normal text-muted-foreground">(optional)</span>

@@ -1,5 +1,6 @@
 import { LeadHeading } from "./lead-heading";
 import { LeadLockIn } from "./lead-lock-in";
+import { LeadActionsMenu, type LeadAction } from "./lead-actions-menu";
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
 import { LeadFileManager } from "./lead-file-manager";
@@ -13,18 +14,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  ArrowRightLeft,
   CalendarPlus,
   CheckCircle2,
   ChevronDown,
-  Edit3,
   ExternalLink,
-  MapPin,
-  MoreHorizontal,
-  NotebookPen,
   Phone,
   Mail,
-  Trash2,
   UserPlus,
   X,
   Users,
@@ -34,13 +29,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,6 +60,7 @@ import {
   errMsg,
 } from "@/lib/crm";
 import { cn } from "@/lib/utils";
+import { securedMoney } from "@/lib/secured-money";
 import {
   ErrorState,
   KV,
@@ -160,13 +149,8 @@ function LeadDetailInner({
     return items.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   }, [activities, messageEvents]);
   const { data: territories = [] } = useQuery(territoriesQueryOptions);
-  const [dlg, setDlg] = useState<
-    null | "edit" | "status" | "assign" | "request" | "collab" | "activity" | "task" | "delete"
-  >(null);
+  const [dlg, setDlg] = useState<LeadAction | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
-  const [activeTab, setActiveTab] = useState("overview");
-  const [showFileLeadActions, setShowFileLeadActions] = useState(false);
-  const fileTab = activeTab === "files";
   const hideTabsOnScroll = useIsMobile(1024);
   const {
     hidden: tabsHidden,
@@ -239,12 +223,7 @@ function LeadDetailInner({
           </button>
         </p>
       )}
-      <div
-        className={cn(
-          "max-h-[42%] shrink-0 overflow-y-auto border-b p-4",
-          fileTab && !showFileLeadActions && "px-3 py-2 sm:px-4",
-        )}
-      >
+      <header className="shrink-0 border-b px-3 py-2 sm:px-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
@@ -274,7 +253,7 @@ function LeadDetailInner({
             )}
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <button
             onClick={() => canEdit && setDlg("status")}
             disabled={!canEdit}
@@ -291,156 +270,26 @@ function LeadDetailInner({
               · {LOST_REASONS.find((r) => r.value === lead.lost_reason)?.label}
             </span>
           )}
-          {fileTab && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ml-auto h-7"
-              onClick={() => setShowFileLeadActions((open) => !open)}
-              aria-expanded={showFileLeadActions}
-            >
-              {showFileLeadActions
-                ? "Hide lead actions"
-                : pending
-                  ? "Lead actions · Transfer pending"
-                  : "Lead actions"}
-              <ChevronDown className={cn(showFileLeadActions && "rotate-180")} />
-            </Button>
-          )}
+          <LeadActionsMenu
+            lead={lead}
+            canEdit={canEdit}
+            canContribute={canContribute}
+            canCollab={canCollab}
+            manager={isMgr}
+            pending={!!pending}
+            onShowOnMap={onShowOnMap}
+            onAction={(action) => {
+              if (action === "task") setEditTask(null);
+              setDlg(action);
+            }}
+          />
         </div>
-        <div hidden={fileTab && !showFileLeadActions}>
-          <div className="mt-3 grid grid-cols-2 gap-2 [&>button]:w-full">
-            {canContribute && (
-              <Button size="sm" variant="outline" onClick={() => setDlg("activity")}>
-                <NotebookPen /> Log activity
-              </Button>
-            )}
-            {canContribute && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setEditTask(null);
-                  setDlg("task");
-                }}
-              >
-                <CalendarPlus /> Follow-up
-              </Button>
-            )}
-            {isMgr ? (
-              <Button size="sm" onClick={() => setDlg("assign")}>
-                <ArrowRightLeft /> {lead.owner_id ? "Transfer" : "Assign"}
-              </Button>
-            ) : (
-              !pending && (
-                <Button size="sm" variant="outline" onClick={() => setDlg("request")}>
-                  <ArrowRightLeft /> Request transfer
-                </Button>
-              )
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" aria-label="More actions">
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {canEdit && (
-                  <DropdownMenuItem onClick={() => setDlg("edit")}>
-                    <Edit3 /> Edit lead
-                  </DropdownMenuItem>
-                )}
-                {canEdit && (
-                  <DropdownMenuItem onClick={() => setDlg("status")}>
-                    <Circle /> Change status
-                  </DropdownMenuItem>
-                )}
-                {canContribute && (
-                  <DropdownMenuItem onClick={() => setDlg("activity")}>
-                    <MapPin /> Record visit / check-in
-                  </DropdownMenuItem>
-                )}
-                {canCollab && (
-                  <DropdownMenuItem onClick={() => setDlg("collab")}>
-                    <UserPlus /> Add collaborator
-                  </DropdownMenuItem>
-                )}
-                {isMgr && !pending && (
-                  <DropdownMenuItem onClick={() => setDlg("request")}>
-                    <ArrowRightLeft /> Request cross-team transfer
-                  </DropdownMenuItem>
-                )}
-                {lead.latitude != null && onShowOnMap && (
-                  <DropdownMenuItem onClick={() => onShowOnMap(lead)}>
-                    <MapPin /> Show on map
-                  </DropdownMenuItem>
-                )}
-                {lead.latitude != null && !onShowOnMap && (
-                  <DropdownMenuItem asChild>
-                    <Link to="/map" search={{ lead: lead.id }}>
-                      <MapPin /> Open on map
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                {isMgr && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-destructive" onClick={() => setDlg("delete")}>
-                      <Trash2 /> Delete lead
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <LeadProgress lead={lead} editable={canEdit} details />
-          <LeadLockIn lead={lead} editable={canEdit} manager={isMgr} />
-          {pending && (
-            <div className="mt-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
-              <p className="font-medium">
-                Transfer pending{" "}
-                {pending.is_cross_team && (
-                  <Badge variant="outline" className="ml-1">
-                    Cross-team
-                  </Badge>
-                )}
-              </p>
-              <p className="mt-0.5 text-muted-foreground">
-                To {personName(people.get(pending.to_owner_id))} ·{" "}
-                {TRANSFER_REASONS.find((r) => r.value === pending.reason)?.label}
-                {pending.notes ? ` · ${pending.notes}` : ""} · requested by{" "}
-                {personName(people.get(pending.requested_by ?? ""))}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {canReview && (
-                  <Button size="sm" onClick={() => review(true)}>
-                    Approve
-                  </Button>
-                )}
-                {canReview && (
-                  <Button size="sm" variant="outline" onClick={() => review(false)}>
-                    Reject
-                  </Button>
-                )}
-                {pending.requested_by === me.id && (
-                  <Button size="sm" variant="ghost" onClick={cancelRequest}>
-                    Cancel request
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      </header>
 
       <Tabs
         defaultValue="overview"
         className="flex min-h-0 flex-1 flex-col gap-0"
-        onValueChange={(value) => {
-          setActiveTab(value);
-          setShowFileLeadActions(false);
-          resetTabs();
-        }}
+        onValueChange={resetTabs}
       >
         <div data-testid="lead-tabs" data-compact={tabsHidden} className="min-h-0 shrink-0 bg-card">
           <div className="min-h-0 overflow-hidden">
@@ -476,6 +325,57 @@ function LeadDetailInner({
           data-testid="lead-detail-scroll"
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [overflow-anchor:none] sm:p-4"
         >
+          <details className="group mb-3 rounded-md border px-2.5">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
+              Project progress and lock-in
+              <span className="ml-auto text-muted-foreground">
+                {lead.progress}%
+                {lead.locked_in_value != null
+                  ? ` · ${securedMoney(lead.secured_value_text)} locked in`
+                  : ""}
+              </span>
+              <ChevronDown className="size-4 shrink-0 group-open:rotate-180" />
+            </summary>
+            <div className="pb-2">
+              <LeadProgress lead={lead} editable={canEdit} details />
+              <LeadLockIn lead={lead} editable={canEdit} manager={isMgr} />
+            </div>
+          </details>
+          {pending && (
+            <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
+              <p className="font-medium">
+                Transfer pending{" "}
+                {pending.is_cross_team && (
+                  <Badge variant="outline" className="ml-1">
+                    Cross-team
+                  </Badge>
+                )}
+              </p>
+              <p className="mt-0.5 text-muted-foreground">
+                To {personName(people.get(pending.to_owner_id))} ·{" "}
+                {TRANSFER_REASONS.find((r) => r.value === pending.reason)?.label}
+                {pending.notes ? ` · ${pending.notes}` : ""} · requested by{" "}
+                {personName(people.get(pending.requested_by ?? ""))}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {canReview && (
+                  <Button size="sm" onClick={() => review(true)}>
+                    Approve
+                  </Button>
+                )}
+                {canReview && (
+                  <Button size="sm" variant="outline" onClick={() => review(false)}>
+                    Reject
+                  </Button>
+                )}
+                {pending.requested_by === me.id && (
+                  <Button size="sm" variant="ghost" onClick={cancelRequest}>
+                    Cancel request
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
           <TabsContent value="overview" className="mt-0 space-y-5">
             <Section title="Contact">
               <dl>

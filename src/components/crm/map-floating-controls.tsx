@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -123,21 +123,46 @@ export function MapIconRail({
   selected,
   onToggle,
   tooltipSide,
+  wrap = false,
 }: {
   label: string;
   items: MapIconOption[];
   selected: readonly string[];
   onToggle: (id: string) => void;
   tooltipSide: "left" | "right";
+  wrap?: boolean;
 }) {
-  if (!items.length) return null;
+  const space = useRef<HTMLDivElement>(null);
+  const [rows, setRows] = useState(1);
+  const hasItems = items.length > 0;
+  useEffect(() => {
+    const element = space.current;
+    if (!wrap || !element) return;
+    const observer = new ResizeObserver(([size]) => {
+      // Each cell is 40px with a 4px gap and the rail has 5px of padding and border on each side.
+      setRows(Math.max(1, Math.floor(((size?.contentRect.height ?? 0) - 6) / 44)));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [wrap, hasItems]);
+
+  if (!hasItems) return null;
   return (
     <div
+      ref={space}
       role="group"
       aria-label={`${label} filters`}
-      className="pointer-events-auto flex min-h-0 max-h-52 flex-col rounded-lg border bg-card/95 shadow-sm"
+      className={cn("min-h-0", wrap ? "h-full" : "shrink-0")}
     >
-      <ul className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto overscroll-y-contain rounded-lg p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <ul
+        className={cn(
+          "pointer-events-auto w-max gap-1 rounded-lg border bg-card/95 p-1 shadow-sm",
+          wrap ? "grid grid-flow-col auto-cols-[40px]" : "flex flex-col items-center",
+        )}
+        style={
+          wrap ? { gridTemplateRows: `repeat(${Math.min(rows, items.length)}, 40px)` } : undefined
+        }
+      >
         {items.map(({ id, name, icon, count }) => (
           <li key={id} className="shrink-0">
             <MapButton

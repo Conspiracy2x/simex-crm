@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
 import { initials } from "@/lib/crm";
 import { personName } from "@/hooks/use-directory";
 type P = {
@@ -13,9 +14,11 @@ type P = {
 export function PersonAvatar({
   person,
   className = "size-7",
+  fallbackClassName,
 }: {
   person: P | null | undefined;
   className?: string;
+  fallbackClassName?: string;
 }) {
   const path = person?.avatar_path;
   const q = useQuery({
@@ -41,7 +44,9 @@ export function PersonAvatar({
   return (
     <Avatar className={`shrink-0 ${className}`}>
       {url && <AvatarImage src={url} alt={personName(person)} />}
-      <AvatarFallback className="text-xs">{initials(person?.full_name, "U")}</AvatarFallback>
+      <AvatarFallback className={cn("text-xs", fallbackClassName)}>
+        {initials(person?.full_name, "U")}
+      </AvatarFallback>
     </Avatar>
   );
 }

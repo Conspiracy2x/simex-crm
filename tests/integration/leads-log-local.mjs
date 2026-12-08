@@ -505,6 +505,49 @@ try {
   console.log(
     "Company category fixtures passed: seed preservation, write scope, foreign and inactive rejection, historical names, and private refresh signals.",
   );
+  // Use the same private channel for active team and profile directory changes.
+  await db.exec(`
+    ALTER TABLE public.teams ADD COLUMN is_active boolean DEFAULT true, ADD COLUMN color text;
+    ALTER TABLE public.profiles ADD COLUMN avatar_path text, ADD COLUMN avatar_url text,
+      ADD COLUMN primary_team_id uuid;
+    TRUNCATE private.activity_signals;
+  `);
+  await db.exec(
+    await readFile(
+      new URL(
+        "../../supabase/migrations/20261208050953_map_directory_refresh.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const newTeam = id(30);
+  const newProfile = id(31);
+  await db.query("INSERT INTO public.teams(id,organization_id,name) VALUES ($1,$2,'New team')", [
+    newTeam,
+    org,
+  ]);
+  await db.query("UPDATE public.teams SET is_active=false WHERE id=$1", [newTeam]);
+  await db.query("DELETE FROM public.teams WHERE id=$1", [newTeam]);
+  await db.query(
+    "INSERT INTO public.profiles(id,organization_id,full_name,status) VALUES ($1,$2,'New member','active')",
+    [newProfile, org],
+  );
+  await db.query("UPDATE public.profiles SET full_name=full_name WHERE id=$1", [newProfile]);
+  await db.query("UPDATE public.profiles SET avatar_path='fixture.png' WHERE id=$1", [newProfile]);
+  await db.query("DELETE FROM public.profiles WHERE id=$1", [newProfile]);
+  const directorySignals = (await db.query("SELECT * FROM private.activity_signals")).rows;
+  assert.equal(directorySignals.length, 6);
+  assert(
+    directorySignals.every(
+      ({ event, private: isPrivate, payload, topic }) =>
+        event === "access_changed" &&
+        isPrivate &&
+        topic === `secured-projects:${org}` &&
+        Object.keys(payload).length === 0,
+    ),
+  );
+  console.log("Map directory fixtures passed: scoped private refresh on team and profile changes.");
 } finally {
   await db.close();
 }

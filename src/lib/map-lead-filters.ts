@@ -4,7 +4,9 @@ import { categoryKey } from "./company-categories";
 export const PROGRESS_RANGES = ["0–25", "26–50", "51–75", "76–99", "100"] as const;
 export const FOLLOW_UP_WINDOWS = ["Overdue", "Due today", "Upcoming"] as const;
 
-export type MapLeadFilters = LeadFilters & {
+export type MapLeadFilters = Omit<LeadFilters, "teamId" | "ownerId"> & {
+  teamIds?: string[];
+  ownerIds?: string[];
   categories?: string[];
   recent?: boolean;
   progress?: (typeof PROGRESS_RANGES)[number][];
@@ -58,7 +60,7 @@ export function mapLeadPredicate(
   filters: MapLeadFilters,
   now: number,
   followUpTasks: ReadonlyMap<string, string[]>,
-  ignoreCategories = false,
+  ignoreGroup?: "categories" | "teamIds" | "ownerIds",
 ) {
   const query = filters.q?.trim().toLowerCase();
   const company = filters.company?.trim().toLowerCase();
@@ -72,7 +74,7 @@ export function mapLeadPredicate(
   ) => {
     if (lead.deleted_at) return false;
     if (
-      !ignoreCategories &&
+      ignoreGroup !== "categories" &&
       filters.categories?.length &&
       !filters.categories.includes(categoryKey(lead.company_category_id))
     )
@@ -93,8 +95,18 @@ export function mapLeadPredicate(
     if (phone && !lead.phone?.toLowerCase().includes(phone)) return false;
     if (filters.statuses?.length && !filters.statuses.includes(lead.status)) return false;
     if (filters.priorities?.length && !filters.priorities.includes(lead.priority)) return false;
-    if (filters.teamId && filters.teamId !== lead.team_id) return false;
-    if (filters.ownerId && filters.ownerId !== lead.owner_id) return false;
+    if (
+      ignoreGroup !== "teamIds" &&
+      filters.teamIds?.length &&
+      !filters.teamIds.includes(lead.team_id ?? "")
+    )
+      return false;
+    if (
+      ignoreGroup !== "ownerIds" &&
+      filters.ownerIds?.length &&
+      !filters.ownerIds.includes(lead.owner_id ?? "")
+    )
+      return false;
     if (filters.territoryId && filters.territoryId !== lead.territory_id) return false;
     if (filters.unassigned && (lead.owner_id || lead.team_id)) return false;
     if (filters.lockIn && (filters.lockIn === "locked") !== activeLock(lead)) return false;

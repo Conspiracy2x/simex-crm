@@ -72,7 +72,11 @@ export function useSecuredProjectsRealtime(orgId: string) {
         void qc.invalidateQueries({ queryKey: ["map-tasks"] });
       })
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") refresh();
+        if (status !== "SUBSCRIBED") return;
+        refresh();
+        for (const key of ["people", "teams", "company-categories"]) {
+          void qc.invalidateQueries({ queryKey: [key] });
+        }
       });
     return () => {
       clearTimeout(timer);

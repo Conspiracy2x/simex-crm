@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,7 +35,7 @@ export function countActiveFilters(f: LeadFilters) {
   ].filter(Boolean).length;
 }
 
-function MultiPick<T extends string>({
+export function MultiPick<T extends string>({
   label,
   options,
   value,
@@ -56,7 +56,10 @@ function MultiPick<T extends string>({
           <ChevronDown className="opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[min(16rem,calc(100vw-2rem))] p-2" align="start">
+      <PopoverContent
+        className="max-h-[min(22rem,var(--radix-popover-content-available-height))] w-[min(16rem,calc(100vw-2rem))] overflow-y-auto p-2"
+        align="start"
+      >
         {options.map((o) => (
           <label
             key={o.value}
@@ -83,16 +86,14 @@ export function LeadFilterFields({
   territories,
   showSearch = true,
   showClear = true,
-  ownerOptions,
-  teamOptions,
+  assignmentFilters,
 }: {
   value: LeadFilters;
   onChange: (f: LeadFilters) => void;
   territories: Territory[];
   showSearch?: boolean;
   showClear?: boolean;
-  ownerOptions?: { id: string; name: string }[];
-  teamOptions?: { id: string; name: string }[];
+  assignmentFilters?: ReactNode;
 }) {
   const dateId = useId();
   const { data: teams = [] } = useTeams();
@@ -157,47 +158,51 @@ export function LeadFilterFields({
           onChange={(v) => set({ priorities: v as LeadPriority[] })}
         />
       </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Team</Label>
-        <Select
-          value={value.teamId ?? NONE}
-          onValueChange={(v) => set({ teamId: v === NONE ? undefined : v })}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>Any team</SelectItem>
-            {(teamOptions ?? teams).map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                {t.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Assigned employee</Label>
-        <Select
-          value={value.ownerId ?? NONE}
-          onValueChange={(v) => set({ ownerId: v === NONE ? undefined : v })}
-          disabled={!!value.unassigned}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>Anyone</SelectItem>
-            {(
-              ownerOptions ?? owners.map((person) => ({ id: person.id, name: personName(person) }))
-            ).map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      {assignmentFilters ?? (
+        <>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Team</Label>
+            <Select
+              value={value.teamId ?? NONE}
+              onValueChange={(v) => set({ teamId: v === NONE ? undefined : v })}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Any team</SelectItem>
+                {teams.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Assigned employee</Label>
+            <Select
+              value={value.ownerId ?? NONE}
+              onValueChange={(v) => set({ ownerId: v === NONE ? undefined : v })}
+              disabled={!!value.unassigned}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Anyone</SelectItem>
+                {owners
+                  .map((person) => ({ id: person.id, name: personName(person) }))
+                  .map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )}
       <div className="space-y-1.5">
         <Label className="text-xs">Territory</Label>
         <Select

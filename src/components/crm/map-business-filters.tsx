@@ -28,7 +28,7 @@ export function BusinessSwitches({ filters, update }: Props) {
       toggle: () =>
         update({
           unassigned: !filters.unassigned,
-          ...(filters.unassigned ? {} : { ownerId: undefined, teamId: undefined }),
+          ...(filters.unassigned ? {} : { ownerIds: [], teamIds: [] }),
         }),
     },
     {

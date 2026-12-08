@@ -115,15 +115,16 @@ function RailLink({ item, active, compact }: { item: NavItem; active: boolean; c
     <Link
       to={item.to}
       aria-label={compact ? item.label : undefined}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "group min-h-10 items-center rounded-md text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         compact
-          ? "mx-auto grid size-10 place-items-center"
+          ? "mx-auto grid size-10 shrink-0 place-items-center"
           : "grid h-10 w-full grid-cols-[40px_minmax(0,1fr)] gap-1 pr-3 [&>svg]:justify-self-center",
         active && "bg-sidebar-accent text-sidebar-accent-foreground",
       )}
     >
-      <Icon className="size-[18px] shrink-0" />
+      <Icon className={cn("shrink-0", compact ? "size-5" : "size-[18px]")} />
       {!compact && <span className="min-w-0 truncate">{item.label}</span>}
     </Link>
   );
@@ -260,7 +261,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link
             to="/map"
             className={cn(
-              "mb-4 flex h-10 items-center gap-2 text-sm font-bold",
+              "mb-4 flex h-10 shrink-0 items-center gap-2 text-sm font-bold",
               compactRail ? "mx-auto w-10 justify-center" : "mx-3",
             )}
             aria-label="SIMEX CRM home"
@@ -273,21 +274,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav
             className={cn(
               "flex min-h-0 w-full flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto",
-              compactRail ? "items-center px-2" : "px-3",
+              compactRail
+                ? "items-center [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                : "px-3",
             )}
             aria-label="Main"
           >
             {main.map((n) => (
               <RailLink key={n.to} item={n} active={isActive(n.to)} compact={compactRail} />
             ))}
-            {admin.length > 0 && <div className="mx-2 my-2 border-t" />}
+            {admin.length > 0 && (
+              <div
+                aria-hidden="true"
+                className={cn("my-2 shrink-0 border-t", compactRail ? "w-8" : "mx-2")}
+              />
+            )}
             {admin.map((n) => (
               <RailLink key={n.to} item={n} active={isActive(n.to)} compact={compactRail} />
             ))}
           </nav>
           <div
             className={cn(
-              "mt-3 flex items-center gap-2 border-t pt-3",
+              "mt-3 flex shrink-0 items-center gap-2 border-t pt-3",
               compactRail ? "w-full flex-col px-2" : "mx-3 justify-between",
             )}
           >

@@ -27,8 +27,8 @@ describe("smart map lead filters", () => {
     const match = mapLeadPredicate(
       {
         categories: ["steel", "government"],
-        ownerId: "employee",
-        teamId: "field",
+        ownerIds: ["employee", "another employee"],
+        teamIds: ["field", "another team"],
         statuses: ["new"],
         minValue: "2000000",
         maxValue: "4000000",
@@ -46,8 +46,26 @@ describe("smart map lead filters", () => {
     expect(match({ ...lead, deleted_at: "2026-12-07" })).toBe(false);
   });
 
+  it("combines multiple team and employee selections and scopes option counts to other groups", () => {
+    const filters = {
+      teamIds: ["field", "design"],
+      ownerIds: ["employee", "acolleague"],
+      categories: ["government"],
+    };
+    const testLead = { ...lead, team_id: "design", owner_id: "acolleague" };
+    const match = mapLeadPredicate(filters, now, new Map());
+    expect(match(testLead)).toBe(true);
+    expect(match({ ...testLead, owner_id: "outsider" })).toBe(false);
+    expect(match({ ...testLead, team_id: "finance" })).toBe(false);
+    const possibleOwner = mapLeadPredicate(filters, now, new Map(), "ownerIds");
+    expect(possibleOwner({ ...testLead, owner_id: "outsider" })).toBe(true);
+    expect(possibleOwner({ ...testLead, team_id: "finance" })).toBe(false);
+  });
+
   it("keeps matching category counts independent of selected categories", () => {
-    expect(mapLeadPredicate({ categories: ["steel"] }, now, new Map(), true)(lead)).toBe(true);
+    expect(mapLeadPredicate({ categories: ["steel"] }, now, new Map(), "categories")(lead)).toBe(
+      true,
+    );
     expect(toggleChoice(["steel", "government"], "steel")).toEqual(["government"]);
     expect(hasMapPosition({ latitude: 0, longitude: 0 })).toBe(true);
     expect(hasMapPosition({ latitude: 23, longitude: null })).toBe(false);

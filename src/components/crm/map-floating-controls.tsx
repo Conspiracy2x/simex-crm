@@ -1,9 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { Check, Ellipsis, Search, X } from "lucide-react";
-import { categoryIcon, type CompanyCategory } from "@/lib/company-categories";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -102,157 +99,50 @@ export function MapMenu({
   );
 }
 
-export type CategoryMatch = {
+export type MapIconOption = {
   id: string;
   name: string;
-  icon?: CompanyCategory["icon"];
+  icon: ReactNode;
   count: number;
 };
 
-export function MapCategoryRail({
-  categories,
+export function MapIconRail({
+  label,
+  items,
   selected,
   onToggle,
 }: {
-  categories: CategoryMatch[];
-  selected: string[];
+  label: string;
+  items: MapIconOption[];
+  selected: readonly string[];
   onToggle: (id: string) => void;
 }) {
-  const [search, setSearch] = useState("");
-  if (!categories.length) return null;
-  const visible = categories.slice(0, 6);
+  if (!items.length) return null;
   return (
-    <div role="group" aria-label="Company category filters" className="flex flex-col gap-1.5">
-      {visible.map((category, index) => {
-        const Icon = categoryIcon(category.icon);
-        return (
-          <div
-            key={category.id}
-            className={cn(
-              index >= 2 && "hidden [@media(min-height:700px)]:block",
-              index >= 3 && "[@media(min-height:700px)]:hidden lg:[@media(min-height:780px)]:block",
-            )}
-          >
+    <div
+      role="group"
+      aria-label={`${label} filters`}
+      className="pointer-events-auto inline-flex min-w-0 max-w-full items-center rounded-lg border bg-card/95 shadow-sm"
+    >
+      <span
+        aria-hidden="true"
+        className="shrink-0 px-2 text-[11px] font-semibold text-muted-foreground"
+      >
+        {label}
+      </span>
+      <ul className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain border-l p-1 [scrollbar-width:thin]">
+        {items.map(({ id, name, icon, count }) => (
+          <li key={id} className="shrink-0">
             <MapButton
-              label={category.name}
-              icon={<Icon />}
-              detail={`${category.count} matching leads`}
-              active={selected.includes(category.id)}
-              onClick={() => onToggle(category.id)}
+              label={name}
+              icon={icon}
+              detail={`${count} matching ${count === 1 ? "lead" : "leads"}`}
+              active={selected.includes(id)}
+              onClick={() => onToggle(id)}
             />
-          </div>
-        );
-      })}
-      {categories.length > 2 && (
-        <div
-          className={cn(
-            categories.length <= 3 && "[@media(min-height:700px)]:hidden",
-            categories.length <= 6 && "lg:[@media(min-height:780px)]:hidden",
-          )}
-        >
-          <MapMenu
-            label="More company categories"
-            icon={<Ellipsis />}
-            side="right"
-            active={selected.length > 0}
-          >
-            {categories.length > 6 && (
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label="Search categories"
-                placeholder="Search categories"
-                className="mb-2"
-              />
-            )}
-            <div className="space-y-1">
-              {categories
-                .filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))
-                .map((category) => {
-                  const Icon = categoryIcon(category.icon);
-                  const on = selected.includes(category.id);
-                  return (
-                    <Button
-                      key={category.id}
-                      variant="ghost"
-                      onClick={() => onToggle(category.id)}
-                      aria-pressed={on}
-                      className={cn(
-                        "h-auto min-h-9 w-full justify-start gap-2 whitespace-normal px-2 text-left",
-                        on && "bg-accent text-primary",
-                      )}
-                    >
-                      <Icon className="shrink-0" />
-                      <span className="min-w-0 flex-1 wrap-anywhere">{category.name}</span>
-                      <span className="text-xs tabular-nums">{category.count}</span>
-                      {on && <Check />}
-                    </Button>
-                  );
-                })}
-              {!categories.some((c) => c.name.toLowerCase().includes(search.toLowerCase())) && (
-                <p className="text-sm text-muted-foreground">No categories match.</p>
-              )}
-            </div>
-          </MapMenu>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export type MapOption = { id: string; name: string };
-export function MapOptionPicker({
-  items,
-  selected,
-  onSelect,
-  label,
-}: {
-  items: MapOption[];
-  selected?: string | undefined;
-  onSelect: (id?: string) => void;
-  label: string;
-}) {
-  const [search, setSearch] = useState("");
-  const matches = items.filter((item) =>
-    item.name.toLowerCase().includes(search.trim().toLowerCase()),
-  );
-  return (
-    <div className="space-y-1">
-      {items.length > 5 && (
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-3 size-4 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label={`Search ${label}`}
-            placeholder={`Search ${label}`}
-            className="pl-8"
-          />
-        </div>
-      )}
-      {selected && (
-        <Button variant="ghost" size="sm" onClick={() => onSelect()}>
-          <X /> Clear selection
-        </Button>
-      )}
-      {matches.map((item) => (
-        <Button
-          key={item.id}
-          variant="ghost"
-          aria-pressed={item.id === selected}
-          className={cn(
-            "min-h-9 h-auto w-full justify-between whitespace-normal px-2 text-left",
-            item.id === selected && "bg-accent text-primary",
-          )}
-          onClick={() => onSelect(item.id === selected ? undefined : item.id)}
-        >
-          <span className="min-w-0 wrap-anywhere">{item.name}</span>
-          {item.id === selected && <Check />}
-        </Button>
-      ))}
-      {!matches.length && (
-        <p className="px-2 py-1 text-sm text-muted-foreground">No {label} available.</p>
-      )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

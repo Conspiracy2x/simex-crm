@@ -5,17 +5,12 @@ import {
   toggleMapCategory,
   type MapCategory,
 } from "@/lib/map-layer-rules";
-import {
-  MapButton,
-  MapCategoryRail,
-  MapMenu,
-  MapOptionPicker,
-  type CategoryMatch,
-} from "@/components/crm/map-floating-controls";
+import { MapButton, MapIconRail, MapMenu } from "@/components/crm/map-floating-controls";
+import { PersonAvatar } from "@/components/crm/person-avatar";
 import { BusinessRanges, BusinessSwitches } from "@/components/crm/map-business-filters";
 import { CompanyCategoryManager } from "@/components/crm/company-category-manager";
 import { useCompanyCategories } from "@/hooks/use-company-categories";
-import { categoryKey, UNCATEGORIZED } from "@/lib/company-categories";
+import { categoryIcon, categoryKey, UNCATEGORIZED } from "@/lib/company-categories";
 import {
   activeLock,
   hasMapPosition,
@@ -42,8 +37,6 @@ import {
   Crosshair,
   Expand,
   SlidersHorizontal,
-  Users,
-  Network,
   LockKeyhole,
   ListFilter,
   List,
@@ -67,7 +60,14 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/hooks/use-me";
-import { useOrgSettings, usePeople, useTeamsMap, personName } from "@/hooks/use-directory";
+import {
+  useOrgSettings,
+  usePeople,
+  useTeams,
+  useTeamsMap,
+  personName,
+  type Person,
+} from "@/hooks/use-directory";
 import {
   latestLocationsQueryOptions,
   allMapLeadsOptions,
@@ -79,7 +79,7 @@ import { LockedInIndicator } from "@/components/crm/lead-lock-in";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadFormDialog } from "@/components/crm/lead-form";
-import { LeadFilterFields, countActiveFilters } from "@/components/crm/lead-filters";
+import { LeadFilterFields, MultiPick, countActiveFilters } from "@/components/crm/lead-filters";
 import { ErrorState, Loading, StatusBadge, TimeAgo, KV } from "@/components/crm/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,6 +92,8 @@ import { initials, LEAD_STATUSES, leadCode } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 
 const CrmMap = lazy(() => import("@/components/map/crm-map"));
+const AVATAR_COLORS = ["bg-indigo-700", "bg-teal-700", "bg-blue-700", "bg-violet-700"];
+const EMPTY_PEOPLE: Person[] = [];
 const EMPTY_LOCATIONS: ReadonlyArray<{ recorded_at: string }> = [];
 
 export const Route = createFileRoute("/_authenticated/_app/map")({
@@ -134,7 +136,13 @@ function MapPage() {
   const sheetDetails = useIsMobile(1280);
   const mapRef = useRef<CrmMapHandle>(null);
   const { data: org } = useOrgSettings();
-  const { data: people = [] } = usePeople();
+  const peopleQ = usePeople();
+  const teamsQ = useTeams();
+  const people = peopleQ.data ?? EMPTY_PEOPLE;
+  const teamsById = useMemo(
+    () => new Map(teamsQ.data?.map((team) => [team.id, team])),
+    [teamsQ.data],
+  );
   const [filters, setFilters] = useState<MapLeadFilters>({});
   const categoriesQ = useCompanyCategories();
   const deferred = useDeferredValue(filters);
@@ -278,44 +286,57 @@ function MapPage() {
     });
   }, [availableCounts, leadsQ.isSuccess]);
 
-  const eligibleLeads = useMemo(() => {
-    const match = mapLeadPredicate(deferred, filterTime, followUpTasks, true);
+  const leads = useMemo(() => {
+    const match = mapLeadPredicate(deferred, filterTime, followUpTasks);
     return (mapLeadRows ?? []).filter(match);
   }, [mapLeadRows, deferred, filterTime, followUpTasks]);
-  const leads = useMemo(() => {
-    const ids = new Set(deferred.categories);
-    return ids.size
-      ? eligibleLeads.filter((lead) => ids.has(categoryKey(lead.company_category_id)))
-      : eligibleLeads;
-  }, [eligibleLeads, deferred.categories]);
   const categoryMetadata = useMemo(
     () => new Map(categoriesQ.data?.map((item) => [item.id, item])),
     [categoriesQ.data],
   );
-  const categoryOptions = useMemo((): CategoryMatch[] => {
-    const matching = new Map<string, number>();
-    for (const lead of eligibleLeads) {
+  const optionCounts = useMemo(() => {
+    const categories = new Map<string, number>();
+    const owners = new Map<string, number>();
+    const teams = new Map<string, number>();
+    const matchesCategory = mapLeadPredicate(deferred, filterTime, followUpTasks, "categories");
+    const matchesOwner = mapLeadPredicate(deferred, filterTime, followUpTasks, "ownerIds");
+    const matchesTeam = mapLeadPredicate(deferred, filterTime, followUpTasks, "teamIds");
+    for (const lead of mapLeadRows ?? []) {
       if (!hasMapPosition(lead)) continue;
-      const id = categoryKey(lead.company_category_id);
-      matching.set(id, (matching.get(id) ?? 0) + 1);
+      if (matchesCategory(lead)) {
+        const id = categoryKey(lead.company_category_id);
+        categories.set(id, (categories.get(id) ?? 0) + 1);
+      }
+      if (lead.owner_id && matchesOwner(lead)) {
+        owners.set(lead.owner_id, (owners.get(lead.owner_id) ?? 0) + 1);
+      }
+      if (lead.team_id && matchesTeam(lead)) {
+        teams.set(lead.team_id, (teams.get(lead.team_id) ?? 0) + 1);
+      }
     }
-    const list: CategoryMatch[] = (categoriesQ.data ?? [])
+    return { categories, owners, teams };
+  }, [mapLeadRows, deferred, filterTime, followUpTasks]);
+  const categoryOptions = useMemo(() => {
+    const list = (categoriesQ.data ?? [])
       .filter((item) => availableCounts.has(item.id))
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        icon: item.icon,
-        count: matching.get(item.id) ?? 0,
+      .map(({ id, name, icon }) => ({
+        id,
+        name,
+        icon,
+        count: optionCounts.categories.get(id) ?? 0,
       }));
-    if (availableCounts.has(UNCATEGORIZED)) {
-      list.push({
-        id: UNCATEGORIZED,
-        name: "Uncategorized",
-        count: matching.get(UNCATEGORIZED) ?? 0,
-      });
-    }
-    return list;
-  }, [categoriesQ.data, eligibleLeads, availableCounts]);
+    return availableCounts.has(UNCATEGORIZED)
+      ? [
+          ...list,
+          {
+            id: UNCATEGORIZED,
+            name: "Uncategorized",
+            icon: undefined,
+            count: optionCounts.categories.get(UNCATEGORIZED) ?? 0,
+          },
+        ]
+      : list;
+  }, [categoriesQ.data, optionCounts.categories, availableCounts]);
   const mapped = useMemo(() => leads.filter(hasMapPosition), [leads]);
   const unmapped = useMemo(() => leads.filter((lead) => !hasMapPosition(lead)), [leads]);
   const mapLeads = useMemo(
@@ -388,7 +409,6 @@ function MapPage() {
     [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
   );
   const visibleEmployees = employees.filter((e) => isMemberLayerVisible(e.role, layers));
-  const teamsById = useTeamsMap();
 
   // Records behind each toolbar category, built only from data this user can already read.
   const memberRows = useMemo((): MemberRow[] => {
@@ -528,6 +548,8 @@ function MapPage() {
   }
   function refresh() {
     void qc.invalidateQueries({ queryKey: ["leads"] });
+    void qc.invalidateQueries({ queryKey: ["people"] });
+    void qc.invalidateQueries({ queryKey: ["teams"] });
     void qc.invalidateQueries({ queryKey: ["secured-projects"] });
     void qc.invalidateQueries({ queryKey: ["territories"] });
     void qc.invalidateQueries({ queryKey: ["locations"] });
@@ -569,6 +591,8 @@ function MapPage() {
     countActiveFilters({ ...filters, q: filters.q?.trim() }) +
     [
       filters.categories?.length,
+      filters.ownerIds?.length,
+      filters.teamIds?.length,
       filters.recent,
       filters.progress?.length,
       filters.minValue || filters.maxValue,
@@ -596,22 +620,86 @@ function MapPage() {
     }
     return { ownerIds, teamIds };
   }, [mapLeadRows]);
-  const employeeOptions = people
-    .filter(
-      (p) =>
-        p.id === me.id ||
-        ownerIds.has(p.id) ||
-        me.isAdmin ||
-        (p.primary_team_id != null && me.managedTeamIds.includes(p.primary_team_id)),
-    )
-    .map((p) => ({ id: p.id, name: personName(p) }));
-  const teamOptions = [...teamsById.values()].filter(
-    (t) =>
-      teamIds.has(t.id) ||
-      me.isAdmin ||
-      t.id === me.profile.primary_team_id ||
-      me.managedTeamIds.includes(t.id),
+  const activePeople = useMemo(
+    () =>
+      (peopleQ.data ?? []).filter(
+        (person) =>
+          person.status === "active" &&
+          (person.id === me.id ||
+            ownerIds.has(person.id) ||
+            me.isAdmin ||
+            (person.primary_team_id != null && me.managedTeamIds.includes(person.primary_team_id))),
+      ),
+    [peopleQ.data, me.id, ownerIds, me.isAdmin, me.managedTeamIds],
   );
+  const activeTeams = useMemo(
+    () =>
+      [...teamsById.values()].filter(
+        (team) =>
+          team.is_active &&
+          (teamIds.has(team.id) ||
+            me.isAdmin ||
+            team.id === me.profile.primary_team_id ||
+            me.managedTeamIds.includes(team.id)),
+      ),
+    [teamsById, teamIds, me.isAdmin, me.profile.primary_team_id, me.managedTeamIds],
+  );
+  // Once the scoped directory has refreshed, a removed selection cannot silently filter results.
+  useEffect(() => {
+    if (!leadsQ.isSuccess || !peopleQ.isSuccess || !teamsQ.isSuccess) return;
+    setFilters((previous) => {
+      const owners =
+        previous.ownerIds?.filter((id) => activePeople.some((person) => person.id === id)) ?? [];
+      const teams =
+        previous.teamIds?.filter((id) => activeTeams.some((team) => team.id === id)) ?? [];
+      return owners.length === (previous.ownerIds?.length ?? 0) &&
+        teams.length === (previous.teamIds?.length ?? 0)
+        ? previous
+        : { ...previous, ownerIds: owners, teamIds: teams };
+    });
+  }, [activePeople, activeTeams, leadsQ.isSuccess, peopleQ.isSuccess, teamsQ.isSuccess]);
+
+  function selectAssignments(group: "ownerIds" | "teamIds", ids: string[]) {
+    updateFilters({ [group]: ids, ...(ids.length ? { unassigned: false } : {}) });
+  }
+  const teamOptions = activeTeams.map((team) => {
+    const color = /^#[0-9a-f]{6}$/i.test(team.color) ? team.color : undefined;
+    return {
+      id: team.id,
+      name: team.name,
+      count: optionCounts.teams.get(team.id) ?? 0,
+      icon: (
+        <span
+          aria-hidden="true"
+          className="grid size-6 place-items-center rounded-md border-2 border-current text-[10px] font-bold"
+          style={{ borderColor: color }}
+        >
+          {initials(team.name)}
+        </span>
+      ),
+    };
+  });
+  const employeeOptions = activePeople.map((person) => ({
+    id: person.id,
+    name: personName(person),
+    count: optionCounts.owners.get(person.id) ?? 0,
+    icon: (
+      <span aria-hidden="true">
+        <PersonAvatar
+          person={person}
+          className="size-7"
+          fallbackClassName={cn(
+            "font-semibold text-white",
+            AVATAR_COLORS[
+              Array.from(person.id).reduce((sum, value) => sum + value.charCodeAt(0), 0) %
+                AVATAR_COLORS.length
+            ],
+          )}
+        />
+      </span>
+    ),
+  }));
+  const onlyMyLeads = filters.ownerIds?.length === 1 && filters.ownerIds[0] === me.id;
   const followUpUnavailable = !!filters.followUps?.length && taskQ.isError;
 
   const side = (
@@ -732,18 +820,31 @@ function MapPage() {
             <LeadFilterFields
               value={filters}
               onChange={(next) => {
-                if (next.unassigned && !filters.unassigned) {
-                  setFilters({ ...next, teamId: undefined });
-                } else if (next.teamId && next.teamId !== filters.teamId) {
-                  setFilters({ ...next, unassigned: false });
-                } else {
-                  setFilters(next);
-                }
-                setResultLimit(80);
+                updateFilters({
+                  ...next,
+                  ...(next.unassigned ? { ownerIds: [], teamIds: [] } : {}),
+                });
               }}
               territories={terrQ.data ?? []}
-              ownerOptions={employeeOptions}
-              teamOptions={teamOptions}
+              assignmentFilters={
+                <div className="space-y-2">
+                  <MultiPick
+                    label="Teams"
+                    options={teamOptions.map((team) => ({ value: team.id, label: team.name }))}
+                    value={filters.teamIds ?? []}
+                    onChange={(ids) => selectAssignments("teamIds", ids)}
+                  />
+                  <MultiPick
+                    label="Assigned employees"
+                    options={employeeOptions.map((person) => ({
+                      value: person.id,
+                      label: person.name,
+                    }))}
+                    value={filters.ownerIds ?? []}
+                    onChange={(ids) => selectAssignments("ownerIds", ids)}
+                  />
+                </div>
+              }
               showSearch={false}
               showClear={false}
             />
@@ -995,15 +1096,6 @@ function MapPage() {
                     onClick={() => mapRef.current?.zoomOut()}
                   />
                 </div>
-                <div className="pointer-events-auto min-h-0 overflow-y-auto overscroll-contain rounded-lg">
-                  <MapCategoryRail
-                    categories={categoryOptions}
-                    selected={filters.categories ?? []}
-                    onToggle={(id) =>
-                      updateFilters({ categories: toggleChoice(filters.categories, id) })
-                    }
-                  />
-                </div>
               </div>
 
               <div
@@ -1014,34 +1106,9 @@ function MapPage() {
                 <MapButton
                   label="My leads"
                   icon={<UserCheck />}
-                  active={filters.ownerId === me.id}
-                  onClick={() =>
-                    updateFilters({
-                      ownerId: filters.ownerId === me.id ? undefined : me.id,
-                      unassigned: false,
-                    })
-                  }
+                  active={onlyMyLeads}
+                  onClick={() => selectAssignments("ownerIds", onlyMyLeads ? [] : [me.id])}
                 />
-                <MapMenu label="Employees" icon={<Users />} active={!!filters.ownerId}>
-                  <MapOptionPicker
-                    label="employees"
-                    items={employeeOptions}
-                    selected={filters.ownerId}
-                    onSelect={(ownerId) =>
-                      updateFilters({ ownerId, ...(ownerId ? { unassigned: false } : {}) })
-                    }
-                  />
-                </MapMenu>
-                <MapMenu label="Teams" icon={<Network />} active={!!filters.teamId}>
-                  <MapOptionPicker
-                    label="teams"
-                    items={teamOptions}
-                    selected={filters.teamId}
-                    onSelect={(teamId) =>
-                      updateFilters({ teamId, ...(teamId ? { unassigned: false } : {}) })
-                    }
-                  />
-                </MapMenu>
                 <MapButton
                   label="Locked-in projects"
                   icon={<LockKeyhole />}
@@ -1116,6 +1183,35 @@ function MapPage() {
                 </MapMenu>
               </div>
             </div>
+            {!openCategory && (
+              <div className="flex min-w-0 shrink-0 flex-col items-start gap-1.5 md:flex-row">
+                <MapIconRail
+                  label="Categories"
+                  selected={filters.categories ?? []}
+                  items={categoryOptions.map(({ icon, ...category }) => {
+                    const Icon = categoryIcon(icon);
+                    return { ...category, icon: <Icon aria-hidden="true" /> };
+                  })}
+                  onToggle={(id) =>
+                    updateFilters({ categories: toggleChoice(filters.categories, id) })
+                  }
+                />
+                <MapIconRail
+                  label="Teams"
+                  items={teamOptions}
+                  selected={filters.teamIds ?? []}
+                  onToggle={(id) => selectAssignments("teamIds", toggleChoice(filters.teamIds, id))}
+                />
+                <MapIconRail
+                  label="Employees"
+                  items={employeeOptions}
+                  selected={filters.ownerIds ?? []}
+                  onToggle={(id) =>
+                    selectAssignments("ownerIds", toggleChoice(filters.ownerIds, id))
+                  }
+                />
+              </div>
+            )}
           </div>
           {openCategory && (
             <MapCategoryPanel

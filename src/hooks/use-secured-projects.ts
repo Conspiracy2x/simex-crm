@@ -56,13 +56,21 @@ export function useSecuredProjectsRealtime(orgId: string) {
       clearTimeout(timer);
       for (const key of keys) void qc.resetQueries({ queryKey: [key] });
       void qc.resetQueries({ queryKey: ["leads-log"] });
-      void qc.invalidateQueries({ queryKey: ["me"] });
+      for (const key of ["me", "people", "teams", "company-categories", "map-tasks"]) {
+        void qc.resetQueries({ queryKey: [key] });
+      }
     };
     void supabase.realtime.setAuth();
     const channel = supabase
       .channel(`secured-projects:${orgId}`, { config: { private: true } })
       .on("broadcast", { event: "changed" }, refresh)
       .on("broadcast", { event: "access_changed" }, reset)
+      .on("broadcast", { event: "categories_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["company-categories"] });
+      })
+      .on("broadcast", { event: "map_tasks_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["map-tasks"] });
+      })
       .subscribe((status) => {
         if (status === "SUBSCRIBED") refresh();
       });

@@ -1,13 +1,10 @@
-import {
-  infiniteQueryOptions,
-  queryOptions,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { categoryDb } from "./use-company-categories";
 import type { LeadPriority, LeadStatus, Tables } from "@/lib/crm";
 
 export type Lead = Tables<"leads"> & {
+  company_category_id?: string | null;
   secured_value_text?: string | null;
   estimated_value_text?: string | null;
 };
@@ -27,7 +24,7 @@ export type LeadFilters = {
 };
 
 export const LEAD_COLUMNS =
-  "id, lead_number, name, company_name, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, locked_in_value, locked_in_at, locked_in_by, lock_in_method, unlocked_at, secured_value_text:locked_in_value::text, estimated_value_text:estimated_value::text" as const;
+  "id, lead_number, name, company_name, company_category_id, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, locked_in_value, locked_in_at, locked_in_by, lock_in_method, unlocked_at, secured_value_text:locked_in_value::text, estimated_value_text:estimated_value::text" as const;
 
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 
@@ -73,7 +70,7 @@ export function mapLeadsQueryOptions(f: LeadFilters) {
     refetchOnWindowFocus: "always",
     queryFn: async () => {
       const q = applyLeadFilters(
-        supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
+        categoryDb.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
         f,
       )
         .order("updated_at", { ascending: false })
@@ -85,38 +82,36 @@ export function mapLeadsQueryOptions(f: LeadFilters) {
   });
 }
 
-export function pagedMapLeadsOptions(f: LeadFilters) {
-  const size = 250;
-  return infiniteQueryOptions({
-    queryKey: ["leads", "map-viewport", f],
-    refetchOnWindowFocus: "always",
-    initialPageParam: null as Pick<Lead, "updated_at" | "id"> | null,
-    queryFn: async ({ pageParam, signal }) => {
-      let query = applyLeadFilters(
-        supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
-        f,
-      );
-      if (pageParam)
-        query = query.or(
-          `updated_at.lt.${pageParam.updated_at},and(updated_at.eq.${pageParam.updated_at},id.lt.${pageParam.id})`,
-        );
-      const { data, error } = await query
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(size + 1)
-        .abortSignal(signal);
+const mapLeadSelect = () =>
+  categoryDb
+    .from("leads")
+    .select(
+      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, latitude, longitude, status, priority, progress, estimated_value, locked_in_value, locked_in_at, team_id, owner_id, territory_id, next_follow_up_at, created_at, updated_at, deleted_at, secured_value_text:locked_in_value::text",
+    )
+    .is("deleted_at", null);
+
+export type MapLeadRow = NonNullable<Awaited<ReturnType<typeof mapLeadSelect>>["data"]>[number];
+
+/** Fetch the same RLS-scoped lead set for map results and category availability. */
+export const allMapLeadsOptions = queryOptions({
+  queryKey: ["leads", "map-workspace"],
+  refetchOnWindowFocus: "always",
+  queryFn: async ({ signal }) => {
+    const size = 500;
+    const rows: MapLeadRow[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      let query = mapLeadSelect();
+      if (cursor) query = query.gt("id", cursor);
+      const { data, error } = await query.order("id").limit(size).abortSignal(signal);
       if (error) throw error;
-      const rows = (data ?? []).slice(0, size) as Lead[];
-      const last = rows.at(-1);
-      return {
-        rows,
-        next:
-          (data?.length ?? 0) > size && last ? { updated_at: last.updated_at, id: last.id } : null,
-      };
-    },
-    getNextPageParam: (page) => page.next ?? undefined,
-  });
-}
+      rows.push(...data);
+      if (data.length < size) break;
+      cursor = data.at(-1)!.id;
+    }
+    return rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  },
+});
 
 export function leadsPageQueryOptions(
   f: LeadFilters,
@@ -129,7 +124,7 @@ export function leadsPageQueryOptions(
     refetchOnWindowFocus: "always",
     queryFn: async () => {
       const q = applyLeadFilters(
-        supabase.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null),
+        categoryDb.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null),
         f,
       )
         .order(sort.col, { ascending: sort.asc, nullsFirst: false })
@@ -149,7 +144,7 @@ export function leadQueryOptions(id: string) {
     refetchOnWindowFocus: "always",
     queryFn: async () => {
       const [{ data, error }, { data: access }] = await Promise.all([
-        supabase.from("leads").select(LEAD_COLUMNS).eq("id", id).maybeSingle(),
+        categoryDb.from("leads").select(LEAD_COLUMNS).eq("id", id).maybeSingle(),
         supabase.rpc("my_lead_access", { _lead_id: id }),
       ]);
       if (error) throw error;

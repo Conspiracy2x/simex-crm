@@ -173,10 +173,13 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         title: l.lockedIn ? `${l.name} · Locked In` : l.name,
         keyboard: true,
       });
-      mk.bindTooltip(textTip(l.lockedIn ? `${l.name} · Locked In` : l.name), {
-        direction: "top",
-        offset: [0, -24],
-      });
+      mk.bindTooltip(
+        textTip([l.name, l.category, l.lockedIn && "Locked In"].filter(Boolean).join(" · ")),
+        {
+          direction: "top",
+          offset: [0, -24],
+        },
+      );
       mk.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.id);

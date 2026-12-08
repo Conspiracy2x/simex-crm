@@ -1,3 +1,4 @@
+import { categoryDb } from "@/hooks/use-company-categories";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
@@ -105,7 +106,7 @@ function LeadsPage() {
     const all: Lead[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await applyLeadFilters(
-        supabase.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
+        categoryDb.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
         filters,
       )
         .order("created_at")
@@ -243,7 +244,7 @@ function LeadsPage() {
                   >
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                       <div className="min-w-0">
-                        <LeadHeading lead={l} />
+                        <LeadHeading showCategory lead={l} />
                         <LockedInIndicator lead={l} date />
                         <p className="mt-1 text-xs text-muted-foreground">
                           {leadCode(l.lead_number)}
@@ -351,7 +352,7 @@ function LeadsPage() {
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 max-w-64">
-                            <LeadHeading lead={l} />
+                            <LeadHeading showCategory lead={l} />
                             <LockedInIndicator lead={l} date />
                             <p className="font-mono text-xs text-muted-foreground">
                               {leadCode(l.lead_number)}

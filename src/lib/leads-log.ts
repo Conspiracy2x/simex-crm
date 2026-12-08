@@ -73,6 +73,7 @@ const actionNames: Record<string, string> = {
 };
 
 const fieldNames: Record<string, string> = {
+  company_category: "Company category",
   owner_id: "Assigned employee",
   team_id: "Team",
   user_id: "Collaborator",

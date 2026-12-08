@@ -338,6 +338,173 @@ try {
   console.log(
     "Leads Log fixtures passed: history, grouped diffs, no-op suppression, privacy, combined filters, realtime signals and pagination.",
   );
+  // Apply the category migration to the same isolated database and use the shipped audit trigger.
+  await db.exec(`RESET ROLE;
+    ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS status text DEFAULT 'new', ADD COLUMN IF NOT EXISTS next_follow_up_at timestamptz;
+    ALTER TABLE public.tasks ADD COLUMN kind text, ADD COLUMN overdue_notified_at timestamptz;
+    CREATE OR REPLACE FUNCTION private.write_audit(uuid, text, text, uuid, jsonb, jsonb)
+    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+      INSERT INTO public.audit_logs VALUES (gen_random_uuid(),$1,auth.uid(),$2,$3,$4,$5,$6,now());
+    $$;
+    ALTER TABLE public.leads ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY fixture_read_lead ON public.leads FOR SELECT TO authenticated
+      USING (private.can_view_lead(id));
+    CREATE POLICY fixture_change_lead ON public.leads FOR UPDATE TO authenticated
+      USING (organization_id = private.current_org() AND (owner_id = auth.uid() OR private.is_org_admin()));
+    GRANT SELECT, UPDATE ON public.leads TO authenticated;
+  `);
+  const original = await readFile(
+    new URL(
+      "../../supabase/migrations/20261124113721_b37e9b79-4d72-4bfe-9cbb-59f3176b80bd.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  await db.exec(
+    original.slice(
+      original.indexOf("CREATE FUNCTION private.lead_after_write()"),
+      original.indexOf("\n", original.indexOf("CREATE TRIGGER leads_after_write")),
+    ),
+  );
+  const lockMigration = await readFile(
+    new URL("../../supabase/migrations/20261206092157_project_lock_in.sql", import.meta.url),
+    "utf8",
+  );
+  await db.exec(
+    lockMigration.slice(
+      lockMigration.indexOf("CREATE FUNCTION private.ring_secured_projects()"),
+      lockMigration.indexOf("CREATE TRIGGER collaborators_secured_projects_refresh"),
+    ),
+  );
+  const categoryMigration = await readFile(
+    new URL("../../supabase/migrations/20261207102538_company_categories.sql", import.meta.url),
+    "utf8",
+  );
+  await db.transaction(async (tx) => {
+    await tx.exec(categoryMigration);
+  });
+  const first = async (sql, params = []) => (await db.query(sql, params)).rows[0];
+  assert.equal((await first("SELECT count(*)::int AS n FROM public.company_categories")).n, 38);
+  assert.equal(
+    (
+      await first(
+        "SELECT count(*)::int AS n FROM public.leads WHERE company_category_id IS NOT NULL",
+      )
+    ).n,
+    0,
+  );
+  const otherCategory = (
+    await first("SELECT id FROM public.company_categories WHERE organization_id=$1 LIMIT 1", [
+      otherOrg,
+    ])
+  ).id;
+
+  await actor(admin);
+  const category = (
+    await first(
+      "INSERT INTO public.company_categories(organization_id,name,icon,display_order) VALUES ($1,'Fabrication','factory',10) RETURNING id",
+      [org],
+    )
+  ).id;
+  assert.equal(
+    (
+      await first(
+        "SELECT count(*)::int AS n FROM public.company_categories WHERE organization_id=$1",
+        [otherOrg],
+      )
+    ).n,
+    0,
+  );
+  await assert.rejects(db.query("DELETE FROM public.company_categories WHERE id=$1", [category]), {
+    code: "42501",
+  });
+  await assert.rejects(
+    db.query(
+      "INSERT INTO public.company_categories(organization_id,name,icon) VALUES ($1,'Foreign','factory')",
+      [otherOrg],
+    ),
+    { code: "42501" },
+  );
+
+  await actor(owner);
+  assert.equal(
+    (
+      await db.query("UPDATE public.company_categories SET name='Unauthorized' WHERE id=$1", [
+        category,
+      ])
+    ).affectedRows,
+    0,
+  );
+  await assert.rejects(
+    db.query(
+      "INSERT INTO public.company_categories(organization_id,name,icon) VALUES ($1,'Unauthorized','factory')",
+      [org],
+    ),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    db.query("UPDATE public.leads SET company_category_id=$1 WHERE id=$2", [otherCategory, lead]),
+    { code: "23514" },
+  );
+  assert.equal(
+    (
+      await db.query("UPDATE public.leads SET company_category_id=$1 WHERE id=$2", [
+        category,
+        restricted,
+      ])
+    ).affectedRows,
+    0,
+  );
+  await db.query(
+    "UPDATE public.leads SET company_category_id=$1, company_name='Alpha Fabrication' WHERE id=$2",
+    [category, lead],
+  );
+  await db.query("UPDATE public.leads SET company_category_id=$1 WHERE id=$2", [category, lead]);
+  await actor(admin);
+  await db.query(
+    "UPDATE public.company_categories SET active=false, name='Steel Fabrication', display_order=4 WHERE id=$1",
+    [category],
+  );
+  assert.equal(
+    (await first("SELECT display_order FROM public.company_categories WHERE id=$1", [category]))
+      .display_order,
+    4,
+  );
+  await assert.rejects(
+    db.query("UPDATE public.leads SET company_category_id=$1 WHERE id=$2", [category, restricted]),
+    { code: "23514" },
+  );
+  await actor(owner);
+  assert.equal(
+    (await first("SELECT company_category_id FROM public.leads WHERE id=$1", [lead]))
+      .company_category_id,
+    category,
+  );
+  const categoryLog = await log("_period => 'all', _search => 'Fabrication'");
+  const categoryChanges = categoryLog.rows
+    .flatMap((row) => row.details)
+    .flatMap((detail) => detail.changes)
+    .filter((change) => change.field === "company_category");
+  assert.deepEqual(categoryChanges, [
+    { field: "company_category", before: "Uncategorized", after: "Fabrication" },
+  ]);
+  await actor(unrelated);
+  assert.equal((await log("_period => 'all', _search => 'Fabrication'")).total, 0);
+  await actor("", "anon");
+  await assert.rejects(db.query("SELECT * FROM public.company_categories"), { code: "42501" });
+
+  await db.exec("RESET ROLE");
+  const categorySignals = (
+    await db.query("SELECT * FROM private.activity_signals WHERE topic=$1", [
+      `secured-projects:${org}`,
+    ])
+  ).rows;
+  assert(categorySignals.some((event) => event.event === "categories_changed" && event.private));
+  assert(categorySignals.some((event) => event.event === "changed" && event.private));
+  assert(categorySignals.every((event) => Object.keys(event.payload).length === 0));
+  console.log(
+    "Company category fixtures passed: seed preservation, write scope, foreign and inactive rejection, historical names, and private refresh signals.",
+  );
 } finally {
   await db.close();
 }

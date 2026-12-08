@@ -1,3 +1,4 @@
+import { categoryDb, useCompanyCategories } from "@/hooks/use-company-categories";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
@@ -79,6 +80,7 @@ export function LeadFormDialog({
   const invalidate = useInvalidateLead();
   const navigate = useNavigate();
   const editing = !!lead;
+  const categories = useCompanyCategories();
   const [busy, setBusy] = useState(false);
   const [dups, setDups] = useState<Dup[] | null>(null);
   const [confirmDup, setConfirmDup] = useState(false);
@@ -92,6 +94,7 @@ export function LeadFormDialog({
     return {
       name: initialValues?.name ?? "",
       company_name: "",
+      company_category_id: "",
       contact_person: "",
       phone: initialValues?.phone ?? "",
       email: initialValues?.email ?? "",
@@ -118,6 +121,7 @@ export function LeadFormDialog({
       setF({
         name: lead.name,
         company_name: lead.company_name ?? "",
+        company_category_id: lead.company_category_id ?? "",
         contact_person: lead.contact_person ?? "",
         phone: lead.phone ?? "",
         email: lead.email ?? "",
@@ -266,6 +270,9 @@ export function LeadFormDialog({
       const payload = {
         name: f.name.trim(),
         company_name: f.company_name.trim() || null,
+        ...(!lead || f.company_category_id !== (lead.company_category_id ?? "")
+          ? { company_category_id: f.company_category_id || null }
+          : {}),
         contact_person: f.contact_person.trim() || null,
         phone: f.phone.trim() || null,
         email: f.email.trim() || null,
@@ -283,7 +290,7 @@ export function LeadFormDialog({
         boq_notes: f.boq_notes.trim() || null,
       };
       if (editing && lead) {
-        const { data, error } = await supabase
+        const { data, error } = await categoryDb
           .from("leads")
           .update(payload)
           .eq("id", lead.id)
@@ -298,7 +305,7 @@ export function LeadFormDialog({
         invalidate(lead.id);
         onSaved?.(lead.id, point);
       } else {
-        const { data, error } = await supabase
+        const { data, error } = await categoryDb
           .from("leads")
           .insert({
             ...payload,
@@ -344,6 +351,32 @@ export function LeadFormDialog({
             </F>
             <F label="Company">
               <Input value={f.company_name} onChange={set("company_name")} />
+            </F>
+            <F label="Company category">
+              <select
+                aria-label="Company category"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                value={f.company_category_id}
+                disabled={!categories.isSuccess}
+                onChange={(e) =>
+                  setF((previous) => ({ ...previous, company_category_id: e.target.value }))
+                }
+              >
+                <option value="">Uncategorized</option>
+                {categories.data
+                  ?.filter(
+                    (category) => category.active || category.id === lead?.company_category_id,
+                  )
+                  .map((category) => (
+                    <option key={category.id} value={category.id} disabled={!category.active}>
+                      {category.name}
+                      {category.active ? "" : " (Inactive)"}
+                    </option>
+                  ))}
+              </select>
+              {categories.isError && (
+                <span className="text-xs text-destructive">Categories unavailable</span>
+              )}
             </F>
             <F label="Contact person">
               <Input value={f.contact_person} onChange={set("contact_person")} />

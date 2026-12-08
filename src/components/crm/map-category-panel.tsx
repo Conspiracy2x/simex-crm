@@ -46,7 +46,6 @@ const taskStatusLabel = (s: string) => TASK_STATUSES.find((x) => x.value === s)?
 export function MapCategoryPanel({
   category,
   mobile,
-  lowered,
   members,
   tasks,
   territories,
@@ -61,8 +60,6 @@ export function MapCategoryPanel({
 }: {
   category: MapCategory;
   mobile: boolean;
-  /** Desktop: leave room for the active-filter chips under the toolbar. */
-  lowered: boolean;
   members: MemberRow[];
   tasks: TaskRow[];
   territories: TerritoryRow[];
@@ -91,10 +88,7 @@ export function MapCategoryPanel({
         "pointer-events-auto absolute z-30 flex flex-col overflow-hidden border bg-card shadow-panel animate-in fade-in-0 duration-200",
         mobile
           ? "inset-x-0 bottom-0 max-h-[46%] rounded-t-2xl slide-in-from-bottom-4"
-          : cn(
-              "left-3 w-80 rounded-xl slide-in-from-top-2",
-              lowered ? "top-24 max-h-[calc(100%-7.5rem)]" : "top-16 max-h-[calc(100%-5.5rem)]",
-            ),
+          : "left-16 top-[4.25rem] max-h-[calc(100%-5.5rem)] w-80 rounded-xl slide-in-from-top-2",
       )}
     >
       {mobile && <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-border" />}

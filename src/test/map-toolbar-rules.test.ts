@@ -1,44 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MAP_LAYERS,
-  DEFAULT_PRIORITY_FILTERS,
   isMemberLayerVisible,
   isTaskLayerVisible,
-  matchesMapPriority,
   toggleMapCategory,
-  toggleMapPriority,
 } from "@/lib/map-layer-rules";
 import { GENDER_OPTIONS, genderSelection } from "@/lib/profile-options";
 
 describe("map icon filters", () => {
-  it("high only selects the existing high value", () => {
-    expect(
-      ["low", "normal", "high", "urgent"].filter((p) =>
-        matchesMapPriority(p, { high: true, medium: false }),
-      ),
-    ).toEqual(["high"]);
-  });
-  it("medium selects the existing normal value without converting priorities", () => {
-    expect(
-      ["low", "normal", "high", "urgent"].filter((p) =>
-        matchesMapPriority(p, { high: false, medium: true }),
-      ),
-    ).toEqual(["normal"]);
-  });
-  it("high and medium combine rather than replacing each other", () => {
-    expect(
-      ["low", "normal", "high", "urgent"].filter((p) =>
-        matchesMapPriority(p, { high: true, medium: true }),
-      ),
-    ).toEqual(["normal", "high"]);
-  });
-  it("clearing priority filters restores every priority", () => {
-    expect(
-      ["low", "normal", "high", "urgent"].filter((p) =>
-        matchesMapPriority(p, DEFAULT_PRIORITY_FILTERS),
-      ),
-    ).toHaveLength(4);
-  });
   it("site visits and other tasks use independent non-overlapping layers", () => {
     expect(isTaskLayerVisible("site_visit", { ...DEFAULT_MAP_LAYERS, tasks: true })).toBe(false);
     expect(isTaskLayerVisible("manual", { ...DEFAULT_MAP_LAYERS, siteVisits: true })).toBe(false);
@@ -86,28 +55,5 @@ describe("map toolbar category panels", () => {
     expect(r.layers.employees).toBe(true);
     expect(r.layers.tasks).toBe(true);
     expect(r.openCategory).toBe("tasks");
-  });
-});
-
-describe("toolbar priority selection", () => {
-  it("switching from High to Medium removes High and matches only Normal leads", () => {
-    const next = toggleMapPriority("medium", { high: true, medium: false });
-    expect(next).toEqual({ high: false, medium: true });
-    expect(["high", "normal", "low"].filter((p) => matchesMapPriority(p, next))).toEqual([
-      "normal",
-    ]);
-  });
-  it("switching from Medium to High removes Medium and matches only High leads", () => {
-    const next = toggleMapPriority("high", { high: false, medium: true });
-    expect(next).toEqual({ high: true, medium: false });
-    expect(["high", "normal", "low"].filter((p) => matchesMapPriority(p, next))).toEqual(["high"]);
-  });
-  it("clicking the same priority again clears it", () => {
-    expect(toggleMapPriority("high", { high: true, medium: false })).toEqual(
-      DEFAULT_PRIORITY_FILTERS,
-    );
-    expect(toggleMapPriority("medium", { high: false, medium: true })).toEqual(
-      DEFAULT_PRIORITY_FILTERS,
-    );
   });
 });

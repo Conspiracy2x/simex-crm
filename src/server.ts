@@ -1,4 +1,6 @@
 import "./lib/error-capture";
+import { withSearchPrivacy } from "./lib/search-privacy";
+import { assertSupabaseEnvironment } from "./integrations/supabase/public-config";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -31,7 +33,10 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
   return new Response(renderErrorPage(), {
     status: 500,
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex",
+    },
   });
 }
 
@@ -50,14 +55,18 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      assertSupabaseEnvironment(process.env["SUPABASE_URL"], process.env, true);
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return withSearchPrivacy(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {
         status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex",
+        },
       });
     }
   },

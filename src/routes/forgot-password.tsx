@@ -1,67 +1,84 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import { AuthLayout } from "@/components/crm/brand";
+import { useState, type FormEvent } from "react";
+
+import { AuthShell, FormError } from "@/components/brand/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { supabase } from "@/integrations/supabase/client";
+import { friendlyAuthError } from "@/lib/session";
 
 export const Route = createFileRoute("/forgot-password")({
   head: () => ({
     meta: [
-      { title: "Reset password · SIMEX CRM" },
-      { name: "description", content: "Get a link to reset your SIMEX CRM password." },
-      { property: "og:title", content: "Reset password · SIMEX CRM" },
-      { property: "og:description", content: "Get a link to reset your SIMEX CRM password." },
+      { title: "Forgot password — SIMEX Attendance System" },
+      { property: "og:title", content: "Forgot password — SIMEX Attendance System" },
+      { property: "og:description", content: "Request a secure password reset link." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { name: "description", content: "Request a secure password reset link." },
+      { name: "robots", content: "noindex" },
     ],
   }),
-  component: ForgotPassword,
+  component: ForgotPasswordPage,
 });
 
-function ForgotPassword() {
-  const [busy, setBusy] = useState(false);
+function ForgotPasswordPage() {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const email = String(new FormData(e.currentTarget).get("email") ?? "").trim();
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
     setBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error: e } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     setBusy(false);
-    if (error) return void toast.error(error.message);
-    setSent(true);
-  }
+    if (e) setError(friendlyAuthError(e));
+    else setSent(true);
+  };
+
   return (
-    <AuthLayout
+    <AuthShell
       title="Reset your password"
-      subtitle="We'll email you a secure link to choose a new password."
+      description="Enter your account email and we will send you a secure reset link."
+      footer={
+        <Link to="/" className="font-medium text-primary underline-offset-4 hover:underline">
+          Back to sign in
+        </Link>
+      }
     >
       {sent ? (
-        <p className="rounded-xl border bg-card p-5 text-sm">
-          If an account exists for that email, a reset link is on its way.
+        <p
+          role="status"
+          className="rounded-lg border bg-card p-4 text-sm leading-6 text-foreground"
+        >
+          If an account exists for <span className="font-medium">{email.trim()}</span>, a reset link
+          has been sent. Check your inbox and spam folder.
         </p>
       ) : (
-        <form onSubmit={onSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" required autoComplete="email" />
+        <form onSubmit={submit} className="grid gap-4" noValidate>
+          <div className="grid gap-2">
+            <Label htmlFor="email">Email address</Label>
+            <Input
+              id="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-12"
+            />
           </div>
-          <Button type="submit" className="w-full" disabled={busy}>
-            {busy && <Loader2 className="animate-spin" />} Send reset link
+          <FormError message={error} />
+          <Button type="submit" disabled={busy || !email} className="h-12 w-full text-base">
+            {busy ? "Sending…" : "Send reset link"}
           </Button>
         </form>
       )}
-      <Link
-        to="/auth"
-        className="mt-6 inline-block text-sm font-medium text-primary hover:underline"
-      >
-        Back to sign in
-      </Link>
-    </AuthLayout>
+    </AuthShell>
   );
 }

@@ -8,7 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 
-## What Lovable manages
+## What Lovable manages in the editor
 
 Rules outside this block are the project's own. Change the pieces below in
 Lovable, not by hand. With the [Lovable MCP](https://mcp.lovable.dev)
@@ -29,26 +29,62 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
-## Project rules
+## SIMEX CRM development and release
 
-- Access rules live in `src/lib/access.ts` as pure functions, tested in `src/test/access.test.ts`; guards and screens call them. Why: one tested source for who sees what.
-- `src/routes/_authenticated.tsx` is the only gate and runs client-side (`ssr: false`) because the session is browser-held; it puts `access` in route context. Why: no per-page session checks.
-- Account, role and invitation changes go through the database functions (`manage_account`, `create_invitation`, `revoke_invitation`), never direct table writes. Why: they enforce Developer-only access and write the audit history.
-- Brand name, wordmark and logo come from `src/lib/branding.ts`; colours from tokens in `src/styles.css`. Why: the official logo must be swappable in one place.
-- Import what a file uses from `react` explicitly; never rely on a global `React`. Why: a global value reference fails the typecheck (TS2686).
-- Attendance calculations (lateness, worked time, overtime, eligibility, day status) are pure functions in `src/lib/attendance-rules.ts`, tested in `src/test/attendance-rules.test.ts`; the `submit_attendance` database function mirrors the eligibility rules. Why: screens, reports and the server must agree.
-- Attendance is written only by the `submit_attendance` database function (boundary, photo age, duplicates, server timestamp); no table grants allow direct attendance writes. Why: trusted timestamps and atomic group submissions.
-- Site Office reads go through `src/lib/site-office.ts`; lists that can exceed 1,000 rows use its paged reader, and per-day attendance comes from the `attendance_days` function (corrections already applied). Why: one request returns at most 1,000 rows.
-- Site Office pages live under `src/routes/_authenticated/site-office.*.tsx` and get the selected site from `src/components/site-office/context.tsx` via `WithSite`. Why: one site selector for every page.
-- Every time shown to people is 12-hour Bangladesh time through `formatClock`, `formatClockText` or `formatInstant` in `src/lib/attendance-rules.ts`; time inputs use `TimeField`, never `type="time"` or `toLocaleTimeString`. Why: the owner wants AM/PM everywhere regardless of the device's locale.
-- The attendance event comes from `sessionInfo` (clock + site schedule); the Attendance page pins it once a capture starts and offers other events only through its exception option. Why: sessions switch automatically without altering a capture in progress.
-- Attendance is sent through `useSubmitQueue` (`src/components/site-office/submit-queue.tsx`), which uploads photographs and calls `submit_attendance` in the background. Why: managers keep recording while photographs upload.
-- Per-worker day facts and list filters live in `src/lib/day-breakdown.ts` and reach screens through `useDayBoard`; dashboard numbers and the Daily attendance lists both use them. Why: a number and the list behind it must match.
-- Shared Site Office lists are read with the hooks in `src/components/site-office/queries.ts`; after attendance changes call `refreshAttendance`, not a full invalidation. Why: avoids re-reading workers and teams on every submission.
-- Signed-in screens are checked with a Playwright script that stubs the backend with made-up workers; never insert test workers into the real database. Why: the owner forbade fake employees in production.
+### Architecture and repository
 
-- Attendance method and team controls only select; the explicit Continue action starts the capture and locks the event. Why: changing a selection must not unexpectedly advance the workflow.
-- Whether attendance may be recorded is decided by `locationVerdict` in `src/lib/geo.ts`, reached through `useLocationGate`; every attendance method disables recording unless `gate.ok`, and `submit_attendance` repeats the checks. There is no exception route. Why: location is mandatory for every method.
-- QR attendance is mode `qr` sent through `useSubmitQueue` one worker per job with no photographs; the camera lives in `qr-scanner.tsx` and scan rules in `qr-attendance.tsx`. Why: QR must share the same validation, queue and history as other methods.
-- The site map draws with Leaflet and OpenStreetMap tiles; place search goes through the signed-in server function in `src/lib/places.functions.ts` (Google Maps connection). Why: the search key must stay on the server.
-- Worker QR images and printable cards come from `src/lib/qr-print.ts` and encode only `qr_token`. Why: codes must stay stable and hold no personal details.
+- TanStack Start, React, TypeScript and Vite provide the UI, routing and server handlers. Keep routes in `src/routes`, features in `src/components` and `src/hooks`, and shared domain code in `src/lib`.
+- Supabase integration lives in `src/integrations/supabase`. Preserve generated files and use the existing authenticated client, server client and database types. SQL migrations and Auth templates live in `supabase/`. Vitest suites live in `src/test`; isolated database fixtures and permission checks live in `tests/integration`.
+- GitHub is the source of truth. Codex, Lovable, conventional IDEs and other compatible development tools may use the same Bun and Git workflow. Keep `.lovable/`, the Lovable Vite build configuration and generated integration contracts. Keep tool-specific credentials and runtime dependencies out of core application code.
+- Work on `Conspiracy2x/simex-crm` branch `main`. Release through reviewed changes to `boop-lama/simex-crm` with explicit approval. The existing Vercel project releases from upstream and uses the existing production Supabase project.
+
+### Safety and validation
+
+- Read repository instructions and inspect Git status before editing. Preserve existing user changes and working workflows. Identify the root cause, prefer existing strongly typed interfaces, and reuse code before adding dependencies or parallel implementations. Add regression coverage for behavior and authorization changes.
+- Use Bun and the checked-in lockfile. Follow existing TypeScript and Prettier conventions and keep source text in LF via `.gitattributes`. Review the entire diff, including generated output and configuration changes, and report unresolved issues and test limitations.
+- Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run test:db`, `bun run lint`, `bun run build`, `bun audit --json` and the Vercel-targeted build. Exercise affected user flows in a browser against isolated fixtures.
+- Use local fixtures and test provider accounts. The production Supabase endpoint is guarded at build time and server runtime. Store privileged keys only in trusted server runtimes and keep them out of `VITE_*`, Git and local or preview environments.
+- Prepare SQL migrations with the Supabase CLI and keep historical migrations immutable. This is the repository's exception to the Lovable database workflow above. Verify migration order, dependency signatures and RLS with isolated tests. Obtain explicit approval before production migrations, scheduler or Auth changes, provider reconfiguration, upstream merges, deployments, historical linking or event replay.
+- Enforce session, organization and role checks in the server and database. Authorize direct API access with the same rules as the UI. Review service-role use and privileged RPC grants during permission changes. See [deployment](docs/DEPLOYMENT.md) and [Communications](docs/COMMUNICATIONS.md).
+
+### Communications
+
+- Keep the single company email mailbox Developer-managed. Enforce employee grants and conversation restrictions server-side and under RLS. Preserve private historical email unless an authorized sharing workflow explicitly changes access.
+- Keep each employee's WhatsApp Business account, Meta credentials and delivery history scoped to that employee. Use official Meta Embedded Signup, webhook signature verification and durable retry processing.
+- Use only one approved production schedule for the existing Communications worker. Preserve the worker lease, mailbox lease and UID checkpoint behavior. Use the foreground Realtime doorbell and read-only catch-up for UI updates. Keep manual sync available and verify schedule health using recorded HTTP results and heartbeats.
+
+## Project rules (SIMEX CRM)
+- Sensitive workflows (approval, role/team changes, assign/transfer, status change, collaborators, territories, CSV import) go through `SECURITY DEFINER` SQL functions called with `supabase.rpc`; why: one place enforces permissions and writes audit/history rows.
+- Permission helpers live in the non-exposed `private` schema and every business table is filtered by `organization_id` under RLS; why: the API can't call helpers directly and data stays org-scoped.
+- Roles live only in `user_roles`, never on `profiles` or auth metadata; why: prevents privilege escalation.
+- Territories never change lead ownership; leads only get a computed `territory_id` label; why: ownership changes must be explicit and audited.
+- Leaflet code lives in `src/components/map/` and is lazy-loaded behind ClientOnly; why: Leaflet touches `window` and breaks server rendering.
+- No Supabase Edge Functions or paid map/geocoding APIs; reminders run via `pg_cron`; why: keeps the stack on Postgres + free OSM tiles.
+- `tests/integration/permissions.e2e.ts` is the source of truth for role permissions; update it when a rule changes.
+
+- Keep crawler directives centralized in `src/lib/search-privacy.ts`, inherited root metadata, and response/deployment headers; why: private pages and errors need consistent search exclusion.
+- Map controls stay inside an isolated workspace below portal dialogs; compact map panels use sheets; why: Leaflet panes and multiple fixed-width columns otherwise overlap on narrow screens.
+
+- Serialize lead exports through the formula-safe CSV helper; why: untrusted lead values must remain text when opened in spreadsheets.
+- Enforce location-sharing revocation in table access policies and recent-location reads, and scope overlap lookups inside the privileged SQL function; why: hiding rows only in the UI does not revoke access.
+- Address suggestions use the browser-safe Photon client with debouncing, cancellation, bounded results and OSM attribution; selected coordinates flow through the existing lead save and map layers so territory and ownership logic remain unchanged.
+- Member marker expiry is presentation-only and uses a live clock independent of query polling; why: markers must expire even when cached location rows do not change, without altering historical records.
+
+- Keep administrative role values as developer while leaving lead-owner access labels and legacy private helper names unchanged; why: renaming must not change ownership or permission semantics.
+- Lead assets use private buckets and reserved metadata, with lead-scoped storage policies; sharing sends a file copy or an in-app lead link that needs sign-in and current access; no signed bearer links.
+- Attendance and progress writes use authenticated SQL workflows with server timestamps, audit entries and row locks; why: clients cannot forge times or bypass duplicate-session rules.
+- Personal notes are author-only under RLS with no administrative exception; why: personal privacy is independent of role hierarchy.
+- New approved accounts complete profile setup before the app shell shows content; existing active profiles are migrated as complete, and profile writes never accept roles or teams.
+- Map toolbar state shares existing layer switches; site visits partition task kinds and toolbar priorities replace one another using the existing normal value for Medium, while the full priority selector still supports OR; why: switching toolbar priorities must not retain the previous selection or rewrite data.
+- Team deletion uses an organization-scoped admin-only RPC with a row lock and rejects any current or historical reference; why: deleting a team must never implicitly unassign people or erase relationships.
+- Browser PDF previews use lazy PDF.js canvas rendering and text previews render as plain text; why: mobile viewers need no plugins and uploaded content must not execute as HTML.
+- Map toolbar categories open record panels built from already-scoped queries; a click on an active category with its panel open turns the layer off, while closing the panel or hiding a territory never changes stored data; why: panels must not widen access or reset other filters.
+- Polygon drawing restarts itself on geoman `pm:drawend` while the page is still in draw mode, and selection only swaps marker icons; why: undoing the first point otherwise ends drawing silently, and rebuilding cluster layers cancels fly-to.
+- The desktop sidebar is icon-only on /map and shows labels elsewhere; why: the map needs the room.
+- Only an open map panel uses the toolbar's primary selected style; active layers use a secondary indicator and priority clicks reveal shared lead results; why: enabled layers and the current panel are distinct states.
+- Lead tabs on phones shrink (never hide) while scrolling; tab compaction is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.
+- Profile photos and in-app lead file previews download through the signed-in session; why: removed access must stop working immediately.
+- Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.
+- Communications: new mailbox credentials use a dedicated server-only key and are bound to verified mailbox settings; preserve v1 and v2 reads during migration and keep ciphertext in the no-access table; unlinked email threads are owner-only; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail; no delivery may be lost.
+- Communication drafts, read/archive state and alert preferences are per person (author-only RLS); internal notes follow conversation access, written via RPC; why: personal state must not leak; note deletes are audited.
+- WhatsApp outgoing files use a 10-minute signed link sent only to Meta; why: neither configured transport uploads media before this send flow.

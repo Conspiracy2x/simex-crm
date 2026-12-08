@@ -12,9 +12,9 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { recordLoginOnce } from "@/lib/session";
+import { SEARCH_ROBOTS } from "@/lib/search-privacy";
+import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
   return (
@@ -78,32 +78,36 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
-    // Each content route sets its own head(). Never add og:image or twitter:image here:
-    // every page without its own would inherit the root's preview image.
+    // Replace these placeholders with the app's name and description when first building the app.
+    // Each content route, / included, must still set its own head(). Never add og:image or
+    // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#101B3D" },
-      { title: "SIMEX Attendance System" },
-      { name: "description", content: "Attendance and workforce management for SIMEX Bangladesh construction sites." },
-      { name: "author", content: "SIMEX Bangladesh" },
-      { property: "og:title", content: "SIMEX Attendance System" },
-      { property: "og:description", content: "Attendance and workforce management for SIMEX Bangladesh construction sites." },
+      { name: "robots", content: SEARCH_ROBOTS },
+      { name: "googlebot", content: SEARCH_ROBOTS },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "SIMEX CRM" },
+      { name: "description", content: "Map-first CRM for construction and real estate teams." },
+      { property: "og:title", content: "SIMEX CRM" },
+      {
+        property: "og:description",
+        content: "Map-first CRM for construction and real estate teams.",
+      },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
+      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap",
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
   }),
   shellComponent: RootShell,
@@ -130,14 +134,12 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
-  // Keep every screen in step with sign-in and sign-out, and note each sign-in once.
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_IN" && session) setTimeout(() => recordLoginOnce(session.user.id), 0);
-      if (event === "SIGNED_OUT") {
-        queryClient.clear();
-        void router.invalidate();
-      }
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      if (event === "SIGNED_OUT") queryClient.clear();
+      else void queryClient.invalidateQueries();
+      void router.invalidate();
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient, router]);
@@ -146,7 +148,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
-      <Toaster position="top-center" />
+      <Toaster richColors position="top-right" />
     </QueryClientProvider>
   );
 }

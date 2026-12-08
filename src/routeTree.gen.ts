@@ -10,47 +10,57 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
-import { Route as AccessDeniedRouteImport } from './routes/access-denied'
-import { Route as AccountStatusRouteImport } from './routes/account-status'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthCallbackRouteImport } from './routes/auth-callback'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
-import { Route as InvalidInvitationRouteImport } from './routes/invalid-invitation'
-import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as VerifyEmailRouteImport } from './routes/verify-email'
-import { Route as AuthenticatedDeveloperRouteImport } from './routes/_authenticated/developer'
-import { Route as AuthenticatedModulesRouteImport } from './routes/_authenticated/modules'
-import { Route as AuthenticatedSiteOfficeRouteImport } from './routes/_authenticated/site-office'
-import { Route as AuthenticatedModuleModuleIdRouteImport } from './routes/_authenticated/module.$moduleId'
-import { Route as AuthenticatedSiteOfficeIndexRouteImport } from './routes/_authenticated/site-office.index'
-import { Route as AuthenticatedSiteOfficeAttendanceRouteImport } from './routes/_authenticated/site-office.attendance'
-import { Route as AuthenticatedSiteOfficeCorrectionsRouteImport } from './routes/_authenticated/site-office.corrections'
-import { Route as AuthenticatedSiteOfficeDayRouteImport } from './routes/_authenticated/site-office.day'
-import { Route as AuthenticatedSiteOfficeEmployeesRouteImport } from './routes/_authenticated/site-office.employees'
-import { Route as AuthenticatedSiteOfficeLeaveRouteImport } from './routes/_authenticated/site-office.leave'
-import { Route as AuthenticatedSiteOfficeOvertimeRouteImport } from './routes/_authenticated/site-office.overtime'
-import { Route as AuthenticatedSiteOfficeReportsRouteImport } from './routes/_authenticated/site-office.reports'
-import { Route as AuthenticatedSiteOfficeSettingsRouteImport } from './routes/_authenticated/site-office.settings'
-import { Route as AuthenticatedSiteOfficeSitesRouteImport } from './routes/_authenticated/site-office.sites'
-import { Route as AuthenticatedSiteOfficeTeamsRouteImport } from './routes/_authenticated/site-office.teams'
+import { Route as AuthenticatedAppRouteRouteImport } from './routes/_authenticated/_app/route'
+import { Route as AuthenticatedPendingRouteImport } from './routes/_authenticated/pending'
+import { Route as AuthenticatedAppApprovalsRouteImport } from './routes/_authenticated/_app/approvals'
+import { Route as AuthenticatedAppAttendanceRouteImport } from './routes/_authenticated/_app/attendance'
+import { Route as AuthenticatedAppAuditRouteImport } from './routes/_authenticated/_app/audit'
+import { Route as AuthenticatedAppFilesRouteImport } from './routes/_authenticated/_app/files'
+import { Route as AuthenticatedAppLeadsLogRouteImport } from './routes/_authenticated/_app/leads-log'
+import { Route as AuthenticatedAppMapRouteImport } from './routes/_authenticated/_app/map'
+import { Route as AuthenticatedAppMembersRouteImport } from './routes/_authenticated/_app/members'
+import { Route as AuthenticatedAppNotesRouteImport } from './routes/_authenticated/_app/notes'
+import { Route as AuthenticatedAppNotificationsRouteImport } from './routes/_authenticated/_app/notifications'
+import { Route as AuthenticatedAppOrganizationRouteImport } from './routes/_authenticated/_app/organization'
+import { Route as AuthenticatedAppPicturesRouteImport } from './routes/_authenticated/_app/pictures'
+import { Route as AuthenticatedAppProfileRouteImport } from './routes/_authenticated/_app/profile'
+import { Route as AuthenticatedAppReportsRouteImport } from './routes/_authenticated/_app/reports'
+import { Route as AuthenticatedAppRolesRouteImport } from './routes/_authenticated/_app/roles'
+import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/_app/settings'
+import { Route as AuthenticatedAppTasksRouteImport } from './routes/_authenticated/_app/tasks'
+import { Route as AuthenticatedAppTeamsRouteImport } from './routes/_authenticated/_app/teams'
+import { Route as AuthenticatedAppTerritoriesRouteImport } from './routes/_authenticated/_app/territories'
+import { Route as AuthenticatedAppCommunicationsIndexRouteImport } from './routes/_authenticated/_app/communications.index'
+import { Route as AuthenticatedAppCommunicationsSettingsRouteImport } from './routes/_authenticated/_app/communications.settings'
+import { Route as AuthenticatedAppEmployeesIndexRouteImport } from './routes/_authenticated/_app/employees.index'
+import { Route as AuthenticatedAppEmployeesUserIdRouteImport } from './routes/_authenticated/_app/employees.$userId'
+import { Route as AuthenticatedAppLeadsIndexRouteImport } from './routes/_authenticated/_app/leads.index'
+import { Route as AuthenticatedAppLeadsLeadIdRouteImport } from './routes/_authenticated/_app/leads.$leadId'
+import { Route as ApiInternalCommunicationsSyncRouteImport } from './routes/api/internal/communications/sync'
+import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRoute = AuthenticatedRouteImport.update({
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AccessDeniedRoute = AccessDeniedRouteImport.update({
-  id: '/access-denied',
-  path: '/access-denied',
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AccountStatusRoute = AccountStatusRouteImport.update({
-  id: '/account-status',
-  path: '/account-status',
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth-callback',
+  path: '/auth-callback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -58,278 +68,388 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
   path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const InvalidInvitationRoute = InvalidInvitationRouteImport.update({
-  id: '/invalid-invitation',
-  path: '/invalid-invitation',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RegisterRoute = RegisterRouteImport.update({
-  id: '/register',
-  path: '/register',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const VerifyEmailRoute = VerifyEmailRouteImport.update({
-  id: '/verify-email',
-  path: '/verify-email',
-  getParentRoute: () => rootRouteImport,
+const AuthenticatedAppRouteRoute = AuthenticatedAppRouteRouteImport.update({
+  id: '/_app',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedDeveloperRoute = AuthenticatedDeveloperRouteImport.update({
-  id: '/developer',
-  path: '/developer',
-  getParentRoute: () => AuthenticatedRoute,
+const AuthenticatedPendingRoute = AuthenticatedPendingRouteImport.update({
+  id: '/pending',
+  path: '/pending',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedModulesRoute = AuthenticatedModulesRouteImport.update({
-  id: '/modules',
-  path: '/modules',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedSiteOfficeRoute = AuthenticatedSiteOfficeRouteImport.update({
-  id: '/site-office',
-  path: '/site-office',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedModuleModuleIdRoute =
-  AuthenticatedModuleModuleIdRouteImport.update({
-    id: '/module/$moduleId',
-    path: '/module/$moduleId',
-    getParentRoute: () => AuthenticatedRoute,
+const AuthenticatedAppApprovalsRoute =
+  AuthenticatedAppApprovalsRouteImport.update({
+    id: '/approvals',
+    path: '/approvals',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeIndexRoute =
-  AuthenticatedSiteOfficeIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
-  } as any)
-const AuthenticatedSiteOfficeAttendanceRoute =
-  AuthenticatedSiteOfficeAttendanceRouteImport.update({
+const AuthenticatedAppAttendanceRoute =
+  AuthenticatedAppAttendanceRouteImport.update({
     id: '/attendance',
     path: '/attendance',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeCorrectionsRoute =
-  AuthenticatedSiteOfficeCorrectionsRouteImport.update({
-    id: '/corrections',
-    path: '/corrections',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+const AuthenticatedAppAuditRoute = AuthenticatedAppAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppFilesRoute = AuthenticatedAppFilesRouteImport.update({
+  id: '/files',
+  path: '/files',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppLeadsLogRoute =
+  AuthenticatedAppLeadsLogRouteImport.update({
+    id: '/leads-log',
+    path: '/leads-log',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeDayRoute =
-  AuthenticatedSiteOfficeDayRouteImport.update({
-    id: '/day',
-    path: '/day',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+const AuthenticatedAppMapRoute = AuthenticatedAppMapRouteImport.update({
+  id: '/map',
+  path: '/map',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppMembersRoute = AuthenticatedAppMembersRouteImport.update({
+  id: '/members',
+  path: '/members',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppNotesRoute = AuthenticatedAppNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppNotificationsRoute =
+  AuthenticatedAppNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeEmployeesRoute =
-  AuthenticatedSiteOfficeEmployeesRouteImport.update({
-    id: '/employees',
-    path: '/employees',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+const AuthenticatedAppOrganizationRoute =
+  AuthenticatedAppOrganizationRouteImport.update({
+    id: '/organization',
+    path: '/organization',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeLeaveRoute =
-  AuthenticatedSiteOfficeLeaveRouteImport.update({
-    id: '/leave',
-    path: '/leave',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+const AuthenticatedAppPicturesRoute =
+  AuthenticatedAppPicturesRouteImport.update({
+    id: '/pictures',
+    path: '/pictures',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeOvertimeRoute =
-  AuthenticatedSiteOfficeOvertimeRouteImport.update({
-    id: '/overtime',
-    path: '/overtime',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
-  } as any)
-const AuthenticatedSiteOfficeReportsRoute =
-  AuthenticatedSiteOfficeReportsRouteImport.update({
-    id: '/reports',
-    path: '/reports',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
-  } as any)
-const AuthenticatedSiteOfficeSettingsRoute =
-  AuthenticatedSiteOfficeSettingsRouteImport.update({
+const AuthenticatedAppProfileRoute = AuthenticatedAppProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppReportsRoute = AuthenticatedAppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppRolesRoute = AuthenticatedAppRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppSettingsRoute =
+  AuthenticatedAppSettingsRouteImport.update({
     id: '/settings',
     path: '/settings',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeSitesRoute =
-  AuthenticatedSiteOfficeSitesRouteImport.update({
-    id: '/sites',
-    path: '/sites',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+const AuthenticatedAppTasksRoute = AuthenticatedAppTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppTeamsRoute = AuthenticatedAppTeamsRouteImport.update({
+  id: '/teams',
+  path: '/teams',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
+const AuthenticatedAppTerritoriesRoute =
+  AuthenticatedAppTerritoriesRouteImport.update({
+    id: '/territories',
+    path: '/territories',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
-const AuthenticatedSiteOfficeTeamsRoute =
-  AuthenticatedSiteOfficeTeamsRouteImport.update({
-    id: '/teams',
-    path: '/teams',
-    getParentRoute: () => AuthenticatedSiteOfficeRoute,
+const AuthenticatedAppCommunicationsIndexRoute =
+  AuthenticatedAppCommunicationsIndexRouteImport.update({
+    id: '/communications/',
+    path: '/communications/',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const AuthenticatedAppCommunicationsSettingsRoute =
+  AuthenticatedAppCommunicationsSettingsRouteImport.update({
+    id: '/communications/settings',
+    path: '/communications/settings',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const AuthenticatedAppEmployeesIndexRoute =
+  AuthenticatedAppEmployeesIndexRouteImport.update({
+    id: '/employees/',
+    path: '/employees/',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const AuthenticatedAppEmployeesUserIdRoute =
+  AuthenticatedAppEmployeesUserIdRouteImport.update({
+    id: '/employees/$userId',
+    path: '/employees/$userId',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const AuthenticatedAppLeadsIndexRoute =
+  AuthenticatedAppLeadsIndexRouteImport.update({
+    id: '/leads/',
+    path: '/leads/',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const AuthenticatedAppLeadsLeadIdRoute =
+  AuthenticatedAppLeadsLeadIdRouteImport.update({
+    id: '/leads/$leadId',
+    path: '/leads/$leadId',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
+const ApiInternalCommunicationsSyncRoute =
+  ApiInternalCommunicationsSyncRouteImport.update({
+    id: '/api/internal/communications/sync',
+    path: '/api/internal/communications/sync',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicWhatsappWebhookRoute =
+  ApiPublicWhatsappWebhookRouteImport.update({
+    id: '/api/public/whatsapp/webhook',
+    path: '/api/public/whatsapp/webhook',
+    getParentRoute: () => rootRouteImport,
   } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/access-denied': typeof AccessDeniedRoute
-  '/account-status': typeof AccountStatusRoute
+  '/auth': typeof AuthRoute
+  '/auth-callback': typeof AuthCallbackRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/invalid-invitation': typeof InvalidInvitationRoute
-  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/verify-email': typeof VerifyEmailRoute
-  '/developer': typeof AuthenticatedDeveloperRoute
-  '/modules': typeof AuthenticatedModulesRoute
-  '/site-office': typeof AuthenticatedSiteOfficeRouteWithChildren
-  '/module/$moduleId': typeof AuthenticatedModuleModuleIdRoute
-  '/site-office/attendance': typeof AuthenticatedSiteOfficeAttendanceRoute
-  '/site-office/corrections': typeof AuthenticatedSiteOfficeCorrectionsRoute
-  '/site-office/day': typeof AuthenticatedSiteOfficeDayRoute
-  '/site-office/employees': typeof AuthenticatedSiteOfficeEmployeesRoute
-  '/site-office/leave': typeof AuthenticatedSiteOfficeLeaveRoute
-  '/site-office/overtime': typeof AuthenticatedSiteOfficeOvertimeRoute
-  '/site-office/reports': typeof AuthenticatedSiteOfficeReportsRoute
-  '/site-office/settings': typeof AuthenticatedSiteOfficeSettingsRoute
-  '/site-office/sites': typeof AuthenticatedSiteOfficeSitesRoute
-  '/site-office/teams': typeof AuthenticatedSiteOfficeTeamsRoute
-  '/site-office/': typeof AuthenticatedSiteOfficeIndexRoute
+  '/pending': typeof AuthenticatedPendingRoute
+  '/approvals': typeof AuthenticatedAppApprovalsRoute
+  '/attendance': typeof AuthenticatedAppAttendanceRoute
+  '/audit': typeof AuthenticatedAppAuditRoute
+  '/files': typeof AuthenticatedAppFilesRoute
+  '/leads-log': typeof AuthenticatedAppLeadsLogRoute
+  '/map': typeof AuthenticatedAppMapRoute
+  '/members': typeof AuthenticatedAppMembersRoute
+  '/notes': typeof AuthenticatedAppNotesRoute
+  '/notifications': typeof AuthenticatedAppNotificationsRoute
+  '/organization': typeof AuthenticatedAppOrganizationRoute
+  '/pictures': typeof AuthenticatedAppPicturesRoute
+  '/profile': typeof AuthenticatedAppProfileRoute
+  '/reports': typeof AuthenticatedAppReportsRoute
+  '/roles': typeof AuthenticatedAppRolesRoute
+  '/settings': typeof AuthenticatedAppSettingsRoute
+  '/tasks': typeof AuthenticatedAppTasksRoute
+  '/teams': typeof AuthenticatedAppTeamsRoute
+  '/territories': typeof AuthenticatedAppTerritoriesRoute
+  '/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
+  '/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
+  '/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
+  '/api/internal/communications/sync': typeof ApiInternalCommunicationsSyncRoute
+  '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
+  '/communications/': typeof AuthenticatedAppCommunicationsIndexRoute
+  '/employees/': typeof AuthenticatedAppEmployeesIndexRoute
+  '/leads/': typeof AuthenticatedAppLeadsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/access-denied': typeof AccessDeniedRoute
-  '/account-status': typeof AccountStatusRoute
+  '/auth': typeof AuthRoute
+  '/auth-callback': typeof AuthCallbackRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/invalid-invitation': typeof InvalidInvitationRoute
-  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/verify-email': typeof VerifyEmailRoute
-  '/developer': typeof AuthenticatedDeveloperRoute
-  '/modules': typeof AuthenticatedModulesRoute
-  '/module/$moduleId': typeof AuthenticatedModuleModuleIdRoute
-  '/site-office/attendance': typeof AuthenticatedSiteOfficeAttendanceRoute
-  '/site-office/corrections': typeof AuthenticatedSiteOfficeCorrectionsRoute
-  '/site-office/day': typeof AuthenticatedSiteOfficeDayRoute
-  '/site-office/employees': typeof AuthenticatedSiteOfficeEmployeesRoute
-  '/site-office/leave': typeof AuthenticatedSiteOfficeLeaveRoute
-  '/site-office/overtime': typeof AuthenticatedSiteOfficeOvertimeRoute
-  '/site-office/reports': typeof AuthenticatedSiteOfficeReportsRoute
-  '/site-office/settings': typeof AuthenticatedSiteOfficeSettingsRoute
-  '/site-office/sites': typeof AuthenticatedSiteOfficeSitesRoute
-  '/site-office/teams': typeof AuthenticatedSiteOfficeTeamsRoute
-  '/site-office': typeof AuthenticatedSiteOfficeIndexRoute
+  '/pending': typeof AuthenticatedPendingRoute
+  '/approvals': typeof AuthenticatedAppApprovalsRoute
+  '/attendance': typeof AuthenticatedAppAttendanceRoute
+  '/audit': typeof AuthenticatedAppAuditRoute
+  '/files': typeof AuthenticatedAppFilesRoute
+  '/leads-log': typeof AuthenticatedAppLeadsLogRoute
+  '/map': typeof AuthenticatedAppMapRoute
+  '/members': typeof AuthenticatedAppMembersRoute
+  '/notes': typeof AuthenticatedAppNotesRoute
+  '/notifications': typeof AuthenticatedAppNotificationsRoute
+  '/organization': typeof AuthenticatedAppOrganizationRoute
+  '/pictures': typeof AuthenticatedAppPicturesRoute
+  '/profile': typeof AuthenticatedAppProfileRoute
+  '/reports': typeof AuthenticatedAppReportsRoute
+  '/roles': typeof AuthenticatedAppRolesRoute
+  '/settings': typeof AuthenticatedAppSettingsRoute
+  '/tasks': typeof AuthenticatedAppTasksRoute
+  '/teams': typeof AuthenticatedAppTeamsRoute
+  '/territories': typeof AuthenticatedAppTerritoriesRoute
+  '/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
+  '/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
+  '/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
+  '/api/internal/communications/sync': typeof ApiInternalCommunicationsSyncRoute
+  '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
+  '/communications': typeof AuthenticatedAppCommunicationsIndexRoute
+  '/employees': typeof AuthenticatedAppEmployeesIndexRoute
+  '/leads': typeof AuthenticatedAppLeadsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/_authenticated': typeof AuthenticatedRouteWithChildren
-  '/access-denied': typeof AccessDeniedRoute
-  '/account-status': typeof AccountStatusRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/auth': typeof AuthRoute
+  '/auth-callback': typeof AuthCallbackRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/invalid-invitation': typeof InvalidInvitationRoute
-  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/verify-email': typeof VerifyEmailRoute
-  '/_authenticated/developer': typeof AuthenticatedDeveloperRoute
-  '/_authenticated/modules': typeof AuthenticatedModulesRoute
-  '/_authenticated/site-office': typeof AuthenticatedSiteOfficeRouteWithChildren
-  '/_authenticated/module/$moduleId': typeof AuthenticatedModuleModuleIdRoute
-  '/_authenticated/site-office/attendance': typeof AuthenticatedSiteOfficeAttendanceRoute
-  '/_authenticated/site-office/corrections': typeof AuthenticatedSiteOfficeCorrectionsRoute
-  '/_authenticated/site-office/day': typeof AuthenticatedSiteOfficeDayRoute
-  '/_authenticated/site-office/employees': typeof AuthenticatedSiteOfficeEmployeesRoute
-  '/_authenticated/site-office/leave': typeof AuthenticatedSiteOfficeLeaveRoute
-  '/_authenticated/site-office/overtime': typeof AuthenticatedSiteOfficeOvertimeRoute
-  '/_authenticated/site-office/reports': typeof AuthenticatedSiteOfficeReportsRoute
-  '/_authenticated/site-office/settings': typeof AuthenticatedSiteOfficeSettingsRoute
-  '/_authenticated/site-office/sites': typeof AuthenticatedSiteOfficeSitesRoute
-  '/_authenticated/site-office/teams': typeof AuthenticatedSiteOfficeTeamsRoute
-  '/_authenticated/site-office/': typeof AuthenticatedSiteOfficeIndexRoute
+  '/_authenticated/_app': typeof AuthenticatedAppRouteRouteWithChildren
+  '/_authenticated/pending': typeof AuthenticatedPendingRoute
+  '/_authenticated/_app/approvals': typeof AuthenticatedAppApprovalsRoute
+  '/_authenticated/_app/attendance': typeof AuthenticatedAppAttendanceRoute
+  '/_authenticated/_app/audit': typeof AuthenticatedAppAuditRoute
+  '/_authenticated/_app/files': typeof AuthenticatedAppFilesRoute
+  '/_authenticated/_app/leads-log': typeof AuthenticatedAppLeadsLogRoute
+  '/_authenticated/_app/map': typeof AuthenticatedAppMapRoute
+  '/_authenticated/_app/members': typeof AuthenticatedAppMembersRoute
+  '/_authenticated/_app/notes': typeof AuthenticatedAppNotesRoute
+  '/_authenticated/_app/notifications': typeof AuthenticatedAppNotificationsRoute
+  '/_authenticated/_app/organization': typeof AuthenticatedAppOrganizationRoute
+  '/_authenticated/_app/pictures': typeof AuthenticatedAppPicturesRoute
+  '/_authenticated/_app/profile': typeof AuthenticatedAppProfileRoute
+  '/_authenticated/_app/reports': typeof AuthenticatedAppReportsRoute
+  '/_authenticated/_app/roles': typeof AuthenticatedAppRolesRoute
+  '/_authenticated/_app/settings': typeof AuthenticatedAppSettingsRoute
+  '/_authenticated/_app/tasks': typeof AuthenticatedAppTasksRoute
+  '/_authenticated/_app/teams': typeof AuthenticatedAppTeamsRoute
+  '/_authenticated/_app/territories': typeof AuthenticatedAppTerritoriesRoute
+  '/_authenticated/_app/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
+  '/_authenticated/_app/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
+  '/_authenticated/_app/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
+  '/api/internal/communications/sync': typeof ApiInternalCommunicationsSyncRoute
+  '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
+  '/_authenticated/_app/communications/': typeof AuthenticatedAppCommunicationsIndexRoute
+  '/_authenticated/_app/employees/': typeof AuthenticatedAppEmployeesIndexRoute
+  '/_authenticated/_app/leads/': typeof AuthenticatedAppLeadsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/access-denied'
-    | '/account-status'
+    | '/auth'
+    | '/auth-callback'
     | '/forgot-password'
-    | '/invalid-invitation'
-    | '/register'
     | '/reset-password'
-    | '/verify-email'
-    | '/developer'
-    | '/modules'
-    | '/site-office'
-    | '/module/$moduleId'
-    | '/site-office/attendance'
-    | '/site-office/corrections'
-    | '/site-office/day'
-    | '/site-office/employees'
-    | '/site-office/leave'
-    | '/site-office/overtime'
-    | '/site-office/reports'
-    | '/site-office/settings'
-    | '/site-office/sites'
-    | '/site-office/teams'
-    | '/site-office/'
+    | '/pending'
+    | '/approvals'
+    | '/attendance'
+    | '/audit'
+    | '/files'
+    | '/leads-log'
+    | '/map'
+    | '/members'
+    | '/notes'
+    | '/notifications'
+    | '/organization'
+    | '/pictures'
+    | '/profile'
+    | '/reports'
+    | '/roles'
+    | '/settings'
+    | '/tasks'
+    | '/teams'
+    | '/territories'
+    | '/communications/settings'
+    | '/employees/$userId'
+    | '/leads/$leadId'
+    | '/api/internal/communications/sync'
+    | '/api/public/whatsapp/webhook'
+    | '/communications/'
+    | '/employees/'
+    | '/leads/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/access-denied'
-    | '/account-status'
+    | '/auth'
+    | '/auth-callback'
     | '/forgot-password'
-    | '/invalid-invitation'
-    | '/register'
     | '/reset-password'
-    | '/verify-email'
-    | '/developer'
-    | '/modules'
-    | '/module/$moduleId'
-    | '/site-office/attendance'
-    | '/site-office/corrections'
-    | '/site-office/day'
-    | '/site-office/employees'
-    | '/site-office/leave'
-    | '/site-office/overtime'
-    | '/site-office/reports'
-    | '/site-office/settings'
-    | '/site-office/sites'
-    | '/site-office/teams'
-    | '/site-office'
+    | '/pending'
+    | '/approvals'
+    | '/attendance'
+    | '/audit'
+    | '/files'
+    | '/leads-log'
+    | '/map'
+    | '/members'
+    | '/notes'
+    | '/notifications'
+    | '/organization'
+    | '/pictures'
+    | '/profile'
+    | '/reports'
+    | '/roles'
+    | '/settings'
+    | '/tasks'
+    | '/teams'
+    | '/territories'
+    | '/communications/settings'
+    | '/employees/$userId'
+    | '/leads/$leadId'
+    | '/api/internal/communications/sync'
+    | '/api/public/whatsapp/webhook'
+    | '/communications'
+    | '/employees'
+    | '/leads'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
-    | '/access-denied'
-    | '/account-status'
+    | '/auth'
+    | '/auth-callback'
     | '/forgot-password'
-    | '/invalid-invitation'
-    | '/register'
     | '/reset-password'
-    | '/verify-email'
-    | '/_authenticated/developer'
-    | '/_authenticated/modules'
-    | '/_authenticated/site-office'
-    | '/_authenticated/module/$moduleId'
-    | '/_authenticated/site-office/attendance'
-    | '/_authenticated/site-office/corrections'
-    | '/_authenticated/site-office/day'
-    | '/_authenticated/site-office/employees'
-    | '/_authenticated/site-office/leave'
-    | '/_authenticated/site-office/overtime'
-    | '/_authenticated/site-office/reports'
-    | '/_authenticated/site-office/settings'
-    | '/_authenticated/site-office/sites'
-    | '/_authenticated/site-office/teams'
-    | '/_authenticated/site-office/'
+    | '/_authenticated/_app'
+    | '/_authenticated/pending'
+    | '/_authenticated/_app/approvals'
+    | '/_authenticated/_app/attendance'
+    | '/_authenticated/_app/audit'
+    | '/_authenticated/_app/files'
+    | '/_authenticated/_app/leads-log'
+    | '/_authenticated/_app/map'
+    | '/_authenticated/_app/members'
+    | '/_authenticated/_app/notes'
+    | '/_authenticated/_app/notifications'
+    | '/_authenticated/_app/organization'
+    | '/_authenticated/_app/pictures'
+    | '/_authenticated/_app/profile'
+    | '/_authenticated/_app/reports'
+    | '/_authenticated/_app/roles'
+    | '/_authenticated/_app/settings'
+    | '/_authenticated/_app/tasks'
+    | '/_authenticated/_app/teams'
+    | '/_authenticated/_app/territories'
+    | '/_authenticated/_app/communications/settings'
+    | '/_authenticated/_app/employees/$userId'
+    | '/_authenticated/_app/leads/$leadId'
+    | '/api/internal/communications/sync'
+    | '/api/public/whatsapp/webhook'
+    | '/_authenticated/_app/communications/'
+    | '/_authenticated/_app/employees/'
+    | '/_authenticated/_app/leads/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
-  AccessDeniedRoute: typeof AccessDeniedRoute
-  AccountStatusRoute: typeof AccountStatusRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AuthRoute: typeof AuthRoute
+  AuthCallbackRoute: typeof AuthCallbackRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
-  InvalidInvitationRoute: typeof InvalidInvitationRoute
-  RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
-  VerifyEmailRoute: typeof VerifyEmailRoute
+  ApiInternalCommunicationsSyncRoute: typeof ApiInternalCommunicationsSyncRoute
+  ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -345,21 +465,21 @@ declare module '@tanstack/react-router' {
       id: '/_authenticated'
       path: ''
       fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedRouteImport
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/access-denied': {
-      id: '/access-denied'
-      path: '/access-denied'
-      fullPath: '/access-denied'
-      preLoaderRoute: typeof AccessDeniedRouteImport
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/account-status': {
-      id: '/account-status'
-      path: '/account-status'
-      fullPath: '/account-status'
-      preLoaderRoute: typeof AccountStatusRouteImport
+    '/auth-callback': {
+      id: '/auth-callback'
+      path: '/auth-callback'
+      fullPath: '/auth-callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -369,20 +489,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/invalid-invitation': {
-      id: '/invalid-invitation'
-      path: '/invalid-invitation'
-      fullPath: '/invalid-invitation'
-      preLoaderRoute: typeof InvalidInvitationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/register': {
-      id: '/register'
-      path: '/register'
-      fullPath: '/register'
-      preLoaderRoute: typeof RegisterRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -390,186 +496,288 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/verify-email': {
-      id: '/verify-email'
-      path: '/verify-email'
-      fullPath: '/verify-email'
-      preLoaderRoute: typeof VerifyEmailRouteImport
+    '/_authenticated/_app': {
+      id: '/_authenticated/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedAppRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pending': {
+      id: '/_authenticated/pending'
+      path: '/pending'
+      fullPath: '/pending'
+      preLoaderRoute: typeof AuthenticatedPendingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/_app/approvals': {
+      id: '/_authenticated/_app/approvals'
+      path: '/approvals'
+      fullPath: '/approvals'
+      preLoaderRoute: typeof AuthenticatedAppApprovalsRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/attendance': {
+      id: '/_authenticated/_app/attendance'
+      path: '/attendance'
+      fullPath: '/attendance'
+      preLoaderRoute: typeof AuthenticatedAppAttendanceRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/audit': {
+      id: '/_authenticated/_app/audit'
+      path: '/audit'
+      fullPath: '/audit'
+      preLoaderRoute: typeof AuthenticatedAppAuditRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/files': {
+      id: '/_authenticated/_app/files'
+      path: '/files'
+      fullPath: '/files'
+      preLoaderRoute: typeof AuthenticatedAppFilesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/leads-log': {
+      id: '/_authenticated/_app/leads-log'
+      path: '/leads-log'
+      fullPath: '/leads-log'
+      preLoaderRoute: typeof AuthenticatedAppLeadsLogRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/map': {
+      id: '/_authenticated/_app/map'
+      path: '/map'
+      fullPath: '/map'
+      preLoaderRoute: typeof AuthenticatedAppMapRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/members': {
+      id: '/_authenticated/_app/members'
+      path: '/members'
+      fullPath: '/members'
+      preLoaderRoute: typeof AuthenticatedAppMembersRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/notes': {
+      id: '/_authenticated/_app/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof AuthenticatedAppNotesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/notifications': {
+      id: '/_authenticated/_app/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AuthenticatedAppNotificationsRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/organization': {
+      id: '/_authenticated/_app/organization'
+      path: '/organization'
+      fullPath: '/organization'
+      preLoaderRoute: typeof AuthenticatedAppOrganizationRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/pictures': {
+      id: '/_authenticated/_app/pictures'
+      path: '/pictures'
+      fullPath: '/pictures'
+      preLoaderRoute: typeof AuthenticatedAppPicturesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/profile': {
+      id: '/_authenticated/_app/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof AuthenticatedAppProfileRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/reports': {
+      id: '/_authenticated/_app/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AuthenticatedAppReportsRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/roles': {
+      id: '/_authenticated/_app/roles'
+      path: '/roles'
+      fullPath: '/roles'
+      preLoaderRoute: typeof AuthenticatedAppRolesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/settings': {
+      id: '/_authenticated/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthenticatedAppSettingsRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/tasks': {
+      id: '/_authenticated/_app/tasks'
+      path: '/tasks'
+      fullPath: '/tasks'
+      preLoaderRoute: typeof AuthenticatedAppTasksRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/teams': {
+      id: '/_authenticated/_app/teams'
+      path: '/teams'
+      fullPath: '/teams'
+      preLoaderRoute: typeof AuthenticatedAppTeamsRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/territories': {
+      id: '/_authenticated/_app/territories'
+      path: '/territories'
+      fullPath: '/territories'
+      preLoaderRoute: typeof AuthenticatedAppTerritoriesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/communications/': {
+      id: '/_authenticated/_app/communications/'
+      path: '/communications'
+      fullPath: '/communications/'
+      preLoaderRoute: typeof AuthenticatedAppCommunicationsIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/communications/settings': {
+      id: '/_authenticated/_app/communications/settings'
+      path: '/communications/settings'
+      fullPath: '/communications/settings'
+      preLoaderRoute: typeof AuthenticatedAppCommunicationsSettingsRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/employees/': {
+      id: '/_authenticated/_app/employees/'
+      path: '/employees'
+      fullPath: '/employees/'
+      preLoaderRoute: typeof AuthenticatedAppEmployeesIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/employees/$userId': {
+      id: '/_authenticated/_app/employees/$userId'
+      path: '/employees/$userId'
+      fullPath: '/employees/$userId'
+      preLoaderRoute: typeof AuthenticatedAppEmployeesUserIdRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/leads/': {
+      id: '/_authenticated/_app/leads/'
+      path: '/leads'
+      fullPath: '/leads/'
+      preLoaderRoute: typeof AuthenticatedAppLeadsIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/_authenticated/_app/leads/$leadId': {
+      id: '/_authenticated/_app/leads/$leadId'
+      path: '/leads/$leadId'
+      fullPath: '/leads/$leadId'
+      preLoaderRoute: typeof AuthenticatedAppLeadsLeadIdRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
+    '/api/internal/communications/sync': {
+      id: '/api/internal/communications/sync'
+      path: '/api/internal/communications/sync'
+      fullPath: '/api/internal/communications/sync'
+      preLoaderRoute: typeof ApiInternalCommunicationsSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/developer': {
-      id: '/_authenticated/developer'
-      path: '/developer'
-      fullPath: '/developer'
-      preLoaderRoute: typeof AuthenticatedDeveloperRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/modules': {
-      id: '/_authenticated/modules'
-      path: '/modules'
-      fullPath: '/modules'
-      preLoaderRoute: typeof AuthenticatedModulesRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/site-office': {
-      id: '/_authenticated/site-office'
-      path: '/site-office'
-      fullPath: '/site-office'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/module/$moduleId': {
-      id: '/_authenticated/module/$moduleId'
-      path: '/module/$moduleId'
-      fullPath: '/module/$moduleId'
-      preLoaderRoute: typeof AuthenticatedModuleModuleIdRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/site-office/': {
-      id: '/_authenticated/site-office/'
-      path: '/'
-      fullPath: '/site-office/'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeIndexRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/attendance': {
-      id: '/_authenticated/site-office/attendance'
-      path: '/attendance'
-      fullPath: '/site-office/attendance'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeAttendanceRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/corrections': {
-      id: '/_authenticated/site-office/corrections'
-      path: '/corrections'
-      fullPath: '/site-office/corrections'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeCorrectionsRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/day': {
-      id: '/_authenticated/site-office/day'
-      path: '/day'
-      fullPath: '/site-office/day'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeDayRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/employees': {
-      id: '/_authenticated/site-office/employees'
-      path: '/employees'
-      fullPath: '/site-office/employees'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeEmployeesRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/leave': {
-      id: '/_authenticated/site-office/leave'
-      path: '/leave'
-      fullPath: '/site-office/leave'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeLeaveRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/overtime': {
-      id: '/_authenticated/site-office/overtime'
-      path: '/overtime'
-      fullPath: '/site-office/overtime'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeOvertimeRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/reports': {
-      id: '/_authenticated/site-office/reports'
-      path: '/reports'
-      fullPath: '/site-office/reports'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeReportsRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/settings': {
-      id: '/_authenticated/site-office/settings'
-      path: '/settings'
-      fullPath: '/site-office/settings'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeSettingsRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/sites': {
-      id: '/_authenticated/site-office/sites'
-      path: '/sites'
-      fullPath: '/site-office/sites'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeSitesRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
-    }
-    '/_authenticated/site-office/teams': {
-      id: '/_authenticated/site-office/teams'
-      path: '/teams'
-      fullPath: '/site-office/teams'
-      preLoaderRoute: typeof AuthenticatedSiteOfficeTeamsRouteImport
-      parentRoute: typeof AuthenticatedSiteOfficeRoute
+    '/api/public/whatsapp/webhook': {
+      id: '/api/public/whatsapp/webhook'
+      path: '/api/public/whatsapp/webhook'
+      fullPath: '/api/public/whatsapp/webhook'
+      preLoaderRoute: typeof ApiPublicWhatsappWebhookRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
 
-interface AuthenticatedSiteOfficeRouteChildren {
-  AuthenticatedSiteOfficeAttendanceRoute: typeof AuthenticatedSiteOfficeAttendanceRoute
-  AuthenticatedSiteOfficeCorrectionsRoute: typeof AuthenticatedSiteOfficeCorrectionsRoute
-  AuthenticatedSiteOfficeDayRoute: typeof AuthenticatedSiteOfficeDayRoute
-  AuthenticatedSiteOfficeEmployeesRoute: typeof AuthenticatedSiteOfficeEmployeesRoute
-  AuthenticatedSiteOfficeLeaveRoute: typeof AuthenticatedSiteOfficeLeaveRoute
-  AuthenticatedSiteOfficeOvertimeRoute: typeof AuthenticatedSiteOfficeOvertimeRoute
-  AuthenticatedSiteOfficeReportsRoute: typeof AuthenticatedSiteOfficeReportsRoute
-  AuthenticatedSiteOfficeSettingsRoute: typeof AuthenticatedSiteOfficeSettingsRoute
-  AuthenticatedSiteOfficeSitesRoute: typeof AuthenticatedSiteOfficeSitesRoute
-  AuthenticatedSiteOfficeTeamsRoute: typeof AuthenticatedSiteOfficeTeamsRoute
-  AuthenticatedSiteOfficeIndexRoute: typeof AuthenticatedSiteOfficeIndexRoute
+interface AuthenticatedAppRouteRouteChildren {
+  AuthenticatedAppApprovalsRoute: typeof AuthenticatedAppApprovalsRoute
+  AuthenticatedAppAttendanceRoute: typeof AuthenticatedAppAttendanceRoute
+  AuthenticatedAppAuditRoute: typeof AuthenticatedAppAuditRoute
+  AuthenticatedAppFilesRoute: typeof AuthenticatedAppFilesRoute
+  AuthenticatedAppLeadsLogRoute: typeof AuthenticatedAppLeadsLogRoute
+  AuthenticatedAppMapRoute: typeof AuthenticatedAppMapRoute
+  AuthenticatedAppMembersRoute: typeof AuthenticatedAppMembersRoute
+  AuthenticatedAppNotesRoute: typeof AuthenticatedAppNotesRoute
+  AuthenticatedAppNotificationsRoute: typeof AuthenticatedAppNotificationsRoute
+  AuthenticatedAppOrganizationRoute: typeof AuthenticatedAppOrganizationRoute
+  AuthenticatedAppPicturesRoute: typeof AuthenticatedAppPicturesRoute
+  AuthenticatedAppProfileRoute: typeof AuthenticatedAppProfileRoute
+  AuthenticatedAppReportsRoute: typeof AuthenticatedAppReportsRoute
+  AuthenticatedAppRolesRoute: typeof AuthenticatedAppRolesRoute
+  AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
+  AuthenticatedAppTasksRoute: typeof AuthenticatedAppTasksRoute
+  AuthenticatedAppTeamsRoute: typeof AuthenticatedAppTeamsRoute
+  AuthenticatedAppTerritoriesRoute: typeof AuthenticatedAppTerritoriesRoute
+  AuthenticatedAppCommunicationsSettingsRoute: typeof AuthenticatedAppCommunicationsSettingsRoute
+  AuthenticatedAppEmployeesUserIdRoute: typeof AuthenticatedAppEmployeesUserIdRoute
+  AuthenticatedAppLeadsLeadIdRoute: typeof AuthenticatedAppLeadsLeadIdRoute
+  AuthenticatedAppCommunicationsIndexRoute: typeof AuthenticatedAppCommunicationsIndexRoute
+  AuthenticatedAppEmployeesIndexRoute: typeof AuthenticatedAppEmployeesIndexRoute
+  AuthenticatedAppLeadsIndexRoute: typeof AuthenticatedAppLeadsIndexRoute
 }
 
-const AuthenticatedSiteOfficeRouteChildren: AuthenticatedSiteOfficeRouteChildren =
-  {
-    AuthenticatedSiteOfficeAttendanceRoute:
-      AuthenticatedSiteOfficeAttendanceRoute,
-    AuthenticatedSiteOfficeCorrectionsRoute:
-      AuthenticatedSiteOfficeCorrectionsRoute,
-    AuthenticatedSiteOfficeDayRoute: AuthenticatedSiteOfficeDayRoute,
-    AuthenticatedSiteOfficeEmployeesRoute:
-      AuthenticatedSiteOfficeEmployeesRoute,
-    AuthenticatedSiteOfficeLeaveRoute: AuthenticatedSiteOfficeLeaveRoute,
-    AuthenticatedSiteOfficeOvertimeRoute: AuthenticatedSiteOfficeOvertimeRoute,
-    AuthenticatedSiteOfficeReportsRoute: AuthenticatedSiteOfficeReportsRoute,
-    AuthenticatedSiteOfficeSettingsRoute: AuthenticatedSiteOfficeSettingsRoute,
-    AuthenticatedSiteOfficeSitesRoute: AuthenticatedSiteOfficeSitesRoute,
-    AuthenticatedSiteOfficeTeamsRoute: AuthenticatedSiteOfficeTeamsRoute,
-    AuthenticatedSiteOfficeIndexRoute: AuthenticatedSiteOfficeIndexRoute,
-  }
+const AuthenticatedAppRouteRouteChildren: AuthenticatedAppRouteRouteChildren = {
+  AuthenticatedAppApprovalsRoute: AuthenticatedAppApprovalsRoute,
+  AuthenticatedAppAttendanceRoute: AuthenticatedAppAttendanceRoute,
+  AuthenticatedAppAuditRoute: AuthenticatedAppAuditRoute,
+  AuthenticatedAppFilesRoute: AuthenticatedAppFilesRoute,
+  AuthenticatedAppLeadsLogRoute: AuthenticatedAppLeadsLogRoute,
+  AuthenticatedAppMapRoute: AuthenticatedAppMapRoute,
+  AuthenticatedAppMembersRoute: AuthenticatedAppMembersRoute,
+  AuthenticatedAppNotesRoute: AuthenticatedAppNotesRoute,
+  AuthenticatedAppNotificationsRoute: AuthenticatedAppNotificationsRoute,
+  AuthenticatedAppOrganizationRoute: AuthenticatedAppOrganizationRoute,
+  AuthenticatedAppPicturesRoute: AuthenticatedAppPicturesRoute,
+  AuthenticatedAppProfileRoute: AuthenticatedAppProfileRoute,
+  AuthenticatedAppReportsRoute: AuthenticatedAppReportsRoute,
+  AuthenticatedAppRolesRoute: AuthenticatedAppRolesRoute,
+  AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
+  AuthenticatedAppTasksRoute: AuthenticatedAppTasksRoute,
+  AuthenticatedAppTeamsRoute: AuthenticatedAppTeamsRoute,
+  AuthenticatedAppTerritoriesRoute: AuthenticatedAppTerritoriesRoute,
+  AuthenticatedAppCommunicationsSettingsRoute:
+    AuthenticatedAppCommunicationsSettingsRoute,
+  AuthenticatedAppEmployeesUserIdRoute: AuthenticatedAppEmployeesUserIdRoute,
+  AuthenticatedAppLeadsLeadIdRoute: AuthenticatedAppLeadsLeadIdRoute,
+  AuthenticatedAppCommunicationsIndexRoute:
+    AuthenticatedAppCommunicationsIndexRoute,
+  AuthenticatedAppEmployeesIndexRoute: AuthenticatedAppEmployeesIndexRoute,
+  AuthenticatedAppLeadsIndexRoute: AuthenticatedAppLeadsIndexRoute,
+}
 
-const AuthenticatedSiteOfficeRouteWithChildren =
-  AuthenticatedSiteOfficeRoute._addFileChildren(
-    AuthenticatedSiteOfficeRouteChildren,
+const AuthenticatedAppRouteRouteWithChildren =
+  AuthenticatedAppRouteRoute._addFileChildren(
+    AuthenticatedAppRouteRouteChildren,
   )
 
-interface AuthenticatedRouteChildren {
-  AuthenticatedDeveloperRoute: typeof AuthenticatedDeveloperRoute
-  AuthenticatedModulesRoute: typeof AuthenticatedModulesRoute
-  AuthenticatedSiteOfficeRoute: typeof AuthenticatedSiteOfficeRouteWithChildren
-  AuthenticatedModuleModuleIdRoute: typeof AuthenticatedModuleModuleIdRoute
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAppRouteRoute: typeof AuthenticatedAppRouteRouteWithChildren
+  AuthenticatedPendingRoute: typeof AuthenticatedPendingRoute
 }
 
-const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
-  AuthenticatedDeveloperRoute: AuthenticatedDeveloperRoute,
-  AuthenticatedModulesRoute: AuthenticatedModulesRoute,
-  AuthenticatedSiteOfficeRoute: AuthenticatedSiteOfficeRouteWithChildren,
-  AuthenticatedModuleModuleIdRoute: AuthenticatedModuleModuleIdRoute,
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAppRouteRoute: AuthenticatedAppRouteRouteWithChildren,
+  AuthenticatedPendingRoute: AuthenticatedPendingRoute,
 }
 
-const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
-  AuthenticatedRouteChildren,
-)
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AuthenticatedRoute: AuthenticatedRouteWithChildren,
-  AccessDeniedRoute: AccessDeniedRoute,
-  AccountStatusRoute: AccountStatusRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AuthRoute: AuthRoute,
+  AuthCallbackRoute: AuthCallbackRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
-  InvalidInvitationRoute: InvalidInvitationRoute,
-  RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
-  VerifyEmailRoute: VerifyEmailRoute,
+  ApiInternalCommunicationsSyncRoute: ApiInternalCommunicationsSyncRoute,
+  ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

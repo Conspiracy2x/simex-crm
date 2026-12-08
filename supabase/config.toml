@@ -1,1 +1,21 @@
-project_id = "vrxqvkiiznjvocnwtodg"
+project_id = "mmeqyxtliivvxwzrahtd"
+
+# Local Auth settings. Hosted Auth settings are managed in the Supabase dashboard.
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/pending", "http://localhost:3000/reset-password"]
+
+[auth.email]
+enable_confirmations = true
+
+[auth.email.template.confirmation]
+subject = "Verify your SIMEX CRM account"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your SIMEX CRM password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.invite]
+subject = "You’re invited to SIMEX CRM"
+content_path = "./supabase/templates/invite.html"

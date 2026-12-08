@@ -41,6 +41,7 @@ const actionNames: Record<string, string> = {
   "lead.transfer_approved": "Lead transfer approved",
   "lead.transfer_rejected": "Lead transfer rejected",
   "file.uploaded": "Attachment added",
+  "file.updated": "Attachment updated",
   "file.deleted": "Attachment removed",
   "note.added": "Lead note added",
   "note.updated": "Lead note edited",
@@ -142,6 +143,13 @@ function humanize(value: string) {
 }
 
 export function activityTitle(detail: LeadLogEntry["details"][number]) {
+  if (detail.action === "file.updated") {
+    if (detail.changes.some(({ field }) => field === "name"))
+      return detail.changes.some(({ field }) => field === "direction")
+        ? "File renamed and direction changed"
+        : "File renamed";
+    if (detail.changes.some(({ field }) => field === "direction")) return "File direction changed";
+  }
   if (detail.action === "lead.updated" && detail.changes.length === 1) {
     return `${activityField(detail.changes[0]!.field)} changed`;
   }

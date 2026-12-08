@@ -1115,12 +1115,13 @@ function MapPage() {
                 <div
                   id={categoryControlId}
                   className={cn(
-                    "min-h-0",
+                    "min-h-0 flex-1",
                     openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
                   )}
                 >
                   <MapIconRail
                     label="Categories"
+                    wrap
                     tooltipSide="right"
                     selected={filters.categories ?? []}
                     items={categoryOptions.map(({ icon, ...category }) => {
@@ -1134,35 +1135,12 @@ function MapPage() {
                 </div>
               </div>
 
-              <div className="flex h-full min-h-0 items-start gap-2">
+              <div
+                className="flex max-h-full min-h-0 shrink-0 flex-col items-center gap-2 overflow-y-auto overscroll-y-contain px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                data-testid="map-right-rail"
+              >
                 <div
-                  id={directoryControlId}
-                  className={cn(
-                    "max-h-full min-h-0 flex-col gap-2",
-                    openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
-                  )}
-                >
-                  <MapIconRail
-                    label="Teams"
-                    tooltipSide="left"
-                    items={teamOptions}
-                    selected={filters.teamIds ?? []}
-                    onToggle={(id) =>
-                      selectAssignments("teamIds", toggleChoice(filters.teamIds, id))
-                    }
-                  />
-                  <MapIconRail
-                    label="Employees"
-                    tooltipSide="left"
-                    items={employeeOptions}
-                    selected={filters.ownerIds ?? []}
-                    onToggle={(id) =>
-                      selectAssignments("ownerIds", toggleChoice(filters.ownerIds, id))
-                    }
-                  />
-                </div>
-                <div
-                  className="pointer-events-auto flex max-h-full min-h-0 flex-col items-center gap-1.5 overflow-y-auto overscroll-y-contain rounded-lg p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="pointer-events-auto flex shrink-0 flex-col items-center gap-1.5 rounded-lg p-0.5"
                   role="group"
                   aria-label="Map tools and filters"
                 >
@@ -1274,6 +1252,32 @@ function MapPage() {
                       </div>
                     </MapMenu>
                   </div>
+                </div>
+                <div
+                  id={directoryControlId}
+                  className={cn(
+                    "shrink-0 flex-col gap-2 rounded-lg",
+                    openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
+                  )}
+                >
+                  <MapIconRail
+                    label="Teams"
+                    tooltipSide="left"
+                    items={teamOptions}
+                    selected={filters.teamIds ?? []}
+                    onToggle={(id) =>
+                      selectAssignments("teamIds", toggleChoice(filters.teamIds, id))
+                    }
+                  />
+                  <MapIconRail
+                    label="Employees"
+                    tooltipSide="left"
+                    items={employeeOptions}
+                    selected={filters.ownerIds ?? []}
+                    onToggle={(id) =>
+                      selectAssignments("ownerIds", toggleChoice(filters.ownerIds, id))
+                    }
+                  />
                 </div>
               </div>
             </div>

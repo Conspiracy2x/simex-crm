@@ -219,6 +219,37 @@ try {
   await db.exec("COMMIT");
   await db.query("DELETE FROM public.lead_assets WHERE id=$1", [id(19)]);
 
+  await audit(
+    owner,
+    lead,
+    "file.updated",
+    { file_id: id(20), name: "Uploaded contract", direction: "incoming" },
+    {
+      file_id: id(20),
+      name: "Signed contract",
+      direction: "incoming",
+      private_path: "SECRET-FILE-PATH",
+    },
+    "2026-12-07T09:01:00Z",
+  );
+  await db.exec(
+    await readFile(
+      new URL(
+        "../../supabase/migrations/20261208064212_lead_file_activity_log.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  await audit(
+    owner,
+    lead,
+    "file.updated",
+    { file_id: id(20), name: "Signed contract", direction: "incoming" },
+    { file_id: id(20), name: "Signed contract", direction: "internal" },
+    "2026-12-07T09:02:00Z",
+  );
+
   await actor(owner);
   const own = await log();
   const access = own.rows.filter((row) => row.actions.includes("lead.collaborator_added"));
@@ -228,6 +259,20 @@ try {
   ]);
   assert.equal(own.rows.filter((row) => row.actions.includes("file.uploaded")).length, 2);
   assert.equal(own.rows.filter((row) => row.actions.includes("file.deleted")).length, 1);
+  const edits = own.rows.flatMap(({ details }) =>
+    details.filter(({ action }) => action === "file.updated"),
+  );
+  assert.equal(edits.length, 2);
+  assert(edits.every(({ category }) => category === "attachment"));
+  assert.deepEqual(
+    edits.map(({ changes }) => changes),
+    [
+      [{ field: "direction", before: "incoming", after: "internal" }],
+      [{ field: "name", before: "Uploaded contract", after: "Signed contract" }],
+    ],
+  );
+  assert(!JSON.stringify(own).includes("SECRET-FILE-PATH"));
+
   assert.equal(own.created, 1);
   assert.equal(own.updated, 1);
   assert.equal(own.locked, 1);

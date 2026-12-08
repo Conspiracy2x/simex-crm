@@ -202,6 +202,7 @@ export function AssetWorkspace({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All directions</SelectItem>
+                <SelectItem value="internal">Internal</SelectItem>
                 <SelectItem value="incoming">Incoming</SelectItem>
                 <SelectItem value="outgoing">Outgoing</SelectItem>
               </SelectContent>

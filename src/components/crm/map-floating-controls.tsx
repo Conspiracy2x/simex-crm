@@ -16,6 +16,9 @@ export function MapButton({
   active,
   badge,
   detail,
+  expanded,
+  controls,
+  tooltipSide = "bottom",
 }: {
   label: string;
   icon: ReactNode;
@@ -23,6 +26,9 @@ export function MapButton({
   active?: boolean;
   badge?: number;
   detail?: string | undefined;
+  expanded?: boolean;
+  controls?: string;
+  tooltipSide?: "left" | "right" | "bottom";
 }) {
   return (
     <Tooltip>
@@ -32,18 +38,23 @@ export function MapButton({
           variant="secondary"
           className={cn(MAP_CONTROL, active && MAP_CONTROL_ACTIVE)}
           aria-label={detail ? `${label}, ${detail}` : label}
-          aria-pressed={active}
+          aria-pressed={expanded === undefined ? active : undefined}
+          aria-expanded={expanded}
+          aria-controls={controls}
           onClick={onClick}
         >
           {icon}
           {!!badge && (
-            <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground ring-1 ring-card">
+            <span
+              aria-hidden="true"
+              className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground ring-1 ring-card"
+            >
               {badge}
             </span>
           )}
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
+      <TooltipContent side={tooltipSide}>
         {label}
         {detail ? ` · ${detail}` : ""}
       </TooltipContent>
@@ -111,26 +122,22 @@ export function MapIconRail({
   items,
   selected,
   onToggle,
+  tooltipSide,
 }: {
   label: string;
   items: MapIconOption[];
   selected: readonly string[];
   onToggle: (id: string) => void;
+  tooltipSide: "left" | "right";
 }) {
   if (!items.length) return null;
   return (
     <div
       role="group"
       aria-label={`${label} filters`}
-      className="pointer-events-auto inline-flex min-w-0 max-w-full items-center rounded-lg border bg-card/95 shadow-sm"
+      className="pointer-events-auto flex min-h-0 max-h-52 flex-col rounded-lg border bg-card/95 shadow-sm"
     >
-      <span
-        aria-hidden="true"
-        className="shrink-0 px-2 text-[11px] font-semibold text-muted-foreground"
-      >
-        {label}
-      </span>
-      <ul className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain border-l p-1 [scrollbar-width:thin]">
+      <ul className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto overscroll-y-contain rounded-lg p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {items.map(({ id, name, icon, count }) => (
           <li key={id} className="shrink-0">
             <MapButton
@@ -138,6 +145,7 @@ export function MapIconRail({
               icon={icon}
               detail={`${count} matching ${count === 1 ? "lead" : "leads"}`}
               active={selected.includes(id)}
+              tooltipSide={tooltipSide}
               onClick={() => onToggle(id)}
             />
           </li>

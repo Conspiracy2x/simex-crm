@@ -6,6 +6,7 @@
 @import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant map-wide (@media (width >= 48rem) and ((height > 31.25rem) or (pointer: fine)));
 
 @theme inline {
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;

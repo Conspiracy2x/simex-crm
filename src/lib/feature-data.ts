@@ -24,17 +24,23 @@ export function validateUpload(file: File, picture = false, avatar = false) {
 export const assetsOptions = (category: "file" | "picture", leadId?: string) =>
   queryOptions({
     queryKey: ["lead-assets", category, leadId ?? "all"],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       let q = supabase
         .from("lead_assets")
         .select("*")
         .eq("category", category)
         .eq("ready", true)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .order("id");
       if (leadId) q = q.eq("lead_id", leadId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data ?? [];
+      const rows: LeadAsset[] = [];
+      const pageSize = 500;
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await q.range(from, from + pageSize - 1).abortSignal(signal);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < pageSize) return rows;
+      }
     },
   });
 export const notesOptions = queryOptions({

@@ -56,7 +56,16 @@ export type CustomerVisit = {
   possible_location_count: number | null;
   historical_reason: string | null;
 };
-export type ProductCategory = { id: string; name: string; specification_keys: string[] };
+export type ProductCategory = {
+  id: string;
+  name: string;
+  specification_keys: string[];
+  units: string[];
+  description: string | null;
+  icon: string | null;
+  display_order: number;
+  active: boolean;
+};
 export type Product = {
   id: string;
   category_id: string;
@@ -69,6 +78,13 @@ export type Product = {
   image_url: string | null;
   active: boolean;
 };
+export function catalogUnits(product: Product | undefined, category: ProductCategory | undefined) {
+  if (!product) return [];
+  const configured = category?.units ?? [];
+  return configured.length
+    ? product.units.filter((unit) => configured.includes(unit))
+    : product.units;
+}
 export type SalesState = "draft" | "submitted" | "returned" | "confirmed" | "cancelled";
 export type Sale = {
   id: string;

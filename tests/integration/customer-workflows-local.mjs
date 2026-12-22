@@ -22,7 +22,7 @@ try {
   await db.exec(await sql("./communications-workspace-foundation.sql"));
   await db.exec(`
     ALTER TABLE public.profiles ADD COLUMN location_sharing boolean DEFAULT false,ADD COLUMN primary_team_id uuid;
-    ALTER TABLE public.leads ADD COLUMN latitude double precision, ADD COLUMN longitude double precision,ADD COLUMN address text;
+    ALTER TABLE public.leads ADD COLUMN name text DEFAULT 'Fixture customer',ADD COLUMN latitude double precision, ADD COLUMN longitude double precision,ADD COLUMN address text;
     ALTER TABLE public.audit_logs ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
     CREATE TABLE public.teams(id uuid PRIMARY KEY);
     CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -56,6 +56,9 @@ try {
   await db.exec(await sql("../../supabase/migrations/20261222101350_crm_customer_workflows.sql"));
   await db.exec(
     await sql("../../supabase/migrations/20261222105355_crm_workflow_verification_fixes.sql"),
+  );
+  await db.exec(
+    await sql("../../supabase/migrations/20261222113236_customer_sales_supplies_achievements.sql"),
   );
   await actor(dev);
   const primary = await one(
@@ -344,8 +347,185 @@ try {
   );
   await actor("", "anon");
   await assert.rejects(call("crm_company_sales", []), { code: "42501" });
+  await actor(manager);
+  const newCategory = await call("crm_configure_category", [
+    null,
+    { name: "Pipelines", keys: ["material"], units: ["metres"], active: true, icon: "pipe" },
+  ]);
+  await call("crm_configure_category", [
+    newCategory,
+    { name: "Pipe systems", keys: ["material"], units: ["metres"], active: true },
+  ]);
+  await actor(dev);
+  const newProduct = await call("crm_save_product", [
+    null,
+    {
+      category_id: newCategory,
+      code: "MP-01",
+      name: "Main pipe",
+      units: ["metres"],
+      default_unit: "metres",
+    },
+  ]);
+  const baseline = await call("crm_company_sales_periods", []);
+  const baselineSupply = await call("crm_customer_supply_totals", [lead]);
+  const breakdown = await call("crm_company_sales_breakdown", [null, null]);
+  assert.equal(breakdown.total, baseline[0].total);
+  assert.equal(breakdown.orders, baseline[0].orders);
+  assert.equal(breakdown.customers, baseline[0].customers);
+  await actor(employee);
+  const historicalData = { supplied_on: "2026-10-12", request_id: id(95) };
+  const lines = [
+    {
+      product_id: newProduct,
+      quantity: "13.5",
+      unit: "metres",
+      specifications: { material: "Steel" },
+    },
+  ];
+  const historical = await call("crm_save_historical_supply", [null, lead, historicalData, lines]);
+  assert.equal(
+    await call("crm_save_historical_supply", [null, lead, historicalData, lines]),
+    historical,
+  );
+  await assert.rejects(
+    call("crm_save_historical_supply", [
+      null,
+      lead,
+      { ...historicalData, request_id: id(96) },
+      lines,
+    ]),
+    { code: "23505" },
+  );
+  await assert.rejects(call("crm_transition_historical_supply", [historical, "confirm"]), {
+    code: "42501",
+  });
+  await assert.rejects(call("crm_company_sales_periods", []), { code: "42501" });
+  await assert.rejects(call("crm_company_sales_breakdown", [null, null]), { code: "42501" });
+  assert.equal(await call("crm_transition_historical_supply", [historical, "submit"]), "submitted");
+  const importsForSupply = [
+    {
+      lead_id: lead,
+      data: { import_key: "legacy-pipe-18", supplied_on: "2026-10-13", request_id: id(92) },
+      items: lines,
+    },
+  ];
+  assert.equal(await call("crm_import_historical_supplies", [importsForSupply]), 1);
+  await assert.rejects(
+    call("crm_import_historical_supplies", [
+      [
+        {
+          ...importsForSupply[0],
+          data: { ...importsForSupply[0].data, request_id: id(91) },
+        },
+      ],
+    ]),
+    { code: "23505" },
+  );
+  const imported = await one(
+    "SELECT id,status FROM crm_historical_supplies WHERE import_key='legacy-pipe-18'",
+  );
+  assert.equal(imported.status, "submitted");
+  await actor(manager);
+  assert.equal(
+    await call("crm_transition_historical_supply", [
+      imported.id,
+      "return",
+      "Recheck source records",
+    ]),
+    "returned",
+  );
+  await actor(employee);
+  const importRevision = await one(
+    "SELECT updated_at::text AS updated_at FROM crm_historical_supplies WHERE id=$1",
+    [imported.id],
+  );
+  await call("crm_save_historical_supply", [
+    imported.id,
+    lead,
+    { supplied_on: "2026-10-13", expected_updated_at: importRevision.updated_at },
+    [{ ...lines[0], quantity: "12" }],
+  ]);
+  assert.equal(
+    await call("crm_transition_historical_supply", [imported.id, "submit"]),
+    "submitted",
+  );
+  const meeting = await call("crm_save_customer_meeting", [
+    null,
+    lead,
+    {
+      request_id: id(94),
+      title: "Physical review",
+      location: "Warehouse",
+      starts_at: "2026-10-12T10:00+06:00",
+      participants: [employee],
+    },
+  ]);
+  await assert.rejects(
+    call("crm_save_customer_meeting", [
+      null,
+      lead,
+      {
+        request_id: id(93),
+        title: "Cross-tenant attendee",
+        location: "Warehouse",
+        starts_at: "2026-10-12T10:00+06:00",
+        participants: [outside],
+      },
+    ]),
+  );
+  await actor(outside);
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM crm_historical_supplies WHERE id=$1", [historical]))
+      .n,
+    0,
+  );
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM crm_customer_meetings WHERE id=$1", [meeting])).n,
+    0,
+  );
+  await assert.rejects(call("crm_set_customer_logo", [lead, null, null]), { code: "42501" });
+  await actor(manager);
+  assert.equal(
+    await call("crm_transition_historical_supply", [historical, "confirm"]),
+    "confirmed",
+  );
+  await assert.rejects(call("crm_transition_historical_supply", [historical, "confirm"]), {
+    code: "42501",
+  });
+  await actor(dev);
+  const verified = await call("crm_customer_supply_totals", [lead]);
+  const pipe = verified.find((entry) => entry.category_id === newCategory);
+  assert.equal(Number(pipe.totals[0].supplied), 13.5);
+  assert.equal(Number(pipe.totals[0].remaining), 0);
+  assert.deepEqual(
+    verified.filter((entry) => entry.category_id !== newCategory),
+    baselineSupply,
+  );
+  assert.deepEqual(await call("crm_company_sales_periods", []), baseline);
+  const logoPath = `${org}/${lead}/${id(97)}.png`;
+  await db.query("INSERT INTO storage.objects(bucket_id,name) VALUES('crm-customer-logos',$1)", [
+    logoPath,
+  ]);
+  await call("crm_set_customer_logo", [lead, logoPath, null]);
+  assert.equal(
+    (await one("SELECT storage_path FROM crm_customer_logos WHERE lead_id=$1", [lead]))
+      .storage_path,
+    logoPath,
+  );
+  assert.equal(
+    (await one("SELECT private.crm_customer_logo_access($1,'delete') AS permitted", [logoPath]))
+      .permitted,
+    false,
+  );
+  assert.equal(await call("crm_set_customer_logo", [lead, null, logoPath]), logoPath);
+  assert.equal(
+    (await one("SELECT private.crm_customer_logo_access($1,'delete') AS permitted", [logoPath]))
+      .permitted,
+    true,
+  );
   console.log(
-    "Customer workflows passed: scoped sales, deliveries, exact totals, snapshots, GPS permissions, customer locations, visits and retention.",
+    "Customer workflows passed: sales and delivery permissions, exact breakdown totals, GPS, visits, historical supply isolation and approval, physical meetings, and logo access.",
   );
 } finally {
   await db.close();

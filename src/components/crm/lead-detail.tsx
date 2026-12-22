@@ -1,4 +1,7 @@
-import { CustomerBusiness, CustomerLocations, CustomerVisits } from "./customer-workspace";
+import { CustomerAchievements } from "./customer-achievements";
+import { CustomerSupplies } from "./customer-supplies";
+import { useCustomerLogos } from "@/lib/customer-logos";
+import { CustomerBusiness, CustomerLocations } from "./customer-workspace";
 import { LeadHeading } from "./lead-heading";
 import { LeadLockIn } from "./lead-lock-in";
 import { LeadActionsMenu, type LeadAction } from "./lead-actions-menu";
@@ -76,8 +79,8 @@ import { TaskDialog, type Task } from "./task-dialog";
 const customerSections = [
   ["business", "Overview"],
   ["sales", "Sales"],
-  ["deliveries", "Deliveries"],
-  ["visits", "Visits"],
+  ["deliveries", "Supplies"],
+  ["visits", "Achievements"],
   ["overview", "Company"],
   ["locations", "Locations"],
   ["project", "Project"],
@@ -176,6 +179,7 @@ function LeadDetailInner({
   const navigate = useNavigate();
   const invalidate = useInvalidateLead();
   const detail = useQuery(leadDetailQueryOptions(lead.id));
+  const logos = useCustomerLogos([lead.id]);
   const commEvents = useQuery(leadCommEventsOptions(lead.id));
   const activities = detail.data?.activities;
   const messageEvents = commEvents.data;
@@ -200,6 +204,21 @@ function LeadDetailInner({
   const scrollRef = useRef<HTMLDivElement>(null);
   const sectionNav = useRef<HTMLElement>(null);
   const [currentSection, setCurrentSection] = useState("business");
+  function scrollToSection(id: string) {
+    const root = scrollRef.current;
+    const section = root?.querySelector<HTMLElement>(`#${id}`);
+    if (!root || !section) return;
+    root.scrollTo({
+      top:
+        root.scrollTop +
+        section.getBoundingClientRect().top -
+        root.getBoundingClientRect().top -
+        12,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
@@ -302,7 +321,12 @@ function LeadDetailInner({
               )}
             </div>
             <div className="mt-1">
-              <LeadHeading showCategory lead={lead} as={compact ? "h2" : "h1"} />
+              <LeadHeading
+                showCategory
+                lead={lead}
+                as={compact ? "h2" : "h1"}
+                logo={logos.data?.[lead.id] ?? null}
+              />
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -365,21 +389,7 @@ function LeadDetailInner({
             aria-current={currentSection === id ? "location" : undefined}
             className="shrink-0"
             size="sm"
-            onClick={() => {
-              const root = scrollRef.current;
-              const section = root?.querySelector<HTMLElement>(`#${id}`);
-              if (!root || !section) return;
-              root.scrollTo({
-                top:
-                  root.scrollTop +
-                  section.getBoundingClientRect().top -
-                  root.getBoundingClientRect().top -
-                  12,
-                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-                  ? "instant"
-                  : "smooth",
-              });
-            }}
+            onClick={() => scrollToSection(id)}
           >
             {title}
           </Button>
@@ -464,12 +474,12 @@ function LeadDetailInner({
           className="min-w-0 space-y-3 border-b pb-5"
         >
           <h2 id="deliveries-title" className="text-base font-semibold">
-            Supplied products and deliveries
+            Supplied Products & Deliveries
           </h2>
-          <CustomerBusiness
+          <CustomerSupplies
             leadId={lead.id}
-            projectValue={lead.estimated_value}
-            section="deliveries"
+            name={lead.company_name?.trim() || lead.name}
+            canContribute={canContribute}
           />
         </section>
         <section
@@ -479,9 +489,14 @@ function LeadDetailInner({
           className="min-w-0 space-y-3 border-b pb-5"
         >
           <h2 id="visits-title" className="text-base font-semibold">
-            Customer visits
+            Achievements
           </h2>
-          <CustomerVisits leadId={lead.id} canRecord={canContribute} />
+          <CustomerAchievements
+            leadId={lead.id}
+            canContribute={canContribute}
+            canEdit={canEdit}
+            openFiles={() => scrollToSection("files")}
+          />
         </section>
         <section
           data-customer-section

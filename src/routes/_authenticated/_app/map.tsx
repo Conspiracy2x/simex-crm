@@ -1,3 +1,4 @@
+import { useCustomerLogos } from "@/lib/customer-logos";
 import {
   DEFAULT_MAP_LAYERS,
   isMemberLayerVisible,
@@ -401,6 +402,9 @@ function MapPage() {
   const unmapped = useMemo(
     () => leads.filter((lead) => !hasMapPosition(lead) && !additionalLocations.has(lead.id)),
     [leads, additionalLocations],
+  );
+  const logos = useCustomerLogos(
+    [...unmapped, ...mapped].slice(0, resultLimit).map((lead) => lead.id),
   );
   const mapLeads = useMemo(() => {
     const base = (lead: (typeof leads)[number]) => ({
@@ -864,7 +868,7 @@ function MapPage() {
                 >
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                     <div>
-                      <LeadHeading showCategory lead={l} />
+                      <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
                       <LockedInIndicator lead={l} />
                     </div>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">

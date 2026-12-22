@@ -247,16 +247,31 @@ export function CustomerLocations({
   );
 }
 
-export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canRecord: boolean }) {
+export function CustomerVisits({
+  leadId,
+  canRecord,
+  startRecording = false,
+  onRecordClosed,
+}: {
+  leadId?: string;
+  canRecord: boolean;
+  startRecording?: boolean;
+  onRecordClosed?: () => void;
+}) {
   const qc = useQueryClient();
   const people = usePeopleMap();
-  const [editing, setEditing] = useState<CustomerVisit | "new" | null>(null);
+  const [editing, setEditing] = useState<CustomerVisit | "new" | null>(
+    startRecording ? "new" : null,
+  );
   const [historical, setHistorical] = useState(false);
-  const [visitRequest, setVisitRequest] = useState("");
+  const [visitRequest, setVisitRequest] = useState(() =>
+    startRecording ? crypto.randomUUID() : "",
+  );
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const q = useQuery({
     queryKey: ["crm-visits", leadId, page],
+    enabled: !startRecording,
     queryFn: async () => {
       let req = crmTable("crm_customer_visits")
         .select("*", { count: "exact" })
@@ -313,6 +328,7 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
       });
       await qc.invalidateQueries({ queryKey: ["crm-visits"] });
       setEditing(null);
+      onRecordClosed?.();
       toast.success(data["action"] === "dismiss" ? "Suggestion dismissed" : "Visit recorded");
     } catch (e) {
       toast.error((e as Error).message);
@@ -322,7 +338,7 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
   }
   return (
     <div className="space-y-3">
-      {leadId && canRecord && (
+      {leadId && canRecord && !startRecording && (
         <Button
           size="sm"
           variant="outline"
@@ -417,7 +433,10 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
       <Dialog
         open={!!editing}
         onOpenChange={(open) => {
-          if (!open && !busy) setEditing(null);
+          if (!open && !busy) {
+            setEditing(null);
+            onRecordClosed?.();
+          }
         }}
       >
         <DialogContent>
@@ -508,7 +527,7 @@ export function CustomerBusiness({
   leadId: string;
   projectValue: number | null;
   canAddSale?: boolean;
-  section: "overview" | "sales" | "deliveries" | "project";
+  section: "overview" | "sales" | "project";
 }) {
   const report = useQuery({
     queryKey: ["crm-report", section === "project" ? "project" : "lead", leadId],
@@ -546,7 +565,7 @@ export function CustomerBusiness({
   });
   const recentDeliveries = useQuery({
     queryKey: ["crm-deliveries", "customer", leadId],
-    enabled: section === "overview" || section === "deliveries",
+    enabled: section === "overview",
     queryFn: async () => {
       const { data, error } = await crmTable("crm_deliveries")
         .select(
@@ -595,24 +614,6 @@ export function CustomerBusiness({
   if (!report.data)
     return <p className="text-sm text-muted-foreground">Loading customer totals…</p>;
   const metrics = report.data;
-  if (section === "deliveries")
-    return (
-      <div className="space-y-2">
-        {metrics.products.length ? (
-          metrics.products.map((p) => (
-            <p
-              key={`${p.product_id}-${p.unit}-${p.product_name}`}
-              className="rounded border p-2 text-sm"
-            >
-              {p.product_name} · {p.supplied} {p.unit} supplied · {p.remaining} remaining
-            </p>
-          ))
-        ) : (
-          <p className="text-sm text-muted-foreground">No confirmed sales to supply.</p>
-        )}
-        {deliveriesList}
-      </div>
-    );
   const activeSales = Number(metrics.total);
   const salesMinor = bdtMinorUnits(metrics.total);
   const projectMinor = projectValue === null ? null : bdtMinorUnits(String(projectValue));

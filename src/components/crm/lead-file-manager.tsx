@@ -84,7 +84,7 @@ type Action =
   | { kind: "direction"; files: LeadDocument[] }
   | { kind: "delete"; files: LeadDocument[] };
 
-function fileType(mime: string) {
+export function fileType(mime: string) {
   if (mime.includes("pdf")) return { icon: FileText, label: "PDF", color: "text-destructive" };
   if (mime.includes("word")) return { icon: FileText, label: "Word", color: "text-info" };
   if (mime.includes("excel") || mime.includes("spreadsheet") || mime === "text/csv")
@@ -730,7 +730,7 @@ export function LeadFileManager({
   );
 }
 
-function DocumentPreview({
+export function DocumentPreview({
   file,
   busy,
   download,

@@ -1,3 +1,4 @@
+import { useCustomerLogos } from "@/lib/customer-logos";
 import { categoryDb } from "@/hooks/use-company-categories";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -95,6 +96,7 @@ function LeadsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const { data: territories = [] } = useQuery(territoriesQueryOptions);
   const q = useQuery(leadsPageQueryOptions(deferred, page, PAGE, sort));
+  const logos = useCustomerLogos(q.data?.rows.map((lead) => lead.id) ?? []);
   const total = q.data?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const setF = (f: LeadFilters) => {
@@ -244,7 +246,7 @@ function LeadsPage() {
                   >
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                       <div className="min-w-0">
-                        <LeadHeading showCategory lead={l} />
+                        <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
                         <LockedInIndicator lead={l} date />
                         <p className="mt-1 text-xs text-muted-foreground">
                           {leadCode(l.lead_number)}
@@ -352,7 +354,7 @@ function LeadsPage() {
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 max-w-64">
-                            <LeadHeading showCategory lead={l} />
+                            <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
                             <LockedInIndicator lead={l} date />
                             <p className="font-mono text-xs text-muted-foreground">
                               {leadCode(l.lead_number)}

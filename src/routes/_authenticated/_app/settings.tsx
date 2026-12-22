@@ -10,7 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/hooks/use-me";
 import { useOrgSettings } from "@/hooks/use-directory";
-import { getPositionAsync } from "@/lib/geolocation";
+import { LOCATION_STATUS_KEY, useTrackingSettings } from "@/hooks/use-location-sharing";
+import { crmRpc } from "@/lib/customer-workflows";
+import { TravelHistory } from "@/components/crm/travel-history";
+import { CustomerVisits, FormField } from "@/components/crm/customer-workspace";
+import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/_authenticated/_app/settings")({
   head: () => ({
@@ -31,6 +35,12 @@ function Settings() {
   const qc = useQueryClient();
   const { data: org } = useOrgSettings();
   const [busy, setBusy] = useState(false);
+  const tracking = useTrackingSettings();
+  const { data: trackingStatus } = useQuery<string>({
+    queryKey: LOCATION_STATUS_KEY,
+    enabled: false,
+  });
+
   const last = useQuery({
     queryKey: ["locations", "mine"],
     queryFn: async () => {
@@ -48,31 +58,14 @@ function Settings() {
   async function setSharing(on: boolean) {
     setBusy(true);
     try {
-      if (on) {
-        if (!navigator.geolocation) throw new Error("This browser can't share location");
-        const pos = await getPositionAsync();
-        const { error } = await supabase
-          .from("profiles")
-          .update({ location_sharing: true })
-          .eq("id", me.id);
-        if (error) throw error;
-        const { error: e2 } = await supabase.from("employee_locations").insert({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy_m: pos.coords.accuracy,
-          user_id: me.id,
-          organization_id: me.profile.organization_id,
-        });
-        if (e2) throw e2;
-        toast.success("Location sharing on");
-      } else {
-        const { error } = await supabase
-          .from("profiles")
-          .update({ location_sharing: false })
-          .eq("id", me.id);
-        if (error) throw error;
-        toast.success("Location sharing off");
-      }
+      const { error } = await supabase
+        .from("profiles")
+        .update({ location_sharing: on })
+        .eq("id", me.id);
+      if (error) throw error;
+      toast.success(
+        on ? "Location sharing enabled during company working hours" : "Location sharing off",
+      );
       for (const k of ["me", "locations", "people"]) void qc.invalidateQueries({ queryKey: [k] });
     } catch (e) {
       toast.error(
@@ -96,10 +89,8 @@ function Settings() {
                 <MapPin className="size-4 text-primary" /> Share my location
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                While this is on and SIMEX CRM is open in this browser, your position is sent about
-                every {org?.settings?.location_update_seconds ?? 60} seconds when you move. Nothing
-                is sent once you close the tab, and browsers don't track location in the background.
-                You, your team managers, and developers/admins can see it.
+                SIMEX CRM collects your location during company working hours while this page can
+                access GPS. Mobile browsers can pause updates in the background.
               </p>
             </div>
             <Switch
@@ -109,6 +100,9 @@ function Settings() {
               aria-label="Share my location"
             />
           </div>
+          <p className="mt-3 text-sm" role="status">
+            {trackingStatus ?? "Checking tracking status…"}
+          </p>
           <dl className="mt-4">
             <KV label="Last sent">
               {last.data ? <TimeAgo date={last.data.recorded_at} /> : "Never"}
@@ -121,6 +115,88 @@ function Settings() {
             </KV>
           </dl>
         </div>
+        <div className="rounded-xl border bg-card p-5">
+          <TravelHistory userId={me.id} />
+        </div>
+        <div className="space-y-2 rounded-xl border bg-card p-5">
+          <h2 className="font-semibold">Visit suggestions</h2>
+          <CustomerVisits canRecord={false} />
+        </div>
+        {me.isOwner && tracking.data && (
+          <form
+            className="grid gap-3 rounded-xl border bg-card p-5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              try {
+                await crmRpc("crm_set_tracking_settings", {
+                  _data: {
+                    ...Object.fromEntries(f),
+                    working_days: f.getAll("working_days").map(Number),
+                  },
+                });
+                await qc.invalidateQueries({ queryKey: ["crm-tracking-settings"] });
+                toast.success("Tracking schedule saved");
+              } catch (e) {
+                toast.error((e as Error).message);
+              }
+            }}
+          >
+            <h2 className="font-semibold">Company tracking schedule</h2>
+            <fieldset className="flex flex-wrap gap-3 text-sm">
+              <legend>Working days in Asia/Dhaka</legend>
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, i) => (
+                <label key={day}>
+                  <input
+                    type="checkbox"
+                    name="working_days"
+                    value={i}
+                    defaultChecked={tracking.data!.working_days.includes(i)}
+                  />{" "}
+                  {day}
+                </label>
+              ))}
+            </fieldset>
+            <div className="grid grid-cols-2 gap-2">
+              <FormField label="Start time">
+                <Input
+                  name="starts_at"
+                  type="time"
+                  defaultValue={tracking.data.starts_at.slice(0, 5)}
+                  required
+                />
+              </FormField>
+              <FormField label="End time">
+                <Input
+                  name="ends_at"
+                  type="time"
+                  defaultValue={tracking.data.ends_at.slice(0, 5)}
+                  required
+                />
+              </FormField>
+              {(
+                [
+                  ["moving_seconds", "Moving target in seconds"],
+                  ["stationary_seconds", "Stationary target in seconds"],
+                  ["idle_seconds", "Extended stationary target in seconds"],
+                  ["stop_minutes", "Minimum stop in minutes"],
+                  ["customer_radius_m", "Customer radius in meters"],
+                ] as const
+              ).map(([name, label]) => (
+                <FormField key={name} label={label}>
+                  <Input
+                    name={name}
+                    type="number"
+                    min="1"
+                    defaultValue={tracking.data![name]}
+                    required
+                  />
+                </FormField>
+              ))}
+            </div>
+            <Button type="submit">Save schedule</Button>
+          </form>
+        )}
         <div className="rounded-xl border bg-card p-5">
           <p className="font-semibold">Map</p>
           <dl className="mt-2">

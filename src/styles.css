@@ -225,6 +225,12 @@
   opacity: 0.6;
   border-style: dashed;
 }
+.simex-emp img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
 .simex-me {
   width: 16px;
   height: 16px;

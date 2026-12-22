@@ -182,7 +182,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       );
       mk.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
-        if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.id);
+        if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.customerId ?? l.id);
       });
       leadMarkers.current.set(l.id, mk);
       return mk;
@@ -190,6 +190,35 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     c.addLayers(markers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.leads]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !props.travel) return;
+    const layer = L.layerGroup().addTo(m);
+    const all: L.LatLngTuple[] = [];
+    for (const segment of props.travel.segments) {
+      const points = segment.map((p) => [p.latitude, p.longitude] as L.LatLngTuple);
+      all.push(...points);
+      if (points.length > 1)
+        L.polyline(points, { color: "#1760c7", weight: 4, opacity: 0.85 }).addTo(layer);
+      else if (points[0]) L.circleMarker(points[0], { radius: 4, color: "#1760c7" }).addTo(layer);
+    }
+    props.travel.stops.forEach(({ point }, i) => {
+      const label = document.createElement("span");
+      label.className =
+        "flex size-6 items-center justify-center rounded-full border-2 border-white bg-blue-700 text-xs font-semibold text-white";
+      label.textContent = String(i + 1);
+      L.marker([point.latitude, point.longitude], {
+        icon: L.divIcon({ className: "", html: label, iconAnchor: [12, 12] }),
+      })
+        .bindTooltip(textTip(`Estimated stop ${i + 1}`))
+        .addTo(layer);
+    });
+    if (all.length) m.fitBounds(L.latLngBounds(all), { padding: [45, 45], maxZoom: 16 });
+    return () => {
+      layer.remove();
+    };
+  }, [props.travel]);
 
   // selection highlight without rebuilding clusters
   const prevSel = useRef<string | null>(null);
@@ -472,9 +501,19 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
 });
 
 function employeeIcon(e: CrmMapProps["employees"][number], selected: boolean) {
+  const content = document.createElement("div");
+  content.className = `simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}`;
+  content.textContent = e.initials;
+  if (e.avatarUrl && /^(?:https?:\/\/|data:image\/)/i.test(e.avatarUrl)) {
+    const photo = document.createElement("img");
+    photo.alt = "";
+    photo.referrerPolicy = "no-referrer";
+    photo.onload = () => content.replaceChildren(photo);
+    photo.src = e.avatarUrl;
+  }
   return L.divIcon({
     className: "",
-    html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}">${e.role === "manager" ? "♛" : escapeHtml(e.initials)}</div>`,
+    html: content,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
   });
@@ -486,10 +525,6 @@ function taskIcon(t: NonNullable<CrmMapProps["tasks"]>[number], selected: boolea
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   });
-}
-
-function escapeHtml(v: string): string {
-  return v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 /** Tooltip content as plain text so stored names can never run as HTML. */

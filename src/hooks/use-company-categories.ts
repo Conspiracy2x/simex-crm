@@ -7,12 +7,17 @@ import { useMe } from "./use-me";
 
 type Public = Database["public"];
 type Leads = Public["Tables"]["leads"];
-type CategoryColumn = { company_category_id?: string | null };
+type CategoryColumn = {
+  company_category_id?: string | null;
+  relationship_type?: string;
+  customer_since?: string | null;
+  products_of_interest?: string | null;
+};
 type CategoryDatabase = Omit<Database, "public"> & {
   public: Omit<Public, "Tables"> & {
     Tables: Omit<Public["Tables"], "leads"> & {
       leads: Omit<Leads, "Row" | "Insert" | "Update"> & {
-        Row: Leads["Row"] & { company_category_id: string | null };
+        Row: Leads["Row"] & CategoryColumn & { company_category_id: string | null };
         Insert: Leads["Insert"] & CategoryColumn;
         Update: Leads["Update"] & CategoryColumn;
       };

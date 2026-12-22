@@ -1,0 +1,352 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+
+const db = new PGlite();
+const sql = (name) => readFile(new URL(name, import.meta.url), "utf8");
+const id = (n) => `76151400-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const [org, other, dev, employee, manager, outside, lead, foreign, team] = Array.from(
+  { length: 9 },
+  (_, i) => id(i + 1),
+);
+const one = async (query, params = []) => (await db.query(query, params)).rows[0];
+const call = async (name, args) => {
+  const placeholders = args.map((_, i) => `$${i + 1}`).join(",");
+  return (await one(`SELECT public.${name}(${placeholders}) AS result`, args)).result;
+};
+async function actor(user, role = "authenticated") {
+  await db.exec(`RESET ROLE; SET ROLE ${role}`);
+  await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [user]);
+}
+try {
+  await db.exec(await sql("./communications-workspace-foundation.sql"));
+  await db.exec(`
+    ALTER TABLE public.profiles ADD COLUMN location_sharing boolean DEFAULT false,ADD COLUMN primary_team_id uuid;
+    ALTER TABLE public.leads ADD COLUMN latitude double precision, ADD COLUMN longitude double precision,ADD COLUMN address text;
+    ALTER TABLE public.audit_logs ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
+    CREATE TABLE public.teams(id uuid PRIMARY KEY);
+    CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    CREATE TABLE public.employee_locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, user_id uuid,
+      latitude double precision,longitude double precision,accuracy_m double precision,recorded_at timestamptz DEFAULT now());
+    ALTER TABLE public.employee_locations ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT,INSERT ON public.employee_locations TO authenticated;
+    GRANT SELECT ON public.profiles TO authenticated;
+    CREATE POLICY "Scoped location access" ON public.employee_locations FOR SELECT TO authenticated USING(true);
+    CREATE FUNCTION private.require_active() RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+    DECLARE org uuid:=private.current_org(); BEGIN
+      IF org IS NULL THEN RAISE EXCEPTION 'Active session required' USING ERRCODE='42501'; END IF;
+      RETURN org;
+    END $$;
+    CREATE FUNCTION private.manages_team(_team uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+      SELECT private.my_role()='manager' AND _team='${team}'::uuid
+    $$;
+    CREATE OR REPLACE FUNCTION private.manages_user(_user uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+      SELECT EXISTS(SELECT 1 FROM public.profiles WHERE id=_user AND private.manages_team(primary_team_id))
+    $$;
+    INSERT INTO public.organizations VALUES('${org}'),('${other}');
+    INSERT INTO public.teams VALUES('${team}');
+    INSERT INTO public.profiles(id,organization_id,full_name,status,primary_team_id,location_sharing) VALUES
+      ('${dev}','${org}','Developer','active',NULL,false), ('${employee}','${org}','Employee','active','${team}',true),
+      ('${manager}','${org}','Manager','active','${team}',false), ('${outside}','${other}','Outside','active',NULL,true);
+    INSERT INTO public.user_roles VALUES('${org}','${dev}','developer'),('${org}','${employee}','employee'),
+      ('${org}','${manager}','manager'),('${other}','${outside}','developer');
+    INSERT INTO public.leads(id,organization_id,address,latitude,longitude) VALUES
+      ('${lead}','${org}','Original office',23.7,90.4),('${foreign}','${other}',NULL,NULL,NULL);
+  `);
+  await db.exec(await sql("../../supabase/migrations/20261222101350_crm_customer_workflows.sql"));
+  await db.exec(
+    await sql("../../supabase/migrations/20261222105355_crm_workflow_verification_fixes.sql"),
+  );
+  await actor(dev);
+  const primary = await one(
+    "SELECT id,address,latitude FROM crm_customer_locations WHERE lead_id=$1",
+    [lead],
+  );
+  assert.equal(primary.address, "Original office");
+  const secondary = await call("crm_save_customer_location", [
+    lead,
+    null,
+    { name: "Warehouse", kind: "warehouse", latitude: 23.75, longitude: 90.42 },
+  ]);
+  assert.notEqual(secondary, primary.id);
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM crm_customer_locations WHERE lead_id=$1", [lead])).n,
+    2,
+  );
+  const category = await call("crm_save_product_category", [null, "Steel", ["grade"]]);
+  const product = await call("crm_save_product", [
+    null,
+    {
+      category_id: category,
+      code: "Sheet",
+      name: "Sheet pile",
+      units: ["tons", "pieces"],
+      default_unit: "tons",
+      specifications: { grade: "Q355" },
+    },
+  ]);
+  const settings = {
+    working_days: [0, 1, 2, 3, 4, 5, 6],
+    starts_at: "00:00",
+    ends_at: "23:59:59.999",
+    moving_seconds: 30,
+    stationary_seconds: 180,
+    idle_seconds: 300,
+    stop_minutes: 2,
+    customer_radius_m: 100,
+  };
+  await call("crm_set_tracking_settings", [settings]);
+
+  await actor(employee);
+  const sale = await call("crm_save_sale", [
+    null,
+    { lead_id: lead, project_id: lead, ordered_on: "2026-11-25", import_key: "old-1" },
+    [
+      {
+        product_id: product,
+        unit: "tons",
+        quantity: "2.125",
+        unit_price: "1000.005",
+        discount: "0.01",
+      },
+      { product_id: product, unit: "pieces", quantity: "3", unit_price: "10" },
+    ],
+  ]);
+  assert.equal(
+    (await one("SELECT total::text FROM crm_sales_orders WHERE id=$1", [sale])).total,
+    "2155.00",
+  );
+  await assert.rejects(call("crm_company_sales", []), { code: "42501" });
+  await assert.rejects(call("crm_transition_sale", [sale, "confirm"]), { code: "42501" });
+  await call("crm_transition_sale", [sale, "submit"]);
+  await actor(manager);
+  await call("crm_transition_sale", [sale, "return", "Validate the reference"]);
+  assert.equal(
+    (await one("SELECT status FROM crm_sales_orders WHERE id=$1", [sale])).status,
+    "returned",
+  );
+  await call("crm_transition_sale", [sale, "confirm"]);
+  const item = (
+    await one("SELECT id FROM crm_sales_items WHERE order_id=$1 AND unit='tons'", [sale])
+  ).id;
+
+  await actor(employee);
+  const d1 = await call("crm_save_delivery", [
+    sale,
+    null,
+    { delivered_on: "2026-11-27", reference: "D1" },
+    [{ order_item_id: item, quantity: "1.5" }],
+  ]);
+  const d2 = await call("crm_save_delivery", [
+    sale,
+    null,
+    { delivered_on: "2026-11-28", reference: "D2" },
+    [{ order_item_id: item, quantity: "1" }],
+  ]);
+  await call("crm_transition_delivery", [sale, d1, "submit"]);
+  await call("crm_transition_delivery", [sale, d2, "submit"]);
+  await assert.rejects(call("crm_transition_delivery", [sale, d1, "confirm"]), { code: "42501" });
+
+  await actor(manager);
+  await call("crm_transition_delivery", [sale, d1, "confirm"]);
+  await assert.rejects(call("crm_transition_delivery", [sale, d2, "confirm"]), /remaining/);
+  await assert.rejects(
+    call("crm_transition_sale", [sale, "cancel", "Has deliveries"]),
+    /deliveries/,
+  );
+  assert.equal(
+    (await one("SELECT delivery_status FROM crm_order_fulfillment WHERE order_id=$1", [sale]))
+      .delivery_status,
+    "partial",
+  );
+  const report = await call("crm_sales_report", [{ project: lead }]);
+  assert.equal(report.total, "2155.00");
+  assert.equal(report.products.length, 2);
+
+  await actor(outside);
+  assert.equal((await one("SELECT count(*)::int AS n FROM crm_sales_orders")).n, 0);
+  assert.equal((await call("crm_company_sales", [])).total, "0");
+  await assert.rejects(
+    call("crm_save_customer_location", [lead, null, { name: "Forbidden", kind: "other" }]),
+    { code: "42501" },
+  );
+
+  await actor(dev);
+  await call("crm_save_product", [
+    product,
+    {
+      category_id: category,
+      code: "Sheet",
+      name: "New name",
+      units: ["pieces"],
+      default_unit: "pieces",
+      specifications: { grade: "New" },
+    },
+  ]);
+  assert.equal(
+    (await one("SELECT product_name FROM crm_sales_items WHERE id=$1", [item])).product_name,
+    "Sheet pile",
+  );
+  assert.equal((await call("crm_company_sales", [])).total, "2155.00");
+  const imports = [
+    {
+      data: { lead_id: lead, ordered_on: "2026-10-12", import_key: "oct-100" },
+      items: [
+        { product_id: product, unit: "pieces", quantity: "1", unit_price: "7.25" },
+        { product_id: product, unit: "pieces", quantity: "2", unit_price: "0.50" },
+      ],
+    },
+  ];
+  assert.equal(await call("crm_import_sales", [imports, true]), 1);
+  await assert.rejects(call("crm_import_sales", [imports, true]), { code: "23505" });
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.crm_import_history()")).n, 1);
+  assert.equal((await call("crm_company_sales", [])).total, "2163.25");
+  const history = await one("SELECT count(*)::int AS n FROM public.crm_sales_history($1)", [sale]);
+  assert(history.n >= 4);
+  const visibleDocumentPath = `${org}/${sale}/order/document.pdf`;
+  assert.equal(
+    (
+      await one("SELECT private.crm_sales_document_access($1,true) AS allowed", [
+        visibleDocumentPath,
+      ])
+    ).allowed,
+    true,
+  );
+  await actor(outside);
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.crm_import_history()")).n, 0);
+  assert.equal(
+    (
+      await one("SELECT private.crm_sales_document_access($1,false) AS allowed", [
+        visibleDocumentPath,
+      ])
+    ).allowed,
+    false,
+  );
+
+  await actor(employee);
+  const stamp = new Date().toISOString();
+  assert.equal(await call("crm_record_location", [23.75, 90.42, 12, stamp]), "recorded");
+  assert.equal(await call("crm_record_location", [23.75, 90.42, 12, stamp]), "duplicate");
+  assert.equal(await call("crm_record_location", [23.75, 90.42, 800, stamp]), "invalid_position");
+  await db.exec("RESET ROLE");
+  await db.query(
+    "UPDATE crm_latest_locations SET recorded_at=now()-interval '25 seconds', device_observed_at=now()-interval '25 seconds', stop_started_at=now()-interval '3 minutes' WHERE user_id=$1",
+    [employee],
+  );
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [23.75, 90.42, 12, new Date().toISOString()]),
+    "recorded",
+  );
+  const detected = await one(
+    "SELECT id,location_id FROM crm_customer_visits WHERE status='suggested'",
+  );
+  await assert.rejects(
+    call("crm_save_visit", [lead, primary.id, detected.id, {}]),
+    /recorded GPS suggestion/,
+  );
+  await assert.rejects(
+    call("crm_save_visit", [
+      lead,
+      secondary,
+      detected.id,
+      { arrived_at: "2026-11-01T10:00:00+06:00" },
+    ]),
+    /recorded GPS suggestion/,
+  );
+  assert.equal(detected.location_id, secondary);
+  assert.equal(
+    await call("crm_save_visit", [lead, secondary, detected.id, { action: "dismiss" }]),
+    detected.id,
+  );
+  await db.exec("RESET ROLE");
+  await db.query(
+    "UPDATE crm_latest_locations SET recorded_at=now()-interval '25 seconds', device_observed_at=now()-interval '25 seconds' WHERE user_id=$1",
+    [employee],
+  );
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [23.75, 90.42, 12, new Date().toISOString()]),
+    "recorded",
+  );
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM crm_customer_visits WHERE status='suggested'")).n,
+    0,
+  );
+  await actor(dev);
+  const dhakaDay = (new Date().getUTCDay() + (new Date().getUTCHours() >= 18 ? 1 : 0)) % 7;
+  await call("crm_set_tracking_settings", [{ ...settings, working_days: [(dhakaDay + 1) % 7] }]);
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [23.75, 90.42, 12, new Date().toISOString()]),
+    "outside_hours",
+  );
+  await actor(dev);
+  await call("crm_set_tracking_settings", [settings]);
+  await actor(employee);
+
+  await assert.rejects(
+    db.exec(
+      `INSERT INTO public.employee_locations(organization_id,user_id) VALUES('${org}','${employee}')`,
+    ),
+    { code: "42501" },
+  );
+  const visitRequest = { purpose: "Site survey", request_id: id(40) };
+  const visit = await call("crm_save_visit", [lead, secondary, null, visitRequest]);
+  assert.equal(await call("crm_save_visit", [lead, secondary, null, visitRequest]), visit);
+  await assert.rejects(
+    call("crm_save_visit", [lead, secondary, null, { arrived_at: "2026-11-01T10:30:00+06:00" }]),
+    /reason/i,
+  );
+
+  await actor(manager);
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.get_latest_locations()")).n, 1);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE public.profiles SET location_sharing=false WHERE id=$1", [employee]);
+  await actor(manager);
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.get_latest_locations()")).n, 0);
+  await actor(employee);
+  assert.equal(await call("crm_record_location", [23.75, 90.42, 12, stamp]), "sharing_disabled");
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE profiles SET location_sharing=true WHERE id=$1", [employee]);
+  const boundary = await one(`SELECT statement_timestamp()-interval '20 seconds' AS observed,
+    to_char((statement_timestamp()-interval '10 seconds') AT TIME ZONE 'Asia/Dhaka','HH24:MI:SS') AS starts`);
+  const startsAt = boundary.starts;
+  await actor(dev);
+  await call("crm_set_tracking_settings", [{ ...settings, starts_at: startsAt }]);
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [
+      23.75,
+      90.42,
+      12,
+      new Date(boundary.observed).toISOString(),
+    ]),
+    "outside_hours",
+  );
+  await actor(dev);
+  await call("crm_set_tracking_settings", [settings]);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE profiles SET location_sharing=false WHERE id=$1", [employee]);
+
+  await db.exec("RESET ROLE");
+  await db.query(
+    "INSERT INTO public.employee_locations(organization_id,user_id,recorded_at) VALUES($1,$2,now()-interval '91 days')",
+    [org, employee],
+  );
+  await actor(employee);
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.employee_locations")).n, 1);
+  await db.exec("RESET ROLE; SELECT private.crm_purge_gps()");
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.employee_locations")).n, 1);
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM crm_customer_visits WHERE id=$1", [visit])).n,
+    1,
+  );
+  await actor("", "anon");
+  await assert.rejects(call("crm_company_sales", []), { code: "42501" });
+  console.log(
+    "Customer workflows passed: scoped sales, deliveries, exact totals, snapshots, GPS permissions, customer locations, visits and retention.",
+  );
+} finally {
+  await db.close();
+}

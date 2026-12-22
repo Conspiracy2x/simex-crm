@@ -10,15 +10,17 @@ const bucket = supabase.storage.from("crm-sales-documents");
 export function SalesDocuments({
   order,
   delivery,
+  record,
   allowUpload,
 }: {
-  order: string;
+  order?: string;
+  record?: { kind: "historical" | "meeting"; id: string };
   delivery?: string;
   allowUpload: boolean;
 }) {
   const { profile } = useMe();
   const qc = useQueryClient();
-  const prefix = `${profile.organization_id}/${order}/${delivery ?? "order"}`;
+  const prefix = `${profile.organization_id}/${record ? `${record.kind}/${record.id}` : `${order}/${delivery ?? "order"}`}`;
   const key = ["crm-sales-documents", prefix];
   const [uploading, setUploading] = useState(false);
   const files = useQuery({

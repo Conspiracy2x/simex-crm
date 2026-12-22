@@ -1,5 +1,8 @@
 import { categoryDb, useCompanyCategories } from "@/hooks/use-company-categories";
 import { useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CustomerLogo } from "./customer-logo";
+import { optimizeCustomerLogo, saveCustomerLogo, useCustomerLogos } from "@/lib/customer-logos";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AlertTriangle, Crosshair, Loader2 } from "lucide-react";
@@ -80,6 +83,44 @@ export function LeadFormDialog({
   const invalidate = useInvalidateLead();
   const navigate = useNavigate();
   const editing = !!lead;
+  const qc = useQueryClient();
+  const logo = useCustomerLogos(open && lead ? [lead.id] : []);
+  const currentLogo = lead ? (logo.data?.[lead.id] ?? null) : null;
+  const [logoChange, setLogoChange] = useState<Blob | null | undefined>(undefined);
+  const [logoPreview, setLogoPreview] = useState("");
+  const [logoBusy, setLogoBusy] = useState(false);
+  const logoRequest = useRef(0);
+  useEffect(() => {
+    if (!logoChange) {
+      setLogoPreview("");
+      return;
+    }
+    const url = URL.createObjectURL(logoChange);
+    setLogoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logoChange]);
+  async function changeLogo(file: File) {
+    const request = ++logoRequest.current;
+    setLogoBusy(true);
+    try {
+      const image = await optimizeCustomerLogo(file);
+      if (request === logoRequest.current) setLogoChange(image);
+    } catch (error) {
+      if (request === logoRequest.current) toast.error(errMsg(error));
+    } finally {
+      if (request === logoRequest.current) setLogoBusy(false);
+    }
+  }
+  async function finishLogo(leadId: string) {
+    if (logoChange === undefined) return;
+    try {
+      await saveCustomerLogo(me.profile.organization_id, leadId, currentLogo, logoChange);
+    } catch (error) {
+      toast.error(`Lead saved. The logo could not be changed: ${errMsg(error)}`);
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["crm-customer-logos"] });
+    }
+  }
   const categories = useCompanyCategories();
   const [busy, setBusy] = useState(false);
   const [dups, setDups] = useState<Dup[] | null>(null);
@@ -118,6 +159,8 @@ export function LeadFormDialog({
   useEffect(() => {
     if (!open) return;
     setDups(null);
+    setLogoChange(undefined);
+    setLogoBusy(false);
     setConfirmDup(false);
     setGpsPending(false);
     if (lead) {
@@ -156,6 +199,7 @@ export function LeadFormDialog({
     }
     return () => {
       gpsRequest.current += 1;
+      logoRequest.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, lead?.id, initialCoords?.lat, initialCoords?.lng]);
@@ -250,7 +294,7 @@ export function LeadFormDialog({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!f.name.trim()) return void toast.error("Lead name is required");
-    if (busy || gpsPending || location.kind !== "ready") return;
+    if (busy || gpsPending || logoBusy || location.kind !== "ready") return;
     const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
     if (value !== null && (!Number.isFinite(value) || value < 0))
@@ -311,6 +355,7 @@ export function LeadFormDialog({
             ? "Project locked in successfully. Secured business value updated."
             : "Lead updated",
         );
+        await finishLogo(lead.id);
         invalidate(lead.id);
         onSaved?.(lead.id, point);
       } else {
@@ -331,6 +376,7 @@ export function LeadFormDialog({
             onClick: () => navigate({ to: "/leads/$leadId", params: { leadId: data.id } }),
           },
         });
+        await finishLogo(data.id);
         invalidate(data.id);
         onSaved?.(data.id, point);
       }
@@ -387,6 +433,46 @@ export function LeadFormDialog({
                 <span className="text-xs text-destructive">Categories unavailable</span>
               )}
             </F>
+            <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+              {logoPreview ? (
+                <img
+                  alt="Logo preview"
+                  src={logoPreview}
+                  className="size-12 rounded border object-contain"
+                />
+              ) : (
+                <CustomerLogo
+                  name={f.company_name || f.name}
+                  path={logoChange === null ? null : currentLogo}
+                  className="size-12"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <Label htmlFor={`${plusCodeId}-logo`}>Client logo</Label>
+                <Input
+                  id={`${plusCodeId}-logo`}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void changeLogo(file);
+                    event.target.value = "";
+                  }}
+                />
+              </div>
+              {(currentLogo || logoPreview) && logoChange !== null && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || logoBusy}
+                  onClick={() => setLogoChange(currentLogo ? null : undefined)}
+                >
+                  Remove logo
+                </Button>
+              )}
+            </div>
             <F label="Relationship">
               <select
                 className="h-10 w-full rounded-md border bg-background px-3"
@@ -457,7 +543,7 @@ export function LeadFormDialog({
                   size="icon"
                   className="shrink-0"
                   onClick={useMyLocation}
-                  disabled={busy || gpsPending}
+                  disabled={busy || gpsPending || logoBusy}
                   aria-label="Use my current location"
                 >
                   <Crosshair />
@@ -653,7 +739,11 @@ export function LeadFormDialog({
               type="submit"
               className="w-full sm:w-auto"
               disabled={
-                busy || gpsPending || location.kind !== "ready" || (!!dups?.length && !confirmDup)
+                busy ||
+                gpsPending ||
+                logoBusy ||
+                location.kind !== "ready" ||
+                (!!dups?.length && !confirmDup)
               }
             >
               {busy && <Loader2 className="animate-spin" />}{" "}

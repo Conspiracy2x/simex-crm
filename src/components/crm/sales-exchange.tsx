@@ -1,3 +1,4 @@
+import type { HistoricalSupply } from "./customer-supplies";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -29,6 +30,18 @@ const columns = {
     "quantity",
     "unit_price",
     "discount",
+    "remarks",
+  ],
+  "historical supplies": [
+    "import_key",
+    "customer_number",
+    "supply_date",
+    "project_number",
+    "reference",
+    "product_code",
+    "unit",
+    "quantity",
+    "specifications",
     "remarks",
   ],
   deliveries: [
@@ -101,6 +114,10 @@ export function SalesExchange({
     }
     throw new Error("Export exceeds 50,000 rows");
   }
+  const groupKey = (row: Inputs) =>
+    kind === "deliveries"
+      ? `${row["sales_number"]}/${row["import_key"]}`
+      : (row["import_key"] ?? "");
   function resolve(row: Inputs) {
     const lead = leads.find((l) => String(l.lead_number) === row["customer_number"]);
     const project = leads.find((l) => String(l.lead_number) === row["project_number"]);
@@ -120,7 +137,7 @@ export function SalesExchange({
   const errorFor = (row: Inputs, id: number) => {
     const m = resolve(row);
     if (kind === "products") {
-      if (!row["name"] || !row["code"] || !m.category)
+      if (!row["name"] || !row["code"] || !m.category || m.category.active === false)
         return "Enter a name, unique code and an existing category";
       if (
         products.some((p) => p.code.toUpperCase() === row["code"]!.toUpperCase()) ||
@@ -128,6 +145,8 @@ export function SalesExchange({
       )
         return "Duplicate product code";
       const units = (row["units"] ?? "").split(",").map((x) => x.trim());
+      if (m.category.units?.length && units.some((unit) => !m.category!.units.includes(unit)))
+        return "Use units supported by the category";
       if (!row["default_unit"] || !units.includes(row["default_unit"]))
         return "Default unit must be among supported units";
       try {
@@ -145,12 +164,7 @@ export function SalesExchange({
       return "";
     }
     if (!row["import_key"]) return "Enter a stable import key";
-    if (
-      knownKeys.has(
-        kind === "sales" ? row["import_key"] : `${row["sales_number"]}/${row["import_key"]}`,
-      )
-    )
-      return "This import has already been recorded";
+    if (knownKeys.has(groupKey(row))) return "This import has already been recorded";
     if (!number(row["quantity"]) || Number(row["quantity"]) <= 0)
       return "Enter a positive quantity";
     if (kind === "sales") {
@@ -163,6 +177,37 @@ export function SalesExchange({
         (row["discount"] && !number(row["discount"]))
       )
         return "Invalid date, price or discount";
+    } else if (kind === "historical supplies") {
+      const category = categories.find((entry) => entry.id === m.product?.category_id);
+      if (
+        !m.lead ||
+        !m.product?.active ||
+        !category ||
+        category.active === false ||
+        !m.product.units.includes(row["unit"] ?? "") ||
+        (category.units?.length && !category.units.includes(row["unit"] ?? ""))
+      )
+        return "Match a customer, active product and supported unit";
+      if (
+        !validDate(row["supply_date"]) ||
+        row["supply_date"]! > dhakaDate() ||
+        Number(row["quantity"]) >= 1e12 ||
+        (row["quantity"]?.split(".")[1]?.length ?? 0) > 6
+      )
+        return "Enter a past supply date and a valid quantity";
+      if (row["project_number"] && !m.project) return "Project could not be matched";
+      try {
+        const spec = JSON.parse(row["specifications"] || "{}");
+        if (
+          !spec ||
+          typeof spec !== "object" ||
+          Array.isArray(spec) ||
+          Object.keys(spec).some((key) => !category.specification_keys.includes(key))
+        )
+          return "Invalid category specifications";
+      } catch {
+        return "Specifications must be a JSON object";
+      }
     } else {
       if (!m.order || !m.item || !validDate(row["delivery_date"]))
         return "Match a confirmed order, its item and a valid date";
@@ -180,13 +225,15 @@ export function SalesExchange({
     const groupFields =
       kind === "sales"
         ? ["customer_number", "order_date", "project_number", "reference", "remarks"]
-        : ["delivery_date", "reference", "remarks"];
+        : kind === "historical supplies"
+          ? ["customer_number", "supply_date", "project_number", "reference", "remarks"]
+          : ["delivery_date", "reference", "remarks"];
     if (
       rows.some(
         (r) =>
           r.id < id &&
           r.data["import_key"] === row["import_key"] &&
-          (kind === "sales" || r.data["sales_number"] === row["sales_number"]) &&
+          groupKey(r.data) === groupKey(row) &&
           groupFields.some((k) => r.data[k] !== row[k]),
       )
     )
@@ -196,23 +243,12 @@ export function SalesExchange({
   const checked = rows.map((r) => ({ ...r, error: errorFor(r.data, r.id) }));
   const brokenGroups = new Set(
     checked
-      .filter((r) => r.error)
-      .map((r) =>
-        kind === "sales"
-          ? r.data["import_key"]
-          : `${r.data["sales_number"]}/${r.data["import_key"]}`,
-      ),
+      .filter((row) => row.error && (kind !== "historical supplies" || row.selected))
+      .map((row) => groupKey(row.data)),
   );
   const valid = checked.filter(
-    (r) =>
-      r.selected &&
-      !r.error &&
-      (kind === "products" ||
-        !brokenGroups.has(
-          kind === "sales"
-            ? r.data["import_key"]
-            : `${r.data["sales_number"]}/${r.data["import_key"]}`,
-        )),
+    (row) =>
+      row.selected && !row.error && (kind === "products" || !brokenGroups.has(groupKey(row.data))),
   );
   async function load(file: File) {
     setBusy(true);
@@ -221,16 +257,20 @@ export function SalesExchange({
       const raw = await readWorkbook(file);
       if (!raw.length || schema.some((k) => !Object.hasOwn(raw[0]!, k)))
         throw new Error("Use the template for this import type");
-      if (kind === "sales") {
+      if (kind === "sales" || kind === "historical supplies") {
         const keys = [
           ...new Set(raw.map((r) => r["import_key"]).filter((key): key is string => !!key)),
         ];
         const existing = new Set<string>();
         for (let start = 0; start < keys.length; start += 40) {
-          const data = await getRows<{ import_key: string }>("crm_sales_orders", "import_key", {
-            column: "import_key",
-            values: keys.slice(start, start + 40),
-          });
+          const data = await getRows<{ import_key: string }>(
+            kind === "sales" ? "crm_sales_orders" : "crm_historical_supplies",
+            "import_key",
+            {
+              column: "import_key",
+              values: keys.slice(start, start + 40),
+            },
+          );
           for (const record of data) existing.add(record.import_key);
         }
         setKnownKeys(existing);
@@ -271,14 +311,19 @@ export function SalesExchange({
       } else {
         const groups = new Map<
           string,
-          { order?: string; data: Record<string, unknown>; items: Record<string, unknown>[] }
+          {
+            order?: string;
+            lead_id?: string;
+            data: Record<string, unknown>;
+            items: Record<string, unknown>[];
+          }
         >();
         for (const { data: r } of valid) {
           const match = resolve(r);
-          const key =
-            kind === "sales" ? r["import_key"]! : `${r["sales_number"]}/${r["import_key"]}`;
+          const key = groupKey(r);
           const group = groups.get(key) ?? {
             ...(kind === "deliveries" ? { order: match.order!.id } : {}),
+            ...(kind === "historical supplies" ? { lead_id: match.lead!.id } : {}),
             data: {
               import_key: r["import_key"],
               reference: r["reference"],
@@ -289,7 +334,13 @@ export function SalesExchange({
                     lead_id: match.lead!.id,
                     project_id: match.project?.id ?? null,
                   }
-                : { delivered_on: r["delivery_date"] }),
+                : kind === "historical supplies"
+                  ? {
+                      supplied_on: r["supply_date"],
+                      project_id: match.project?.id ?? null,
+                      request_id: crypto.randomUUID(),
+                    }
+                  : { delivered_on: r["delivery_date"] }),
             },
             items: [],
           };
@@ -302,14 +353,28 @@ export function SalesExchange({
                   unit_price: r["unit_price"],
                   discount: r["discount"] || "0",
                 }
-              : { order_item_id: match.item!.id, quantity: r["quantity"] },
+              : kind === "historical supplies"
+                ? {
+                    product_id: match.product!.id,
+                    quantity: r["quantity"],
+                    unit: r["unit"],
+                    specifications: JSON.parse(r["specifications"] || "{}"),
+                  }
+                : { order_item_id: match.item!.id, quantity: r["quantity"] },
           );
           groups.set(key, group);
         }
-        await crmRpc(kind === "sales" ? "crm_import_sales" : "crm_import_deliveries", {
-          _rows: [...groups.values()],
-          _confirm: confirm,
-        });
+        await crmRpc(
+          kind === "sales"
+            ? "crm_import_sales"
+            : kind === "historical supplies"
+              ? "crm_import_historical_supplies"
+              : "crm_import_deliveries",
+          {
+            _rows: [...groups.values()],
+            ...(kind === "historical supplies" ? {} : { _confirm: confirm }),
+          },
+        );
       }
       const IDs = new Set(valid.map((r) => r.id));
       setRows((prev) => prev.filter((r) => !IDs.has(r.id)));
@@ -438,6 +503,46 @@ export function SalesExchange({
             Number(p.remaining),
             Number(p.sales),
           ]),
+        ]);
+      }
+      if (type === "Historical supplies") {
+        const records = await getRows<HistoricalSupply>(
+          "crm_historical_supplies",
+          "*,crm_historical_supply_items(*)",
+        );
+        await downloadWorkbook("historical-supplies", [
+          [
+            "Record",
+            "Customer number",
+            "Project number",
+            "Supply date",
+            "Reference",
+            "Status",
+            "Category",
+            "Product",
+            "Code",
+            "Quantity",
+            "Unit",
+            "Specifications",
+            "Remarks",
+          ],
+          ...records.flatMap((record) =>
+            record.crm_historical_supply_items.map((line) => [
+              record.import_key ?? record.id,
+              leads.find((lead) => lead.id === record.lead_id)?.lead_number,
+              leads.find((lead) => lead.id === record.project_id)?.lead_number,
+              excelDate(record.supplied_on),
+              record.reference,
+              record.status,
+              line.category_name,
+              line.product_name,
+              line.product_code,
+              Number(line.quantity),
+              line.unit,
+              JSON.stringify(line.specifications),
+              record.remarks,
+            ]),
+          ),
         ]);
       }
       if (type === "Customer visits") {
@@ -619,7 +724,7 @@ export function SalesExchange({
                 Download skipped rows
               </Button>
             </div>
-            {(me.isOwner || me.isManager) && kind !== "products" && (
+            {(me.isOwner || me.isManager) && (kind === "sales" || kind === "deliveries") && (
               <label className="block text-sm">
                 <input
                   type="checkbox"
@@ -645,6 +750,7 @@ export function SalesExchange({
             "Deliveries",
             "Sales reports",
             "Customer visits",
+            "Historical supplies",
           ].map((label) => (
             <Button
               key={label}

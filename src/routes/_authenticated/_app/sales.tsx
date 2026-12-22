@@ -1,3 +1,4 @@
+import { downloadWorkbook } from "@/lib/crm-excel";
 import { SalesDocuments } from "@/components/crm/sales-documents";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useId, useState, type FormEvent } from "react";
@@ -151,14 +152,15 @@ function SalesWorkspace() {
   });
   const customers = (leads.data ?? []).map((l) => ({ id: l.id, label: customerLabel(l) }));
   const orders = useQuery({
-    queryKey: ["crm-sales", search.customer, status, orderNo, page, ascending],
+    queryKey: ["crm-sales", tab, search.customer, status, orderNo, page, ascending],
     queryFn: async () => {
       let q = crmTable("crm_sales_orders")
         .select("*", { count: "exact" })
         .order("ordered_on", { ascending })
         .order("sales_number", { ascending });
       if (search.customer) q = q.eq("lead_id", search.customer);
-      if (status) q = q.eq("status", status);
+      if (tab === "Deliveries") q = q.eq("status", "confirmed");
+      else if (status) q = q.eq("status", status);
       if (orderNo.trim()) q = q.eq("sales_number", Number(orderNo));
       const { data, error, count } = await q.range(page * listPage, (page + 1) * listPage - 1);
       if (error) throw error;
@@ -285,6 +287,72 @@ function SalesWorkspace() {
             {report.isLoading && <p>Loading sales…</p>}
             {report.data && (
               <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const values = report.data;
+                    if (!values) return;
+                    void downloadWorkbook("filtered-sales-report", [
+                      [
+                        "Section",
+                        "Record",
+                        "Unit",
+                        "Ordered",
+                        "Supplied",
+                        "Remaining",
+                        "Total BDT",
+                      ],
+                      [
+                        "Summary",
+                        `${values.orders} confirmed orders`,
+                        "",
+                        "",
+                        "",
+                        "",
+                        Number(values.total),
+                      ],
+                      ...values.months.map((m) => [
+                        "Month",
+                        m.month,
+                        "",
+                        "",
+                        "",
+                        "",
+                        Number(m.total),
+                      ]),
+                      ...values.customers.map((c) => [
+                        "Customer",
+                        customers.find((customer) => customer.id === c.lead_id)?.label ?? c.lead_id,
+                        "",
+                        "",
+                        "",
+                        "",
+                        Number(c.total),
+                      ]),
+                      ...values.employees.map((e) => [
+                        "Employee",
+                        personName(people.get(e.employee_id)),
+                        "",
+                        "",
+                        "",
+                        "",
+                        Number(e.total),
+                      ]),
+                      ...values.products.map((product) => [
+                        "Product",
+                        product.product_name,
+                        product.unit,
+                        Number(product.ordered),
+                        Number(product.supplied),
+                        Number(product.remaining),
+                        Number(product.sales),
+                      ]),
+                    ]).catch((error) => toast.error((error as Error).message));
+                  }}
+                >
+                  Export this report
+                </Button>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {[
                     ["Confirmed sales", securedMoney(report.data.total)],
@@ -347,22 +415,24 @@ function SalesWorkspace() {
                   setPage(0);
                 }}
               />
-              <select
-                className={compactSelect + " max-w-40"}
-                aria-label="Order status"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value);
-                  setPage(0);
-                }}
-              >
-                <option value="">All statuses</option>
-                {Object.entries(statusLabel).map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              {tab === "Orders" && (
+                <select
+                  className={compactSelect + " max-w-40"}
+                  aria-label="Order status"
+                  value={status}
+                  onChange={(e) => {
+                    setStatus(e.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  {Object.entries(statusLabel).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              )}
               <Button
                 variant="outline"
                 onClick={() => {
@@ -378,24 +448,22 @@ function SalesWorkspace() {
             {orders.data && !orders.data.rows.length && (
               <p className="text-sm text-muted-foreground">No matching sales orders.</p>
             )}
-            {orders.data?.rows
-              .filter((s) => tab === "Orders" || s.status === "confirmed")
-              .map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setActive(s.id)}
-                  className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-left text-sm hover:bg-accent"
-                >
-                  <span>
-                    <strong>Sale {s.sales_number}</strong> ·{" "}
-                    {customers.find((c) => c.id === s.lead_id)?.label ?? "Customer"}
-                  </span>
-                  <span>
-                    {s.ordered_on} · {statusLabel[s.status]} · {securedMoney(String(s.total))}
-                  </span>
-                </button>
-              ))}
+            {orders.data?.rows.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setActive(s.id)}
+                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-left text-sm hover:bg-accent"
+              >
+                <span>
+                  <strong>Sale {s.sales_number}</strong> ·{" "}
+                  {customers.find((c) => c.id === s.lead_id)?.label ?? "Customer"}
+                </span>
+                <span>
+                  {s.ordered_on} · {statusLabel[s.status]} · {securedMoney(String(s.total))}
+                </span>
+              </button>
+            ))}
             {orders.data && orders.data.count > listPage && (
               <div className="flex gap-2">
                 <Button variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>
@@ -574,7 +642,16 @@ function CatalogList({
           key={product.id}
           className="flex flex-wrap justify-between gap-2 rounded-lg border bg-card p-3 text-sm"
         >
-          <div>
+          <div className="min-w-0">
+            {product.image_url && (
+              <img
+                className="mb-2 size-14 rounded-md border object-cover"
+                src={product.image_url}
+                alt={product.name}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+              />
+            )}
             <strong>
               {product.code} · {product.name}
             </strong>
@@ -585,6 +662,13 @@ function CatalogList({
             </p>
             {product.description && <p className="text-muted-foreground">{product.description}</p>}
           </div>
+          {Object.keys(product.specifications).length > 0 && (
+            <p className="basis-full text-xs text-muted-foreground">
+              {Object.entries(product.specifications)
+                .map(([key, value]) => `${key} ${value}`)
+                .join(" · ")}
+            </p>
+          )}
           {canEdit && (
             <Button size="sm" variant="outline" onClick={() => edit(product)}>
               Edit

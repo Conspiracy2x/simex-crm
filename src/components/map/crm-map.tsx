@@ -501,9 +501,19 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
 });
 
 function employeeIcon(e: CrmMapProps["employees"][number], selected: boolean) {
+  const content = document.createElement("div");
+  content.className = `simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}`;
+  content.textContent = e.initials;
+  if (e.avatarUrl && /^(?:https?:\/\/|data:image\/)/i.test(e.avatarUrl)) {
+    const photo = document.createElement("img");
+    photo.alt = "";
+    photo.referrerPolicy = "no-referrer";
+    photo.onload = () => content.replaceChildren(photo);
+    photo.src = e.avatarUrl;
+  }
   return L.divIcon({
     className: "",
-    html: `<div class="simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}">${escapeHtml(e.initials)}</div>`,
+    html: content,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
   });
@@ -515,10 +525,6 @@ function taskIcon(t: NonNullable<CrmMapProps["tasks"]>[number], selected: boolea
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   });
-}
-
-function escapeHtml(v: string): string {
-  return v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 /** Tooltip content as plain text so stored names can never run as HTML. */

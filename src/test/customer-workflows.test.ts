@@ -48,4 +48,16 @@ describe("travel reconstruction", () => {
     expect(travel.distance).toBe(0);
     expect(distanceMeters(a, c)).toBeGreaterThan(5000);
   });
+  it("ends a stop at the last stationary fix and respects persisted gaps", () => {
+    const start = point(0, 23.7, 90.4);
+    const lastStationary = point(5, 23.7, 90.4);
+    const moved = point(7, 23.71, 90.4);
+    const resumed = { ...point(8, 23.72, 90.4), tracking_gap_before: true };
+    const travel = analyzeTravel([start, lastStationary, moved, resumed], 5, 20);
+    expect(travel.stops.map(({ endedAt, minutes }) => [endedAt, minutes])).toEqual([
+      [lastStationary.recorded_at, 5],
+    ]);
+    expect(travel.segments).toEqual([[start, lastStationary, moved], [resumed]]);
+    expect(travel.distance).toBeCloseTo(distanceMeters(lastStationary, moved));
+  });
 });

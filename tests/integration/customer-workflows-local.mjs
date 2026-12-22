@@ -54,6 +54,9 @@ try {
       ('${lead}','${org}','Original office',23.7,90.4),('${foreign}','${other}',NULL,NULL,NULL);
   `);
   await db.exec(await sql("../../supabase/migrations/20261222101350_crm_customer_workflows.sql"));
+  await db.exec(
+    await sql("../../supabase/migrations/20261222105355_crm_workflow_verification_fixes.sql"),
+  );
   await actor(dev);
   const primary = await one(
     "SELECT id,address,latitude FROM crm_customer_locations WHERE lead_id=$1",
@@ -196,6 +199,7 @@ try {
   ];
   assert.equal(await call("crm_import_sales", [imports, true]), 1);
   await assert.rejects(call("crm_import_sales", [imports, true]), { code: "23505" });
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.crm_import_history()")).n, 1);
   assert.equal((await call("crm_company_sales", [])).total, "2163.25");
   const history = await one("SELECT count(*)::int AS n FROM public.crm_sales_history($1)", [sale]);
   assert(history.n >= 4);
@@ -209,6 +213,7 @@ try {
     true,
   );
   await actor(outside);
+  assert.equal((await one("SELECT count(*)::int AS n FROM public.crm_import_history()")).n, 0);
   assert.equal(
     (
       await one("SELECT private.crm_sales_document_access($1,false) AS allowed", [
@@ -235,6 +240,19 @@ try {
   );
   const detected = await one(
     "SELECT id,location_id FROM crm_customer_visits WHERE status='suggested'",
+  );
+  await assert.rejects(
+    call("crm_save_visit", [lead, primary.id, detected.id, {}]),
+    /recorded GPS suggestion/,
+  );
+  await assert.rejects(
+    call("crm_save_visit", [
+      lead,
+      secondary,
+      detected.id,
+      { arrived_at: "2026-11-01T10:00:00+06:00" },
+    ]),
+    /recorded GPS suggestion/,
   );
   assert.equal(detected.location_id, secondary);
   assert.equal(
@@ -273,7 +291,9 @@ try {
     ),
     { code: "42501" },
   );
-  const visit = await call("crm_save_visit", [lead, secondary, null, { purpose: "Site survey" }]);
+  const visitRequest = { purpose: "Site survey", request_id: id(40) };
+  const visit = await call("crm_save_visit", [lead, secondary, null, visitRequest]);
+  assert.equal(await call("crm_save_visit", [lead, secondary, null, visitRequest]), visit);
   await assert.rejects(
     call("crm_save_visit", [lead, secondary, null, { arrived_at: "2026-11-01T10:30:00+06:00" }]),
     /reason/i,
@@ -287,6 +307,27 @@ try {
   assert.equal((await one("SELECT count(*)::int AS n FROM public.get_latest_locations()")).n, 0);
   await actor(employee);
   assert.equal(await call("crm_record_location", [23.75, 90.42, 12, stamp]), "sharing_disabled");
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE profiles SET location_sharing=true WHERE id=$1", [employee]);
+  const boundary = await one(`SELECT statement_timestamp()-interval '20 seconds' AS observed,
+    to_char((statement_timestamp()-interval '10 seconds') AT TIME ZONE 'Asia/Dhaka','HH24:MI:SS') AS starts`);
+  const startsAt = boundary.starts;
+  await actor(dev);
+  await call("crm_set_tracking_settings", [{ ...settings, starts_at: startsAt }]);
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [
+      23.75,
+      90.42,
+      12,
+      new Date(boundary.observed).toISOString(),
+    ]),
+    "outside_hours",
+  );
+  await actor(dev);
+  await call("crm_set_tracking_settings", [settings]);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE profiles SET location_sharing=false WHERE id=$1", [employee]);
 
   await db.exec("RESET ROLE");
   await db.query(

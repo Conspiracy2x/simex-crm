@@ -505,9 +505,24 @@ try {
     ).error,
     "no location without sharing on",
   );
+  const locationClient = E1 as unknown as import("@supabase/supabase-js").SupabaseClient;
+  const developerClient = O as unknown as import("@supabase/supabase-js").SupabaseClient;
+  const setupSchedule = await developerClient.rpc("crm_set_tracking_settings", {
+    _data: {
+      working_days: [0, 1, 2, 3, 4, 5, 6],
+      starts_at: "00:00",
+      ends_at: "23:59:59.999999",
+      moving_seconds: 30,
+      stationary_seconds: 180,
+      idle_seconds: 300,
+      stop_minutes: 5,
+      customer_radius_m: 100,
+    },
+  });
+  ok(!setupSchedule.error, "developer can set the fixture tracking schedule");
   await E1.from("profiles").update({ location_sharing: true }).eq("id", e1.id);
   ok(
-    !(
+    !!(
       await E1.from("employee_locations").insert({
         latitude: 23.8,
         longitude: 90.4,
@@ -515,7 +530,17 @@ try {
         user_id: e1.id,
       })
     ).error,
-    "location recorded while sharing",
+    "consent does not permit bypassing the checked GPS RPC",
+  );
+  const recorded = await locationClient.rpc("crm_record_location", {
+    _lat: 23.8,
+    _lng: 90.4,
+    _accuracy: 12,
+    _observed: new Date().toISOString(),
+  });
+  ok(
+    !recorded.error && recorded.data === "recorded",
+    "active employee records a permitted location through the RPC",
   );
   ok(
     !!(await E2.from("profiles")
@@ -560,10 +585,15 @@ try {
     !revokedLatest.error && !(revokedLatest.data ?? []).some((l) => l.user_id === e1.id),
     "manager latest-location lookup hides revoked sharing",
   );
+  const ownHistory = await E1.from("employee_locations").select("id").eq("user_id", e1.id);
+  ok(
+    !ownHistory.error && (ownHistory.data?.length ?? 0) > 0,
+    "employee retains their personal history after sharing stops",
+  );
   const ownLatest = await E1.rpc("get_latest_locations");
   ok(
-    !ownLatest.error && (ownLatest.data ?? []).some((l) => l.user_id === e1.id),
-    "employee retains their own last recorded position",
+    !ownLatest.error && !(ownLatest.data ?? []).some((l) => l.user_id === e1.id),
+    "a revoked sample is not displayed as live to its owner",
   );
 
   // Notifications & audit

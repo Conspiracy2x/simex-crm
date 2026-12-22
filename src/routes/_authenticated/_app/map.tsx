@@ -29,8 +29,9 @@ import { memberZone } from "@/lib/territory-zone";
 import { isMemberLocationVisible } from "@/lib/member-location-visibility";
 import { useLocationClock } from "@/hooks/use-location-clock";
 import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  useCallback,
   lazy,
   Suspense,
   useDeferredValue,
@@ -190,6 +191,7 @@ function MapPage() {
     ...latestLocationsQueryOptions,
     enabled: layers.employees || !!layers.managers,
   });
+  const { data: trackingSchedule } = useTrackingSettings();
   const actQ = useQuery({
     queryKey: ["map-activities"],
     enabled: layers.activities,
@@ -380,6 +382,18 @@ function MapPage() {
       : list;
   }, [categoriesQ.data, optionCounts.categories, availableCounts]);
   const [travel, setTravel] = useState<MapTravel | null>(null);
+  const [travelOwner, setTravelOwner] = useState<string | null>(null);
+  const onShowRoute = useCallback((route: MapTravel | null, employeeId: string) => {
+    setTravel(route);
+    setTravelOwner(route ? employeeId : null);
+  }, []);
+  const travelProfile = people.find((person) => person.id === travelOwner);
+  const visibleTravel =
+    travel &&
+    (travelOwner === me.id ||
+      (travelProfile?.status === "active" && travelProfile.location_sharing))
+      ? travel
+      : null;
   const mapped = useMemo(
     () => leads.filter((lead) => hasMapPosition(lead) || additionalLocations.has(lead.id)),
     [leads, additionalLocations],
@@ -435,42 +449,76 @@ function MapPage() {
   const staleMin = org?.settings?.location_stale_minutes ?? 15;
   const locationNow = useLocationClock(locQ.data ?? EMPTY_LOCATIONS);
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const livePositions = useMemo(
+    () =>
+      !trackingSchedule || !locationNow || !inTrackingHours(trackingSchedule, new Date(locationNow))
+        ? []
+        : (locQ.data ?? []).filter((location) => {
+            const person = peopleById.get(location.user_id);
+            return (
+              location.is_sharing &&
+              person?.status === "active" &&
+              person.location_sharing &&
+              isMemberLocationVisible(location.recorded_at, locationNow)
+            );
+          }),
+    [locQ.data, locationNow, peopleById, trackingSchedule],
+  );
+  const avatarPaths = [
+    ...new Set(
+      livePositions
+        .map((location) => peopleById.get(location.user_id)?.avatar_path)
+        .filter((path): path is string => !!path),
+    ),
+  ];
+  const markerAvatars = useQueries({
+    queries: avatarPaths.map((path) => ({
+      queryKey: ["map-employee-avatar", path],
+      staleTime: 10 * 60_000,
+      queryFn: async () => {
+        const { data, error } = await supabase.storage.from("profile-pictures").download(path);
+        if (error) throw error;
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(data);
+        });
+      },
+    })),
+    combine: (results) =>
+      Object.fromEntries(avatarPaths.map((path, index) => [path, results[index]?.data])),
+  });
   const employees = useMemo(
     () =>
-      (locQ.data ?? [])
-        .filter(
-          (l) =>
-            (l.is_sharing || l.user_id === me.id) &&
-            locationNow > 0 &&
-            isMemberLocationVisible(l.recorded_at, locationNow),
-        )
-        .map((l) => {
-          const p = peopleById.get(l.user_id);
-          return {
-            role: p?.role ?? "employee",
-            id: l.user_id,
-            name: personName(p),
-            initials: initials(p?.full_name),
-            lat: l.latitude,
-            lng: l.longitude,
-            stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000,
-            accuracy: l.accuracy_m,
-            recordedAt: l.recorded_at,
-            zone: memberZone(
-              l.user_id,
-              p?.primary_team_id ? [p.primary_team_id] : [],
-              l.latitude,
-              l.longitude,
-              (terrQ.data ?? []).map((t) => ({
-                geojson: t.boundary_geojson,
-                status: t.status,
-                assigned_to: t.assigned_to,
-                team_id: t.team_id,
-              })),
-            ),
-          };
-        }),
-    [locQ.data, peopleById, staleMin, me.id, terrQ.data, locationNow],
+      livePositions.map((l) => {
+        const p = peopleById.get(l.user_id);
+        return {
+          role: p?.role ?? "employee",
+          id: l.user_id,
+          name: personName(p),
+          initials: initials(p?.full_name),
+          avatarUrl: markerAvatars[p?.avatar_path ?? ""] ?? p?.avatar_url ?? null,
+          lat: l.latitude,
+          lng: l.longitude,
+          stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000,
+          accuracy: l.accuracy_m,
+          recordedAt: l.recorded_at,
+          zone: memberZone(
+            l.user_id,
+            p?.primary_team_id ? [p.primary_team_id] : [],
+            l.latitude,
+            l.longitude,
+            (terrQ.data ?? []).map((t) => ({
+              geojson: t.boundary_geojson,
+              status: t.status,
+              assigned_to: t.assigned_to,
+              team_id: t.team_id,
+            })),
+          ),
+        };
+      }),
+    [livePositions, peopleById, markerAvatars, staleMin, terrQ.data, locationNow],
   );
   const visibleEmployees = employees.filter((e) => isMemberLayerVisible(e.role, layers));
 
@@ -1041,7 +1089,7 @@ function MapPage() {
         id={panel.id}
         onClose={closePanel}
         loc={employees.find((e) => e.id === panel.id)}
-        onShowRoute={setTravel}
+        onShowRoute={onShowRoute}
       />
     ) : (
       <TerritoryPanel
@@ -1067,7 +1115,7 @@ function MapPage() {
                 center={center}
                 zoom={org?.settings?.map_default_zoom ?? 11}
                 leads={mapLeads}
-                travel={travel}
+                travel={visibleTravel}
                 selectedLeadId={panel?.kind === "lead" ? panel.id : null}
                 territories={territories}
                 highlightedTerritoryId={
@@ -1144,7 +1192,7 @@ function MapPage() {
                 </div>
               )}
             </div>
-            {travel && (
+            {visibleTravel && (
               <button
                 className="pointer-events-auto self-center rounded-md border bg-card px-2 py-1 text-xs"
                 onClick={() => setTravel(null)}
@@ -1461,13 +1509,17 @@ function EmployeePanel({
 }: {
   id: string;
   onClose: () => void;
-  onShowRoute: (route: MapTravel | null) => void;
+  onShowRoute: (route: MapTravel | null, employeeId: string) => void;
   loc:
     | { recordedAt: string; stale: boolean; lat: number; lng: number; accuracy: number | null }
     | undefined;
 }) {
   const { data: people = [] } = usePeople();
   const teams = useTeamsMap();
+  const showTravel = useCallback(
+    (route: MapTravel | null) => onShowRoute(route, id),
+    [onShowRoute, id],
+  );
   const p = people.find((x) => x.id === id);
   const { data: schedule } = useTrackingSettings();
   const sharing = p?.location_sharing;
@@ -1512,7 +1564,7 @@ function EmployeePanel({
                 : today.data?.diagnostic === "invalid_reading"
                   ? "GPS reading rejected"
                   : !loc
-                    ? "No recent GPS update"
+                    ? "No recent GPS update · Employee may be offline"
                     : loc.stale
                       ? "Stale · Last known location"
                       : "Location sharing active"}
@@ -1558,7 +1610,7 @@ function EmployeePanel({
           <KV label="Confirmed visits today">{today.data.confirmed_visits}</KV>
         </dl>
       )}
-      <TravelHistory userId={id} onShow={onShowRoute} />
+      <TravelHistory userId={id} onShow={showTravel} />
       <Button size="sm" variant="outline" onClick={onClose}>
         Return to map
       </Button>

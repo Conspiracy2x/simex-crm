@@ -37,7 +37,7 @@ export function useLocationSharing() {
   const sharing = me.profile.location_sharing && me.isActive;
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || (!me.isAdmin && !me.isManager)) return;
     let refresh: number | undefined;
     const channel = supabase
       .channel(`crm-locations:${org}`, { config: { private: true } })
@@ -49,12 +49,29 @@ export function useLocationSharing() {
           void qc.invalidateQueries({ queryKey: ["locations", "today"] });
         }, 900);
       })
+      .on("broadcast", { event: "consent_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["people"] });
+        void qc.invalidateQueries({ queryKey: ["locations"] });
+      })
       .subscribe();
     return () => {
       window.clearTimeout(refresh);
       void supabase.removeChannel(channel);
     };
-  }, [org, qc]);
+  }, [org, qc, me.isAdmin, me.isManager]);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`crm-location-consent:${me.id}`, { config: { private: true } })
+      .on("broadcast", { event: "consent_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["me"] });
+        void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
+      })
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [me.id, qc]);
 
   useEffect(() => {
     const status = (value: string) => {
@@ -100,6 +117,7 @@ export function useLocationSharing() {
     let release: (() => void) | undefined;
     let permission: PermissionStatus | undefined;
     let running = false;
+    let browserLocksAvailable = !!navigator.locks;
     let generation = 0;
     let last: { latitude: number; longitude: number; at: number } | undefined;
     let stationarySince = 0;
@@ -124,7 +142,7 @@ export function useLocationSharing() {
     }
     function tick() {
       if (disposed || running) return;
-      if (!document.hasFocus() && document.visibilityState === "hidden") {
+      if (document.visibilityState === "hidden") {
         pause();
         status("Paused in the background");
         return;
@@ -145,12 +163,12 @@ export function useLocationSharing() {
         status("Location permission denied");
         return;
       }
-      if (navigator.locks && !release) {
+      if (browserLocksAvailable && !release) {
         running = true;
         void navigator.locks
           .request(key, { ifAvailable: true }, async (lock) => {
             running = false;
-            if (disposed) return;
+            if (disposed || document.visibilityState === "hidden") return;
             if (!lock) {
               status("Sharing in another tab");
               schedule(15000);
@@ -163,12 +181,12 @@ export function useLocationSharing() {
           })
           .catch(() => {
             running = false;
-            status("Location session unavailable");
-            schedule(30000);
+            browserLocksAvailable = false;
+            schedule(0);
           });
         return;
       }
-      if (!navigator.locks) {
+      if (!browserLocksAvailable) {
         // Older browsers share a short per-user lease. The RPC also throttles simultaneous uploads.
         try {
           const now = Date.now();
@@ -199,7 +217,17 @@ export function useLocationSharing() {
             return;
           }
           const { latitude, longitude, accuracy } = fix.coords;
-          if (!Number.isFinite(accuracy) || accuracy > 100 || Date.now() - fix.timestamp > 90000) {
+          if (
+            !Number.isFinite(accuracy) ||
+            accuracy < 0 ||
+            accuracy > 100 ||
+            !Number.isFinite(latitude) ||
+            Math.abs(latitude) > 90 ||
+            !Number.isFinite(longitude) ||
+            Math.abs(longitude) > 180 ||
+            !Number.isFinite(fix.timestamp) ||
+            Date.now() - fix.timestamp > 90000
+          ) {
             status("GPS accuracy unavailable");
             accurate = !accurate;
             schedule(accurate ? 3000 : 30000);

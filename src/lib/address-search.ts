@@ -96,3 +96,18 @@ export async function searchAddresses(
   }
   return parseAddressSuggestions(await response.json());
 }
+
+// Call only after a user requests an approximate label. Keep precise employee coordinates
+// in the CRM by sending the rounded neighborhood center to the existing geocoder.
+export async function lookupStopArea(lat: string, lng: string, signal: AbortSignal) {
+  const url = new URL("https://photon.komoot.io/reverse");
+  url.searchParams.set("lat", lat);
+  url.searchParams.set("lon", lng);
+  url.searchParams.set("limit", "1");
+  url.searchParams.set("lang", "en");
+  for (const layer of ["city", "district", "locality", "county"])
+    url.searchParams.append("layer", layer);
+  const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
+  if (!response.ok) throw new Error("Approximate area lookup failed");
+  return parseAddressSuggestions(await response.json())[0]?.address ?? null;
+}

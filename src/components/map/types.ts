@@ -24,6 +24,7 @@ export type MapEmployee = {
   id: string;
   name: string;
   initials: string;
+  avatarUrl?: string | null;
   lat: number;
   lng: number;
   stale: boolean;

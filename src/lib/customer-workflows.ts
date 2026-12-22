@@ -26,6 +26,7 @@ export type Point = {
   longitude: number;
   recorded_at: string;
   accuracy_m: number | null;
+  tracking_gap_before?: boolean;
 };
 export type CustomerLocation = {
   id: string;
@@ -197,7 +198,12 @@ export function analyzeTravel(points: Point[], stopMinutes: number, maxGapMinute
     const elapsed = previous ? (time(point) - time(previous)) / 1000 : Infinity;
     const movement = previous ? distanceMeters(previous, point) : 0;
     if (elapsed <= 0) continue;
-    if (!previous || elapsed > maxGapMinutes * 60 || movement > elapsed * 70 + 200) {
+    if (
+      !previous ||
+      point.tracking_gap_before ||
+      elapsed > maxGapMinutes * 60 ||
+      movement > elapsed * 70 + 200
+    ) {
       finishStop();
       segment = [];
       segments.push(segment);

@@ -3,18 +3,30 @@
 ## Release order
 
 1. Confirm that the existing CRM production project has all repository migrations through `20261208064212_lead_file_activity_log`. Take a restorable database backup and verify it on an isolated instance.
-2. Rehearse the additive `20261222101350_crm_customer_workflows.sql` migration and data checks in a disposable database. Measure the primary-location backfill and indexes if the lead or GPS tables are large.
-3. Apply the new migration during an approved CRM release window, then deploy the matching application. Existing bundles attempt direct GPS history inserts. Those writes are denied once the migration changes tracking to the checked RPC, so the matching frontend should follow immediately.
+2. Rehearse `20261222101350_crm_customer_workflows.sql` followed by `20261222105355_crm_workflow_verification_fixes.sql` in a disposable database. Measure the primary-location backfill and indexes if the lead or GPS tables are large.
+3. During the approved release window, confirm the existing production project reference, link the Supabase CLI to that project, and run the dry run below. Apply the reviewed pending SQL only if the output contains exactly the two migrations above, in that order, or just the follow-up if the first migration is already recorded. Verify the ledger and data before releasing the matching frontend through the development fork's `main` and a reviewed upstream pull request. The previous frontend uses direct writes, so plan for a brief tracking interruption between database and frontend updates.
 4. Open **Settings → Company tracking schedule** as a Developer and review the initial schedule. Existing organizations receive Saturday–Thursday, 9:00 AM–6:00 PM Asia/Dhaka, plus 30/180/300-second targets, a 5-minute stop minimum, and a 100-meter detection radius.
 5. Run the checks below. Enable the independent GPS retention job once its data-removal policy and the deployment are approved.
 
-The existing Supabase URL and publishable-key configuration are sufficient. The app uses the existing authenticated client and the private `crm-sales-documents` bucket. Mobile location sharing requires HTTPS, browser consent, and an active web session.
+From the repository root, after confirming the authorized production project reference:
+
+```sh
+supabase link --project-ref "$SIMEX_CRM_PROJECT_REF"
+supabase migration list --linked
+supabase db push --linked --dry-run
+supabase db push --linked
+supabase migration list --linked
+```
+
+Run the write command only in the approved release window. If the dry run includes different migrations, reconcile the ledger before continuing. Once verified, publish the audited application changes, let CI and the Vercel preview pass, and merge the reviewed upstream pull request for production.
+
+The existing Supabase URL and publishable-key configuration are sufficient. The app uses the existing authenticated client and the private `crm-sales-documents` bucket. Mobile location sharing requires HTTPS, browser consent, and an active web session. The optional Photon lookup uses a rounded neighborhood point, sends that point only when a viewer requests it, and caches its result in memory for 30 minutes. The route itself uses recorded GPS samples.
 
 ## Database and access changes
 
 The migration adds customer relationship fields and primary/additional customer locations, tracking schedules, latest GPS state, device-status reports, visits, product categories, products, sales orders and items, deliveries and items, and a read-only fulfillment view. It adds narrowly scoped RPCs, private reporting and storage policies, server-authoritative quantities and BDT totals, GPS signals, and the retention function.
 
-Existing lead coordinates and addresses seed primary locations without clearing old fields. Additional map pins use the original customer relationship. Map totals come from a single organization-level RPC that accepts no map filters.
+The follow-up adds consent broadcasts, access and shift checks at acquisition time, persisted route breaks, manual visit request IDs, approved-delivery row versioning, and scoped import history. Existing lead coordinates and addresses seed primary locations without clearing old fields. Additional map pins use the original customer relationship. Map totals come from a single organization-level RPC that accepts no map filters.
 
 Sales visibility is determined by the creator's identity and the existing Developer or manager scope. Manager approval is checked again inside transaction-locked RPCs. Company-wide map totals require existing organization-administrator access. GPS detail uses active sharing and scoped management reads, plus self-history. Coordinates are sent by the employee client. The backend checks active membership, consent, time window, timestamp, coordinate bounds, accuracy, and sample plausibility.
 
@@ -27,7 +39,8 @@ Run the following in the intended project's SQL Editor after applying the migrat
 ```sql
 select version, name
 from supabase_migrations.schema_migrations
-where version in ('20261208064212', '20261222101350');
+where version in ('20261208064212', '20261222101350', '20261222105355')
+order by version;
 
 select
   count(*) filter (where has_position) as leads_with_existing_positions,

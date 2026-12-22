@@ -1,3 +1,4 @@
+import { AddressAutocomplete } from "./address-autocomplete";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -14,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { usePeopleMap, personName } from "@/hooks/use-directory";
-import { securedMoney } from "@/lib/secured-money";
+import { bdtMinorUnits, formatSecuredBdt, securedMoney } from "@/lib/secured-money";
 import {
   crmRpc,
   crmTable,
@@ -70,6 +71,19 @@ export function CustomerLocations({
   const [editing, setEditing] = useState<CustomerLocation | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const row = editing === "new" ? null : editing;
+  const [coordinateForm, setCoordinateForm] = useState({ address: "", lat: "", lng: "" });
+  function openLocation(target: CustomerLocation | "new") {
+    setCoordinateForm(
+      target === "new"
+        ? { address: "", lat: "", lng: "" }
+        : {
+            address: target.address ?? "",
+            lat: String(target.latitude ?? ""),
+            lng: String(target.longitude ?? ""),
+          },
+    );
+    setEditing(target);
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -102,7 +116,7 @@ export function CustomerLocations({
   return (
     <div className="space-y-3">
       {canEdit && (
-        <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
+        <Button variant="outline" size="sm" onClick={() => openLocation("new")}>
           Add location
         </Button>
       )}
@@ -141,7 +155,7 @@ export function CustomerLocations({
               </Button>
             )}
             {canEdit && (
-              <Button size="sm" variant="outline" onClick={() => setEditing(location)}>
+              <Button size="sm" variant="outline" onClick={() => openLocation(location)}>
                 Edit
               </Button>
             )}
@@ -172,9 +186,21 @@ export function CustomerLocations({
                 ))}
               </select>
             </FormField>
-            <FormField label="Address">
-              <Input name="address" defaultValue={row?.address ?? ""} />
-            </FormField>
+            <div className="grid gap-1.5 text-sm">
+              <span className="font-medium">Address</span>
+              <AddressAutocomplete
+                value={coordinateForm.address}
+                onChange={(address) => setCoordinateForm((prev) => ({ ...prev, address }))}
+                onSelect={(option) =>
+                  setCoordinateForm({
+                    address: option.address,
+                    lat: String(option.latitude),
+                    lng: String(option.longitude),
+                  })
+                }
+              />
+              <input type="hidden" name="address" value={coordinateForm.address} />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <FormField label="Latitude">
                 <Input
@@ -183,7 +209,8 @@ export function CustomerLocations({
                   step="any"
                   min="-90"
                   max="90"
-                  defaultValue={row?.latitude ?? ""}
+                  value={coordinateForm.lat}
+                  onChange={(e) => setCoordinateForm((prev) => ({ ...prev, lat: e.target.value }))}
                 />
               </FormField>
               <FormField label="Longitude">
@@ -193,7 +220,8 @@ export function CustomerLocations({
                   step="any"
                   min="-180"
                   max="180"
-                  defaultValue={row?.longitude ?? ""}
+                  value={coordinateForm.lng}
+                  onChange={(e) => setCoordinateForm((prev) => ({ ...prev, lng: e.target.value }))}
                 />
               </FormField>
             </div>
@@ -224,6 +252,7 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
   const people = usePeopleMap();
   const [editing, setEditing] = useState<CustomerVisit | "new" | null>(null);
   const [historical, setHistorical] = useState(false);
+  const [visitRequest, setVisitRequest] = useState("");
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const q = useQuery({
@@ -251,16 +280,22 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
     event.preventDefault();
     if (!target || busy) return;
     const form = new FormData(event.currentTarget);
-    await record(target, String(form.get("location_id") || "") || null, suggestion?.id ?? null, {
-      ...Object.fromEntries(form),
-      historical,
-      ...Object.fromEntries(
-        ["arrived_at", "departed_at", "follow_up_at"].map((key) => [
-          key,
-          form.get(key) ? form.get(key) + "+06:00" : null,
-        ]),
-      ),
-    });
+    await record(
+      target,
+      suggestion?.location_id ?? (String(form.get("location_id") || "") || null),
+      suggestion?.id ?? null,
+      {
+        request_id: suggestion ? null : visitRequest,
+        ...Object.fromEntries(form),
+        historical,
+        ...Object.fromEntries(
+          ["arrived_at", "departed_at", "follow_up_at"].map((key) => [
+            key,
+            form.get(key) ? form.get(key) + "+06:00" : null,
+          ]),
+        ),
+      },
+    );
   }
   async function record(
     target: string,
@@ -293,6 +328,7 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
           variant="outline"
           onClick={() => {
             setHistorical(false);
+            setVisitRequest(crypto.randomUUID());
             setEditing("new");
           }}
         >
@@ -402,6 +438,7 @@ export function CustomerVisits({ leadId, canRecord }: { leadId?: string; canReco
               <select
                 key={locations.data?.length ?? 0}
                 name="location_id"
+                disabled={!!suggestion}
                 className={compactSelect}
                 defaultValue={suggestion?.location_id ?? ""}
               >
@@ -577,6 +614,14 @@ export function CustomerBusiness({
       </div>
     );
   const activeSales = Number(metrics.total);
+  const salesMinor = bdtMinorUnits(metrics.total);
+  const projectMinor = projectValue === null ? null : bdtMinorUnits(String(projectValue));
+  const remaining =
+    projectMinor === null || salesMinor === null
+      ? null
+      : projectMinor > salesMinor
+        ? projectMinor - salesMinor
+        : 0n;
   return (
     <div className="space-y-2 text-sm">
       <div className="grid grid-cols-2 gap-2">
@@ -592,7 +637,7 @@ export function CustomerBusiness({
           <div className="rounded border p-2">
             Remaining project value
             <strong className="block">
-              {securedMoney(String(Math.max(0, projectValue - activeSales)))}
+              {remaining === null ? "—" : formatSecuredBdt(remaining)}
             </strong>
           </div>
         )}

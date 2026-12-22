@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { lookupStopArea } from "@/lib/address-search";
 import {
   analyzeTravel,
   crmTable,
@@ -12,6 +12,42 @@ import {
   type Point,
 } from "@/lib/customer-workflows";
 import { useTrackingSettings } from "@/hooks/use-location-sharing";
+
+type TravelVisit = CustomerVisit & {
+  crm_customer_locations?: { name: string } | null;
+  leads?: { name: string; company_name: string | null } | null;
+};
+
+function StopArea({ point, subject }: { point: Point; subject: string }) {
+  const [enabled, setEnabled] = useState(false);
+  const lat = point.latitude.toFixed(2);
+  const lng = point.longitude.toFixed(2);
+  const q = useQuery({
+    queryKey: ["locations", "stop-area", subject, lat, lng],
+    enabled,
+    staleTime: 30 * 60000,
+    gcTime: 30 * 60000,
+    retry: false,
+    queryFn: ({ signal }) => lookupStopArea(lat, lng, signal),
+  });
+  return (
+    <div className="text-xs text-muted-foreground">
+      {!enabled && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-6 px-1 text-xs"
+          onClick={() => setEnabled(true)}
+        >
+          Find approximate area with Photon
+        </Button>
+      )}
+      {enabled &&
+        (q.isLoading ? "Finding approximate area…" : (q.data ?? "Approximate area unavailable"))}
+    </div>
+  );
+}
 
 export type MapTravel = ReturnType<typeof analyzeTravel>;
 
@@ -33,9 +69,8 @@ export function TravelHistory({
       const to = new Date(from.getTime() + 86400000);
       const points: Point[] = [];
       for (let offset = 0; ; offset += 400) {
-        const { data, error } = await supabase
-          .from("employee_locations")
-          .select("latitude,longitude,recorded_at,accuracy_m")
+        const { data, error } = await crmTable("employee_locations")
+          .select("latitude,longitude,recorded_at,accuracy_m,tracking_gap_before")
           .eq("user_id", userId)
           .gte("recorded_at", from.toISOString())
           .lt("recorded_at", to.toISOString())
@@ -44,11 +79,11 @@ export function TravelHistory({
           .range(offset, offset + 399)
           .abortSignal(signal);
         if (error) throw error;
-        points.push(...(data ?? []));
+        points.push(...((data ?? []) as Point[]));
         if (!data || data.length < 400) break;
       }
       const { data, error } = await crmTable("crm_customer_visits")
-        .select("*")
+        .select("*,crm_customer_locations(name),leads(name,company_name)")
         .eq("employee_id", userId)
         .eq("status", "confirmed")
         .gte("arrived_at", from.toISOString())
@@ -56,7 +91,7 @@ export function TravelHistory({
         .order("arrived_at")
         .abortSignal(signal);
       if (error) throw error;
-      return { points, visits: (data ?? []) as CustomerVisit[] };
+      return { points, visits: (data ?? []) as TravelVisit[] };
     },
   });
   // Stationary history is intentionally sparse. Twenty minutes is the upper limit before drawing a route gap.
@@ -113,16 +148,32 @@ export function TravelHistory({
               ...travel.stops.map((stop, i) => ({
                 at: stop.point.recorded_at,
                 label: `Stop ${i + 1} · Estimated GPS stop · ${dhakaTime(stop.endedAt)} · ${Math.round(stop.minutes)} min observed`,
+                position: stop.point,
               })),
+              ...travel.segments.slice(1).flatMap((segment, i) => {
+                const start = travel.segments[i]?.at(-1),
+                  end = segment[0];
+                return start && end
+                  ? [
+                      {
+                        at: start.recorded_at,
+                        label: `GPS gap until ${dhakaTime(end.recorded_at)}`,
+                        position: null,
+                      },
+                    ]
+                  : [];
+              }),
               ...(q.data?.visits ?? []).map((v) => ({
                 at: v.arrived_at,
-                label: `Confirmed visit · ${v.purpose ?? "Customer visit"}${v.departed_at ? ` · ${dhakaTime(v.departed_at)}` : ""}`,
+                label: `Confirmed visit · ${v.leads?.company_name?.trim() || v.leads?.name || "Customer"}${v.crm_customer_locations?.name ? ` · ${v.crm_customer_locations.name}` : ""}${v.purpose ? ` · ${v.purpose}` : ""}${v.departed_at ? ` · ${dhakaTime(v.departed_at)}` : ""}`,
+                position: null,
               })),
             ]
               .sort((a, b) => a.at.localeCompare(b.at))
               .map((row, i) => (
                 <li key={i} className="rounded border px-2 py-1">
                   {dhakaTime(row.at)} · {row.label}
+                  {row.position && <StopArea point={row.position} subject={userId} />}
                 </li>
               ))}
           </ol>

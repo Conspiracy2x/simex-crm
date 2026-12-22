@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useMe } from "@/hooks/use-me";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   crmRpc,
+  dhakaDate,
   crmTable,
   type Product,
   type ProductCategory,
@@ -64,6 +65,13 @@ export function SalesExchange({
 }) {
   const me = useMe();
   const qc = useQueryClient();
+  const history = useQuery({
+    queryKey: ["crm-import-history", me.id],
+    queryFn: () =>
+      crmRpc<{ action: string; created_at: string; rows: number; confirmed: boolean }[]>(
+        "crm_import_history",
+      ),
+  });
   const [kind, setKind] = useState<Kind>("products");
   const [rows, setRows] = useState<Preview[]>([]);
   const [page, setPage] = useState(0);
@@ -103,9 +111,10 @@ export function SalesExchange({
     const item = deliveryItems.find(
       (i) => i.id === row["order_item_id"] && i.order_id === order?.id,
     );
-    const category = categories.find(
+    const categoryMatches = categories.filter(
       (c) => c.name.toLowerCase() === row["category"]?.toLowerCase(),
     );
+    const category = categoryMatches.length === 1 ? categoryMatches[0] : undefined;
     return { lead, project, product, order, item, category };
   }
   const errorFor = (row: Inputs, id: number) => {
@@ -213,17 +222,18 @@ export function SalesExchange({
       if (!raw.length || schema.some((k) => !Object.hasOwn(raw[0]!, k)))
         throw new Error("Use the template for this import type");
       if (kind === "sales") {
-        const existing = await getRows<{ import_key: string }>(
-          "crm_sales_orders",
-          "import_key",
-          "import_key" in raw[0]!
-            ? {
-                column: "import_key",
-                values: [...new Set(raw.map((r) => r["import_key"] ?? ""))].slice(0, 200),
-              }
-            : undefined,
-        );
-        setKnownKeys(new Set(existing.map((x) => x.import_key)));
+        const keys = [
+          ...new Set(raw.map((r) => r["import_key"]).filter((key): key is string => !!key)),
+        ];
+        const existing = new Set<string>();
+        for (let start = 0; start < keys.length; start += 40) {
+          const data = await getRows<{ import_key: string }>("crm_sales_orders", "import_key", {
+            column: "import_key",
+            values: keys.slice(start, start + 40),
+          });
+          for (const record of data) existing.add(record.import_key);
+        }
+        setKnownKeys(existing);
       } else if (kind === "deliveries") {
         const orders = await getRows<Sale>("crm_sales_orders");
         setDeliveryOrders(orders.filter((s) => s.status === "confirmed"));
@@ -489,6 +499,7 @@ export function SalesExchange({
               <Button
                 key={k}
                 variant={kind === k ? "default" : "outline"}
+                disabled={busy}
                 size="sm"
                 onClick={() => {
                   setKind(k);
@@ -646,6 +657,24 @@ export function SalesExchange({
             </Button>
           ))}
         </div>
+      </section>
+      <section className="space-y-2 rounded-lg border bg-card p-3">
+        <h2 className="font-semibold">My import history</h2>
+        {history.isLoading && <p>Loading history…</p>}
+        {history.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {history.error.message}
+          </p>
+        )}
+        {history.isSuccess && !history.data.length && (
+          <p className="text-sm text-muted-foreground">No completed imports.</p>
+        )}
+        {history.data?.map((entry, i) => (
+          <p key={i} className="text-sm">
+            {dhakaDate(new Date(entry.created_at))} · {entry.action.replace("sales.import_", "")} ·{" "}
+            {entry.rows} records{entry.confirmed ? " · Confirmed" : ""}
+          </p>
+        ))}
       </section>
     </div>
   );

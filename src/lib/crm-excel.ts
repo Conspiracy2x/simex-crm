@@ -16,7 +16,7 @@ function excelColumn(index: number) {
   return label;
 }
 
-export async function downloadWorkbook(filename: string, rows: Cell[][]) {
+export async function buildWorkbook(rows: Cell[][]) {
   const { zipSync, strToU8 } = await import("fflate");
   const fixed: Record<string, string> = {
     "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
@@ -52,11 +52,13 @@ export async function downloadWorkbook(filename: string, rows: Cell[][]) {
     Object.fromEntries(Object.entries(fixed).map(([name, value]) => [name, strToU8(value)])),
     { level: 3 },
   );
-  const url = URL.createObjectURL(
-    new Blob([Uint8Array.from(bytes)], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    }),
-  );
+  return new Blob([Uint8Array.from(bytes)], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+}
+
+export async function downloadWorkbook(filename: string, rows: Cell[][]) {
+  const url = URL.createObjectURL(await buildWorkbook(rows));
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `${filename}.xlsx`;
@@ -64,13 +66,18 @@ export async function downloadWorkbook(filename: string, rows: Cell[][]) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export async function readWorkbook(file: File) {
+export async function readWorkbook(file: Pick<Blob, "size" | "arrayBuffer">) {
   if (file.size > 5 * 1024 * 1024) throw new Error("Choose an .xlsx file up to 5 MB");
   const { unzipSync, strFromU8 } = await import("fflate");
   let bytes = 0;
   const files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
     filter: (entry) => {
-      if (!/^xl\/(worksheets\/sheet1|sharedStrings|workbook)\.xml$/.test(entry.name)) return false;
+      if (
+        !/^xl\/(worksheets\/[A-Za-z0-9_-]+\.xml|sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels)$/.test(
+          entry.name,
+        )
+      )
+        return false;
       bytes += entry.originalSize;
       if (bytes > 15 * 1024 * 1024) throw new Error("Workbook expands beyond the import limit");
       return true;
@@ -79,21 +86,46 @@ export async function readWorkbook(file: File) {
   const parse = (name: string) => {
     const source = files[name];
     if (!source) return null;
-    const doc = new DOMParser().parseFromString(strFromU8(source), "application/xml");
+    const xml = strFromU8(source);
+    if (/<!DOCTYPE|<!ENTITY/i.test(xml))
+      throw new Error("Excel worksheet contains unsupported XML");
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
     if (doc.querySelector("parsererror")) throw new Error("Excel worksheet could not be read");
     return doc;
   };
-  const worksheet = parse("xl/worksheets/sheet1.xml");
+  const workbook = parse("xl/workbook.xml");
+  const firstSheet = workbook?.getElementsByTagNameNS(namespace, "sheet")[0];
+  const relationId = firstSheet?.getAttributeNS(
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "id",
+  );
+  const relations = parse("xl/_rels/workbook.xml.rels");
+  const sheetRelation = [
+    ...(relations?.getElementsByTagNameNS(
+      "http://schemas.openxmlformats.org/package/2006/relationships",
+      "Relationship",
+    ) ?? []),
+  ].find(
+    (relation) =>
+      relation.getAttribute("Id") === relationId &&
+      relation.getAttribute("Type")?.endsWith("/worksheet"),
+  );
+  const target = sheetRelation?.getAttribute("Target");
+  const path = target?.startsWith("/xl/") ? target.slice(1) : `xl/${target ?? ""}`;
+  const worksheet =
+    sheetRelation?.getAttribute("TargetMode") !== "External" &&
+    /^xl\/worksheets\/[A-Za-z0-9_-]+\.xml$/.test(path)
+      ? parse(path)
+      : null;
   if (!worksheet) throw new Error("The first Excel worksheet is missing");
   const strings = [
     ...(parse("xl/sharedStrings.xml")?.getElementsByTagNameNS(namespace, "si") ?? []),
   ].map((s) => s.textContent ?? "");
-  const dateOffset =
-    parse("xl/workbook.xml")
-      ?.getElementsByTagNameNS(namespace, "workbookPr")[0]
-      ?.getAttribute("date1904") === "1"
-      ? 24107
-      : 25569;
+  const dateOffset = ["1", "true"].includes(
+    workbook?.getElementsByTagNameNS(namespace, "workbookPr")[0]?.getAttribute("date1904") ?? "",
+  )
+    ? 24107
+    : 25569;
   const xmlRows = [...worksheet.getElementsByTagNameNS(namespace, "row")];
   if (xmlRows.length > 1001)
     throw new Error("Choose an Excel worksheet with up to 1,000 item rows");
@@ -117,11 +149,16 @@ export async function readWorkbook(file: File) {
   });
   const headers = cells.shift();
   if (!headers) throw new Error("The worksheet is empty");
+  const columns = Object.entries(headers).filter(([, value]) => value.trim());
+  const names = columns.map(([, value]) => value.trim().toLowerCase());
+  if (new Set(names).size !== names.length)
+    throw new Error("The worksheet has duplicate column headings");
+  if (!columns.length) throw new Error("The worksheet has no column headings");
   return cells
     .filter((row) => Object.values(row).some((x) => x.trim()))
     .map((row) =>
       Object.fromEntries(
-        Object.entries(headers).map(([column, heading]) => {
+        columns.map(([column, heading]) => {
           const value = (row[column] ?? "").trim();
           const key = heading.trim().toLowerCase();
           return [

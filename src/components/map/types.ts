@@ -1,8 +1,10 @@
 // Browser-safe shared types for the map (no Leaflet imports here).
+import type { MapTravel } from "@/components/crm/travel-history";
 import type { LeadPriority, LeadStatus } from "@/lib/crm";
 
 export type MapLead = {
   id: string;
+  customerId?: string;
   name: string;
   lat: number;
   lng: number;
@@ -68,6 +70,7 @@ export type CrmMapProps = {
   center: [number, number];
   zoom: number;
   leads: MapLead[];
+  travel?: MapTravel | null;
   selectedLeadId?: string | null;
   territories: MapTerritory[];
   highlightedTerritoryId?: string | null;

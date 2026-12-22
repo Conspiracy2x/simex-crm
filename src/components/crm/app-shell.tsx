@@ -56,6 +56,7 @@ type NavItem = {
 const NAV: NavItem[] = [
   { to: "/map", label: "Map", icon: MapIcon, show: () => true },
   { to: "/leads", label: "Leads", icon: ClipboardList, show: () => true },
+  { to: "/sales", label: "Sales", icon: BarChart3, show: () => true },
   { to: "/leads-log", label: "Leads Log", icon: FileClock, show: () => true },
   { to: "/communications", label: "Communications", icon: MessagesSquare, show: () => true },
   { to: "/files", label: "Files", icon: FolderOpen, show: () => true },

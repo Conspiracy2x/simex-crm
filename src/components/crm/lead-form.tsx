@@ -95,6 +95,9 @@ export function LeadFormDialog({
       name: initialValues?.name ?? "",
       company_name: "",
       company_category_id: "",
+      relationship_type: "prospect",
+      customer_since: "",
+      products_of_interest: "",
       contact_person: "",
       phone: initialValues?.phone ?? "",
       email: initialValues?.email ?? "",
@@ -122,6 +125,9 @@ export function LeadFormDialog({
         name: lead.name,
         company_name: lead.company_name ?? "",
         company_category_id: lead.company_category_id ?? "",
+        relationship_type: lead.relationship_type ?? "prospect",
+        customer_since: lead.customer_since ?? "",
+        products_of_interest: lead.products_of_interest ?? "",
         contact_person: lead.contact_person ?? "",
         phone: lead.phone ?? "",
         email: lead.email ?? "",
@@ -273,6 +279,9 @@ export function LeadFormDialog({
         ...(!lead || f.company_category_id !== (lead.company_category_id ?? "")
           ? { company_category_id: f.company_category_id || null }
           : {}),
+        relationship_type: f.relationship_type,
+        customer_since: f.customer_since || null,
+        products_of_interest: f.products_of_interest.trim() || null,
         contact_person: f.contact_person.trim() || null,
         phone: f.phone.trim() || null,
         email: f.email.trim() || null,
@@ -377,6 +386,24 @@ export function LeadFormDialog({
               {categories.isError && (
                 <span className="text-xs text-destructive">Categories unavailable</span>
               )}
+            </F>
+            <F label="Relationship">
+              <select
+                className="h-10 w-full rounded-md border bg-background px-3"
+                value={f.relationship_type}
+                onChange={(e) => setF({ ...f, relationship_type: e.target.value })}
+              >
+                <option value="prospect">Prospect</option>
+                <option value="customer">Existing customer</option>
+              </select>
+            </F>
+            {f.relationship_type === "customer" && (
+              <F label="Customer since">
+                <Input type="date" value={f.customer_since} onChange={set("customer_since")} />
+              </F>
+            )}
+            <F label="Products of interest">
+              <Input value={f.products_of_interest} onChange={set("products_of_interest")} />
             </F>
             <F label="Contact person">
               <Input value={f.contact_person} onChange={set("contact_person")} />

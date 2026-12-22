@@ -31,6 +31,7 @@ import { Route as AuthenticatedAppPicturesRouteImport } from './routes/_authenti
 import { Route as AuthenticatedAppProfileRouteImport } from './routes/_authenticated/_app/profile'
 import { Route as AuthenticatedAppReportsRouteImport } from './routes/_authenticated/_app/reports'
 import { Route as AuthenticatedAppRolesRouteImport } from './routes/_authenticated/_app/roles'
+import { Route as AuthenticatedAppSalesRouteImport } from './routes/_authenticated/_app/sales'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/_app/settings'
 import { Route as AuthenticatedAppTasksRouteImport } from './routes/_authenticated/_app/tasks'
 import { Route as AuthenticatedAppTeamsRouteImport } from './routes/_authenticated/_app/teams'
@@ -158,6 +159,11 @@ const AuthenticatedAppRolesRoute = AuthenticatedAppRolesRouteImport.update({
   path: '/roles',
   getParentRoute: () => AuthenticatedAppRouteRoute,
 } as any)
+const AuthenticatedAppSalesRoute = AuthenticatedAppSalesRouteImport.update({
+  id: '/sales',
+  path: '/sales',
+  getParentRoute: () => AuthenticatedAppRouteRoute,
+} as any)
 const AuthenticatedAppSettingsRoute =
   AuthenticatedAppSettingsRouteImport.update({
     id: '/settings',
@@ -250,6 +256,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AuthenticatedAppProfileRoute
   '/reports': typeof AuthenticatedAppReportsRoute
   '/roles': typeof AuthenticatedAppRolesRoute
+  '/sales': typeof AuthenticatedAppSalesRoute
   '/settings': typeof AuthenticatedAppSettingsRoute
   '/tasks': typeof AuthenticatedAppTasksRoute
   '/teams': typeof AuthenticatedAppTeamsRoute
@@ -284,6 +291,7 @@ export interface FileRoutesByTo {
   '/profile': typeof AuthenticatedAppProfileRoute
   '/reports': typeof AuthenticatedAppReportsRoute
   '/roles': typeof AuthenticatedAppRolesRoute
+  '/sales': typeof AuthenticatedAppSalesRoute
   '/settings': typeof AuthenticatedAppSettingsRoute
   '/tasks': typeof AuthenticatedAppTasksRoute
   '/teams': typeof AuthenticatedAppTeamsRoute
@@ -321,6 +329,7 @@ export interface FileRoutesById {
   '/_authenticated/_app/profile': typeof AuthenticatedAppProfileRoute
   '/_authenticated/_app/reports': typeof AuthenticatedAppReportsRoute
   '/_authenticated/_app/roles': typeof AuthenticatedAppRolesRoute
+  '/_authenticated/_app/sales': typeof AuthenticatedAppSalesRoute
   '/_authenticated/_app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/_app/tasks': typeof AuthenticatedAppTasksRoute
   '/_authenticated/_app/teams': typeof AuthenticatedAppTeamsRoute
@@ -357,6 +366,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/reports'
     | '/roles'
+    | '/sales'
     | '/settings'
     | '/tasks'
     | '/teams'
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/reports'
     | '/roles'
+    | '/sales'
     | '/settings'
     | '/tasks'
     | '/teams'
@@ -427,6 +438,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_app/profile'
     | '/_authenticated/_app/reports'
     | '/_authenticated/_app/roles'
+    | '/_authenticated/_app/sales'
     | '/_authenticated/_app/settings'
     | '/_authenticated/_app/tasks'
     | '/_authenticated/_app/teams'
@@ -608,6 +620,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppRolesRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
+    '/_authenticated/_app/sales': {
+      id: '/_authenticated/_app/sales'
+      path: '/sales'
+      fullPath: '/sales'
+      preLoaderRoute: typeof AuthenticatedAppSalesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
     '/_authenticated/_app/settings': {
       id: '/_authenticated/_app/settings'
       path: '/settings'
@@ -710,6 +729,7 @@ interface AuthenticatedAppRouteRouteChildren {
   AuthenticatedAppProfileRoute: typeof AuthenticatedAppProfileRoute
   AuthenticatedAppReportsRoute: typeof AuthenticatedAppReportsRoute
   AuthenticatedAppRolesRoute: typeof AuthenticatedAppRolesRoute
+  AuthenticatedAppSalesRoute: typeof AuthenticatedAppSalesRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppTasksRoute: typeof AuthenticatedAppTasksRoute
   AuthenticatedAppTeamsRoute: typeof AuthenticatedAppTeamsRoute
@@ -737,6 +757,7 @@ const AuthenticatedAppRouteRouteChildren: AuthenticatedAppRouteRouteChildren = {
   AuthenticatedAppProfileRoute: AuthenticatedAppProfileRoute,
   AuthenticatedAppReportsRoute: AuthenticatedAppReportsRoute,
   AuthenticatedAppRolesRoute: AuthenticatedAppRolesRoute,
+  AuthenticatedAppSalesRoute: AuthenticatedAppSalesRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppTasksRoute: AuthenticatedAppTasksRoute,
   AuthenticatedAppTeamsRoute: AuthenticatedAppTeamsRoute,

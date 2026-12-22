@@ -85,7 +85,10 @@ import {
   territoriesQueryOptions,
 } from "@/hooks/use-leads";
 import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
-import { SecuredProjectsSummary } from "@/components/crm/secured-projects-summary";
+import { CompanySalesSummary } from "@/components/crm/company-sales-summary";
+import { TravelHistory, type MapTravel } from "@/components/crm/travel-history";
+import { crmRpc, crmTable, inTrackingHours, type CustomerLocation } from "@/lib/customer-workflows";
+import { useTrackingSettings } from "@/hooks/use-location-sharing";
 import { LockedInIndicator } from "@/components/crm/lead-lock-in";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadDetail } from "@/components/crm/lead-detail";
@@ -280,19 +283,42 @@ function MapPage() {
     return dates;
   }, [taskQ.data]);
 
+  const locationsQ = useQuery({
+    queryKey: ["crm-map-customer-locations"],
+    queryFn: async ({ signal }) => {
+      const rows: CustomerLocation[] = [];
+      for (let offset = 0; ; offset += 400) {
+        const { data, error } = await crmTable("crm_customer_locations")
+          .select("id,lead_id,name,latitude,longitude")
+          .eq("active", true)
+          .eq("is_primary", false)
+          .not("latitude", "is", null)
+          .order("id")
+          .range(offset, offset + 399)
+          .abortSignal(signal);
+        if (error) throw error;
+        rows.push(...((data ?? []) as CustomerLocation[]));
+        if ((data ?? []).length < 400) return rows;
+      }
+    },
+  });
+  const additionalLocations = useMemo(
+    () => new Map((locationsQ.data ?? []).map((location) => [location.lead_id, true])),
+    [locationsQ.data],
+  );
   const availableCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const lead of mapLeadRows ?? []) {
-      if (!hasMapPosition(lead)) continue;
+      if (!hasMapPosition(lead) && !additionalLocations.has(lead.id)) continue;
       const id = categoryKey(lead.company_category_id);
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     return counts;
-  }, [mapLeadRows]);
+  }, [mapLeadRows, additionalLocations]);
 
   // Drop selections that no longer have any accessible, mappable leads.
   useEffect(() => {
-    if (!leadsQ.isSuccess) return;
+    if (!leadsQ.isSuccess || !locationsQ.isFetched) return;
     setFilters((previous) => {
       if (!previous.categories?.length) return previous;
       const categories = previous.categories.filter((id) => availableCounts.has(id));
@@ -300,7 +326,7 @@ function MapPage() {
         ? previous
         : { ...previous, categories };
     });
-  }, [availableCounts, leadsQ.isSuccess]);
+  }, [availableCounts, leadsQ.isSuccess, locationsQ.isFetched]);
 
   const leads = useMemo(() => {
     const match = mapLeadPredicate(deferred, filterTime, followUpTasks);
@@ -318,7 +344,7 @@ function MapPage() {
     const matchesOwner = mapLeadPredicate(deferred, filterTime, followUpTasks, "ownerIds");
     const matchesTeam = mapLeadPredicate(deferred, filterTime, followUpTasks, "teamIds");
     for (const lead of mapLeadRows ?? []) {
-      if (!hasMapPosition(lead)) continue;
+      if (!hasMapPosition(lead) && !additionalLocations.has(lead.id)) continue;
       if (matchesCategory(lead)) {
         const id = categoryKey(lead.company_category_id);
         categories.set(id, (categories.get(id) ?? 0) + 1);
@@ -331,7 +357,7 @@ function MapPage() {
       }
     }
     return { categories, owners, teams };
-  }, [mapLeadRows, deferred, filterTime, followUpTasks]);
+  }, [mapLeadRows, deferred, filterTime, followUpTasks, additionalLocations]);
   const categoryOptions = useMemo(() => {
     const list = (categoriesQ.data ?? [])
       .filter((item) => availableCounts.has(item.id))
@@ -353,24 +379,46 @@ function MapPage() {
         ]
       : list;
   }, [categoriesQ.data, optionCounts.categories, availableCounts]);
-  const mapped = useMemo(() => leads.filter(hasMapPosition), [leads]);
-  const unmapped = useMemo(() => leads.filter((lead) => !hasMapPosition(lead)), [leads]);
-  const mapLeads = useMemo(
-    () =>
-      mapped.map((lead) => ({
-        id: lead.id,
-        name: lead.company_name?.trim() || lead.name,
-        lat: lead.latitude!,
-        lng: lead.longitude!,
-        status: lead.status,
-        priority: lead.priority,
-        lockedIn: activeLock(lead),
-        category: lead.company_category_id
-          ? categoryMetadata.get(lead.company_category_id)?.name
-          : "Uncategorized",
-      })),
-    [mapped, categoryMetadata],
+  const [travel, setTravel] = useState<MapTravel | null>(null);
+  const mapped = useMemo(
+    () => leads.filter((lead) => hasMapPosition(lead) || additionalLocations.has(lead.id)),
+    [leads, additionalLocations],
   );
+  const unmapped = useMemo(
+    () => leads.filter((lead) => !hasMapPosition(lead) && !additionalLocations.has(lead.id)),
+    [leads, additionalLocations],
+  );
+  const mapLeads = useMemo(() => {
+    const base = (lead: (typeof leads)[number]) => ({
+      name: lead.company_name?.trim() || lead.name,
+      status: lead.status,
+      priority: lead.priority,
+      lockedIn: activeLock(lead),
+      category: lead.company_category_id
+        ? categoryMetadata.get(lead.company_category_id)?.name
+        : "Uncategorized",
+    });
+    const byId = new Map(mapped.map((lead) => [lead.id, lead]));
+    return [
+      ...mapped
+        .filter(hasMapPosition)
+        .map((lead) => ({ ...base(lead), id: lead.id, lat: lead.latitude!, lng: lead.longitude! })),
+      ...(locationsQ.data ?? []).flatMap((location) => {
+        const lead = byId.get(location.lead_id);
+        if (!lead || location.latitude === null || location.longitude === null) return [];
+        return [
+          {
+            ...base(lead),
+            id: location.id,
+            customerId: lead.id,
+            name: `${base(lead).name} · ${location.name}`,
+            lat: location.latitude,
+            lng: location.longitude,
+          },
+        ];
+      }),
+    ];
+  }, [mapped, categoryMetadata, locationsQ.data]);
   const territories = useMemo(
     () =>
       (terrQ.data ?? [])
@@ -979,6 +1027,10 @@ function MapPage() {
         leadId={panel.id}
         compact
         onClose={closePanel}
+        onLocateCustomer={(lat, lng) => {
+          closePanel();
+          mapRef.current?.flyTo(lat, lng, 16);
+        }}
         onShowOnMap={(l) => {
           if (l.latitude != null && l.longitude != null)
             mapRef.current?.flyTo(l.latitude, l.longitude);
@@ -989,6 +1041,7 @@ function MapPage() {
         id={panel.id}
         onClose={closePanel}
         loc={employees.find((e) => e.id === panel.id)}
+        onShowRoute={setTravel}
       />
     ) : (
       <TerritoryPanel
@@ -1014,6 +1067,7 @@ function MapPage() {
                 center={center}
                 zoom={org?.settings?.map_default_zoom ?? 11}
                 leads={mapLeads}
+                travel={travel}
                 selectedLeadId={panel?.kind === "lead" ? panel.id : null}
                 territories={territories}
                 highlightedTerritoryId={
@@ -1042,7 +1096,10 @@ function MapPage() {
                 mode={mode}
                 onLeadClick={openLead}
                 onTerritoryClick={(id) => setPanel({ kind: "territory", id })}
-                onEmployeeClick={(id) => setPanel({ kind: "employee", id })}
+                onEmployeeClick={(id) => {
+                  setTravel(null);
+                  setPanel({ kind: "employee", id });
+                }}
                 onTaskClick={setSelectedTask}
                 onPick={(lat, lng) => {
                   setCoords({ lat, lng });
@@ -1083,17 +1140,18 @@ function MapPage() {
               </div>
               {mode === "browse" && (
                 <div className="pointer-events-auto max-w-full basis-full sm:basis-auto [&>section]:ml-auto">
-                  <SecuredProjectsSummary
-                    onLocate={(id, latitude, longitude) => {
-                      if (!visibleIds.has(id)) resetFilters();
-                      setLayers((previous) => ({ ...previous, leads: true }));
-                      openLead(id);
-                      mapRef.current?.flyTo(latitude, longitude, 16);
-                    }}
-                  />
+                  {me.isAdmin && <CompanySalesSummary />}
                 </div>
               )}
             </div>
+            {travel && (
+              <button
+                className="pointer-events-auto self-center rounded-md border bg-card px-2 py-1 text-xs"
+                onClick={() => setTravel(null)}
+              >
+                Clear travel route
+              </button>
+            )}
             <div className="flex min-h-0 flex-1 items-start justify-between gap-4">
               <div className="flex h-full min-h-0 flex-col items-start gap-2">
                 <div
@@ -1347,14 +1405,16 @@ function MapPage() {
       </div>
 
       {!sheetDetails && panel && (
-        <aside className="w-[420px] shrink-0 border-l bg-card">{panelContent}</aside>
+        <aside className="w-[min(50vw,680px)] min-w-[460px] max-w-[66vw] shrink-0 resize-x overflow-auto border-l bg-card">
+          {panelContent}
+        </aside>
       )}
       {sheetDetails && (
         <>
           <Sheet open={!!panel} onOpenChange={(o) => !o && closePanel()}>
             <SheetContent
               side="bottom"
-              className="h-[92dvh] overflow-hidden p-0 sm:ml-auto sm:h-dvh sm:w-[520px] sm:max-w-full [&>button]:hidden"
+              className="h-dvh overflow-hidden p-0 sm:ml-auto sm:h-dvh sm:w-[640px] sm:max-w-full [&>button]:hidden"
             >
               <SheetTitle className="sr-only">Details</SheetTitle>
               {panelContent}
@@ -1397,9 +1457,11 @@ function EmployeePanel({
   id,
   onClose,
   loc,
+  onShowRoute,
 }: {
   id: string;
   onClose: () => void;
+  onShowRoute: (route: MapTravel | null) => void;
   loc:
     | { recordedAt: string; stale: boolean; lat: number; lng: number; accuracy: number | null }
     | undefined;
@@ -1407,12 +1469,29 @@ function EmployeePanel({
   const { data: people = [] } = usePeople();
   const teams = useTeamsMap();
   const p = people.find((x) => x.id === id);
+  const { data: schedule } = useTrackingSettings();
+  const sharing = p?.location_sharing;
+  const today = useQuery({
+    queryKey: ["locations", "today", id],
+    queryFn: () =>
+      crmRpc<{
+        motion: string | null;
+        diagnostic: string | null;
+        stop_started_at: string | null;
+        meters: number;
+        confirmed_visits: number;
+      }>("crm_employee_location_today", { _employee: id }),
+  });
+
   return (
-    <div className="p-4">
+    <div className="h-full space-y-3 overflow-y-auto p-4">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <div>
           <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Employee</p>
-          <h2 className="text-lg font-semibold">{personName(p)}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <PersonAvatar person={p} />
+            {personName(p)}
+          </h2>
           <p className="text-sm capitalize text-muted-foreground">
             {p?.role} · {teams.get(p?.primary_team_id ?? "")?.name ?? "No team"}
           </p>
@@ -1421,6 +1500,23 @@ function EmployeePanel({
           <X />
         </Button>
       </div>
+      <p className="text-sm text-muted-foreground">
+        {!sharing
+          ? "Sharing disabled"
+          : schedule && !inTrackingHours(schedule)
+            ? "Outside working hours"
+            : today.data?.diagnostic === "permission_denied"
+              ? "Location permission denied"
+              : today.data?.diagnostic === "gps_unavailable"
+                ? "GPS unavailable"
+                : today.data?.diagnostic === "invalid_reading"
+                  ? "GPS reading rejected"
+                  : !loc
+                    ? "No recent GPS update"
+                    : loc.stale
+                      ? "Stale · Last known location"
+                      : "Location sharing active"}
+      </p>
       {loc && (
         <dl className="mt-4">
           <KV label="Last update">
@@ -1439,6 +1535,33 @@ function EmployeePanel({
           <KV label="Accuracy">{loc.accuracy ? `±${Math.round(loc.accuracy)} m` : "—"}</KV>
         </dl>
       )}
+      {today.data && (
+        <dl>
+          <KV label="Movement">
+            {(
+              {
+                stationary: "Stationary",
+                possibly_moving: "Possibly moving",
+                stale: "Stale",
+              } as Record<string, string>
+            )[today.data.motion ?? ""] ?? "Unknown"}
+          </KV>
+          {loc &&
+            !loc.stale &&
+            today.data.motion === "stationary" &&
+            today.data.stop_started_at && (
+              <KV label="At location">
+                <TimeAgo date={today.data.stop_started_at} />
+              </KV>
+            )}
+          <KV label="Estimated travel today">{(today.data.meters / 1000).toFixed(2)} km</KV>
+          <KV label="Confirmed visits today">{today.data.confirmed_visits}</KV>
+        </dl>
+      )}
+      <TravelHistory userId={id} onShow={onShowRoute} />
+      <Button size="sm" variant="outline" onClick={onClose}>
+        Return to map
+      </Button>
       <Button asChild variant="outline" className="mt-4 w-full">
         <Link to="/employees/$userId" params={{ userId: id }}>
           Open employee profile

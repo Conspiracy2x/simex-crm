@@ -4,6 +4,9 @@ import { categoryDb } from "./use-company-categories";
 import type { LeadPriority, LeadStatus, Tables } from "@/lib/crm";
 
 export type Lead = Tables<"leads"> & {
+  relationship_type?: string;
+  customer_since?: string | null;
+  products_of_interest?: string | null;
   company_category_id?: string | null;
   secured_value_text?: string | null;
   estimated_value_text?: string | null;
@@ -241,7 +244,7 @@ export type Territory = Awaited<
 
 export const latestLocationsQueryOptions = queryOptions({
   queryKey: ["locations", "latest"],
-  refetchInterval: 60_000,
+  refetchInterval: 30_000,
   queryFn: async () => {
     const { data, error } = await supabase.rpc("get_latest_locations");
     if (error) throw error;

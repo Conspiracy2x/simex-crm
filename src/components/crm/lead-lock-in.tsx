@@ -21,12 +21,20 @@ import { fmtDate } from "./common";
 
 type LockLead = Pick<Lead, "locked_in_value" | "locked_in_at" | "secured_value_text">;
 
-export function LockedInIndicator({ lead, date = false }: { lead: LockLead; date?: boolean }) {
+export function LockedInIndicator({
+  lead,
+  date = false,
+  showValue = true,
+}: {
+  lead: LockLead;
+  date?: boolean;
+  showValue?: boolean;
+}) {
   if (lead.locked_in_value == null) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-      <Lock className="size-3" aria-hidden="true" /> Locked In ·{" "}
-      {securedMoney(lead.secured_value_text)}
+      <Lock className="size-3" aria-hidden="true" /> Locked In
+      {showValue && ` · ${securedMoney(lead.secured_value_text)}`}
       {date && lead.locked_in_at ? ` · ${fmtDate(lead.locked_in_at)}` : ""}
     </span>
   );

@@ -1,45 +1,6 @@
 import { useEffect } from "react";
-import { queryOptions, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
-import type { Database } from "@/integrations/supabase/types";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-
-type ProjectFilters = Database["public"]["Functions"]["secured_projects"]["Args"];
-const projectSummary = z.object({
-  currency: z.literal("BDT"),
-  total: z.string(),
-  month: z.string(),
-  count: z.number(),
-  rows: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      company_name: z.string().nullable(),
-      progress: z.number(),
-      owner_id: z.string().nullable(),
-      team_id: z.string().nullable(),
-      latitude: z.number().nullable(),
-      longitude: z.number().nullable(),
-      locked_in_at: z.string().nullable(),
-      amount: z.string(),
-    }),
-  ),
-});
-
-export function securedProjectsOptions(
-  scope: { user: string; org: string },
-  filters: ProjectFilters = {},
-) {
-  return queryOptions({
-    queryKey: ["secured-projects", scope, filters],
-    refetchOnWindowFocus: "always",
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.rpc("secured_projects", filters).abortSignal(signal);
-      if (error) throw error;
-      return projectSummary.parse(data);
-    },
-  });
-}
 
 export function useSecuredProjectsRealtime(orgId: string) {
   const qc = useQueryClient();

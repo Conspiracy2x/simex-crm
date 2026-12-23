@@ -524,6 +524,141 @@ try {
       .permitted,
     true,
   );
+  await db.exec("RESET ROLE; GRANT SELECT ON public.leads TO authenticated");
+  const snapshot = () =>
+    one(`SELECT jsonb_build_object(
+    'orders',(SELECT count(*) FROM crm_sales_orders),
+    'items',(SELECT count(*) FROM crm_sales_items),
+    'historical',(SELECT count(*) FROM crm_historical_supplies),
+    'historical_items',(SELECT count(*) FROM crm_historical_supply_items),
+    'delivery',(SELECT count(*) FROM crm_deliveries),
+    'delivery_items',(SELECT count(*) FROM crm_delivery_items),
+    'approved',(SELECT coalesce(sum(total),0)::text FROM crm_sales_orders WHERE status='confirmed'),
+    'quantities',(SELECT jsonb_object_agg(unit,quantity) FROM (SELECT unit,sum(quantity)::text AS quantity FROM crm_sales_items GROUP BY unit) i),
+    'historical_quantities',(SELECT jsonb_object_agg(unit,quantity) FROM (SELECT unit,sum(quantity)::text AS quantity FROM crm_historical_supply_items GROUP BY unit) i)
+  ) AS result`);
+  const oldData = await snapshot();
+  await db.exec(await sql("../../supabase/migrations/20261223063859_simplify_sales_recording.sql"));
+  assert.deepEqual(await snapshot(), oldData);
+  console.log("Simplification migration reconciliation:", JSON.stringify(oldData.result));
+  await actor(employee);
+  const normal = { lead_id: lead, sales_date: "2026-10-15", request_id: id(98) };
+  const manualItem = {
+    category_id: newCategory,
+    product_name: "Made-to-measure pipe",
+    quantity: "5.5",
+    unit: "metres",
+    value: "500.25",
+  };
+  const secondLine = {
+    ...manualItem,
+    category_id: category,
+    product_name: "Accessory",
+    quantity: "2",
+    unit: "Piece",
+    value: "12.40",
+  };
+  const simple = await call("crm_save_simple_sale", [
+    null,
+    normal,
+    [manualItem, secondLine],
+    "draft",
+  ]);
+  assert.equal(
+    await call("crm_save_simple_sale", [null, normal, [manualItem, secondLine], "draft"]),
+    simple,
+  );
+  assert.equal(
+    (await one("SELECT total::text AS total FROM crm_sales_orders WHERE id=$1", [simple])).total,
+    "512.65",
+  );
+  assert.equal(
+    (
+      await one(
+        "SELECT count(*)::int AS n FROM crm_sales_items WHERE order_id=$1 AND product_id IS NULL AND unit_price IS NULL",
+        [simple],
+      )
+    ).n,
+    2,
+  );
+  assert.equal((await call("crm_sales_feed", [{ id: simple }])).rows[0].items.length, 2);
+  await assert.rejects(
+    call("crm_save_simple_sale", [
+      null,
+      { ...normal, request_id: id(100) },
+      [{ ...manualItem, value: null }],
+      "draft",
+    ]),
+  );
+  await assert.rejects(call("crm_save_delivery", [sale, null, {}, []]), { code: "42501" });
+  await assert.rejects(call("crm_transition_sale", [simple, "confirm"]), { code: "42501" });
+  await call("crm_transition_sale", [simple, "submit"]);
+  await actor(manager);
+  await call("crm_transition_sale", [simple, "return", "Check value"]);
+  await actor(employee);
+  const revision = (await call("crm_sales_feed", [{ id: simple }])).rows[0];
+  const corrected = revision.items.map((line) => ({ ...line, value: line.value }));
+  await call("crm_save_simple_sale", [
+    simple,
+    { ...normal, expected_updated_at: revision.updated_at },
+    corrected,
+    "submit",
+  ]);
+  await assert.rejects(
+    call("crm_save_simple_sale", [
+      simple,
+      { ...normal, expected_updated_at: revision.updated_at },
+      corrected,
+      "draft",
+    ]),
+    { code: "42501" },
+  );
+  await actor(manager);
+  await call("crm_transition_sale", [simple, "confirm"]);
+  await assert.rejects(call("crm_transition_sale", [simple, "confirm"]), { code: "42501" });
+  assert.equal((await call("crm_sales_feed", [{ id: simple }])).rows[0].approved_by, manager);
+  await actor(dev);
+  const totalsWithSimple = await call("crm_company_sales_periods", []);
+  assert.equal(
+    Number((Number(totalsWithSimple[0].total) - Number(oldData.result.approved)).toFixed(2)),
+    512.65,
+  );
+  const revisedBreakdown = await call("crm_company_sales_breakdown", [null, null]);
+  assert.equal(revisedBreakdown.total, totalsWithSimple[0].total);
+  assert.equal(
+    Number(revisedBreakdown.categories.reduce((sum, row) => sum + Number(row.total), 0).toFixed(2)),
+    Number(revisedBreakdown.total),
+  );
+  const oldMonthBreakdown = await call("crm_company_sales_breakdown", ["2026-10-01", "2026-11-01"]);
+  assert(oldMonthBreakdown.rows.some((row) => row.id === simple));
+  const unknowns = await call("crm_save_simple_sale", [
+    null,
+    { ...normal, request_id: id(99), historical: true },
+    [{ ...manualItem, value: null }],
+    "confirm",
+  ]);
+  const unknownRow = (await call("crm_sales_feed", [{ id: unknowns }])).rows[0];
+  assert.equal(unknownRow.total, null);
+  assert.equal(unknownRow.items[0].value, null);
+  assert.deepEqual(await call("crm_company_sales_periods", []), totalsWithSimple);
+  const products = await call("crm_customer_products_sold", [lead]);
+  assert(products.units.some((row) => row.unit === "metres" && Number(row.quantity) >= 24.5));
+  assert(products.units.some((row) => row.unit === "Piece" && Number(row.quantity) === 2));
+  await actor(employee);
+  assert.equal((await call("crm_sales_feed", [{ id: unknowns }])).rows[0].recorded_by, dev);
+  await assert.rejects(call("crm_transition_sale", [unknowns, "cancel", "Unauthorized"]), {
+    code: "42501",
+  });
+  await assert.rejects(call("crm_company_sales_periods", []), { code: "42501" });
+  await actor(outside);
+  assert.equal((await call("crm_sales_feed", [{ id: unknowns }])).count, 0);
+  assert.equal((await call("crm_customer_products_sold", [lead])).records, 0);
+  await actor(dev);
+  await call("crm_transition_sale", [simple, "cancel", "Incorrect entry"]);
+  assert.equal((await call("crm_company_sales_periods", []))[0].total, oldData.result.approved);
+  console.log(
+    "Simplified sales passed: additive reconciliation, manual items, workflow, historical nulls, scoped permissions and BDT aggregation.",
+  );
   console.log(
     "Customer workflows passed: sales and delivery permissions, exact breakdown totals, GPS, visits, historical supply isolation and approval, physical meetings, and logo access.",
   );

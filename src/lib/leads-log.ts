@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { securedMoney } from "@/lib/secured-money";
 
 export const leadsLogCategories = {
   created: "New leads",
@@ -165,7 +164,8 @@ export function activityValue(
   team: (id: string) => string | undefined,
 ) {
   if (value == null || value === "") return "—";
-  if (field === "estimated_value" || field === "value") return securedMoney(value);
+  if (["estimated_value", "locked_in_value", "value"].includes(field))
+    return "See customer details";
   if (field === "progress") return `${value}%`;
   if (["owner_id", "user_id", "assigned_to"].includes(field))
     return employee(value) || "Employee unavailable";

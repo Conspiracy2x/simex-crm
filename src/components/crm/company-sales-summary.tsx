@@ -70,7 +70,7 @@ export function CompanySalesSummary() {
           </strong>
           {period && (
             <p className="text-[10px] text-muted-foreground">
-              {periodLabel(period.start_on, true)} · {period.orders} orders · {period.customers}{" "}
+              {periodLabel(period.start_on, true)} · {period.orders} sales · {period.customers}{" "}
               customers
             </p>
           )}

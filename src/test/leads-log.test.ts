@@ -11,7 +11,7 @@ describe("Leads Log display", () => {
   it("keeps before-and-after values readable and financial amounts exact", () => {
     const name = (id: string) => ({ one: "Employee A", two: "Employee B" })[id as "one" | "two"];
     expect(activityValue("progress", "40", name, name)).toBe("40%");
-    expect(activityValue("estimated_value", "3000000.01", name, name)).toBe("৳ 30,00,000.01");
+    expect(activityValue("estimated_value", "3000000.01", name, name)).toBe("See customer details");
     expect(activityValue("owner_id", "one", name, name)).toBe("Employee A");
     expect(activityValue("owner_id", "two", name, name)).toBe("Employee B");
     expect(activityValue("owner_id", null, name, name)).toBe("—");

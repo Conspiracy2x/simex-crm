@@ -28,3 +28,21 @@ export function passwordLinkClient() {
   });
   return client;
 }
+
+// Auth JS emits PASSWORD_RECOVERY when verifyOtp verifies a recovery token hash. Handle it
+// only on the password-link client so it cannot trigger normal account navigation.
+export async function verifyRecoveryLink(tokenHash: string) {
+  const { auth } = passwordLinkClient();
+  let recoveryConfirmed = false;
+  const {
+    data: { subscription },
+  } = auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY" && session) recoveryConfirmed = true;
+  });
+  try {
+    const { data, error } = await auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+    return { verified: recoveryConfirmed && !!data.session && !error, error };
+  } finally {
+    subscription.unsubscribe();
+  }
+}

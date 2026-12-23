@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { AuthLayout } from "@/components/crm/brand";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { passwordLinkClient } from "@/integrations/supabase/password-link-client";
+import {
+  passwordLinkClient,
+  verifyRecoveryLink,
+} from "@/integrations/supabase/password-link-client";
 import { clearPasswordLinkUrl, resetConnectionMessage } from "@/lib/password-recovery";
 
 export const Route = createFileRoute("/auth-callback")({
@@ -68,17 +71,24 @@ function AuthCallback() {
 
     // The email link is consumed only after the user presses the button.
     try {
-      const client = link.type === "email" ? supabase : passwordLinkClient();
-      const { data, error } = await client.auth.verifyOtp({
-        token_hash: link.tokenHash,
-        type: link.type,
-      });
-      if (!error && data.session) {
+      let result;
+      if (link.type === "recovery") {
+        result = await verifyRecoveryLink(link.tokenHash);
+      } else {
+        const client = link.type === "email" ? supabase : passwordLinkClient();
+        const { data, error } = await client.auth.verifyOtp({
+          token_hash: link.tokenHash,
+          type: link.type,
+        });
+        result = { verified: !error && !!data.session, error };
+      }
+      if (result.verified) {
         if (link.type === "email") window.location.replace(action.destination);
         else await navigate({ to: "/reset-password", replace: true });
         return;
       }
-      if (error && (!error.status || error.status >= 500)) setFailure(resetConnectionMessage);
+      if (result.error && (!result.error.status || result.error.status >= 500))
+        setFailure(resetConnectionMessage);
     } catch {
       setFailure(resetConnectionMessage);
     }

@@ -1,5 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { passwordLinkClient } from "@/integrations/supabase/password-link-client";
 import {
@@ -22,6 +23,7 @@ export const Route = createFileRoute("/reset-password")({
 });
 
 function ResetPassword() {
+  const navigate = useNavigate();
   const [redirect] = useState(() =>
     readPasswordRedirect(window.location.search, window.location.hash),
   );
@@ -79,6 +81,8 @@ function ResetPassword() {
       // Revoke only the temporary recovery session.
       await auth.signOut({ scope: "local" }).catch(() => undefined);
       setState("success");
+      toast.success("Password updated. Sign in with your new password.");
+      void navigate({ to: "/auth", replace: true });
     } catch {
       setProblem(resetConnectionMessage);
     } finally {

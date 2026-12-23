@@ -53,8 +53,9 @@
    configured Site URL, so it does not need an additional Supabase redirect entry. The existing
    branded recovery HTML can be used as-is. If the dashboard uses a different recovery template,
    copy this file after the compatible app is deployed. Use the branded template for cross-browser
-   recovery. A legacy default-template implicit recovery link can still enter through
-   `/reset-password`; a code-based link from a different setup requires a fresh email.
+   recovery. A legacy implicit recovery link opens `/reset-password` even if Supabase sends
+   it to the CRM home page. Correct the redirect allow list so new default-template links
+   land directly on the reset form. A code-based link from a different setup requires a fresh email.
 
    In **Authentication → SMTP Settings**, set the sender name to **SIMEX CRM** using the
    existing verified SMTP sender address and provider. If custom SMTP is not configured, connect a

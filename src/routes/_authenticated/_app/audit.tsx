@@ -50,6 +50,18 @@ const ENTITY_TYPES = [
   "organization_settings",
 ];
 
+function auditPayload(value: unknown, hideProjectValues: boolean) {
+  return JSON.stringify(
+    value,
+    (key, field: unknown) =>
+      hideProjectValues &&
+      ["estimated_value", "locked_in_value", "secured_value_text", "value"].includes(key)
+        ? "See customer details"
+        : field,
+    2,
+  );
+}
+
 function Audit() {
   const me = useMe();
   const { data: people = [] } = usePeople();
@@ -209,13 +221,13 @@ function Audit() {
                             <div>
                               <p className="mb-1 text-xs font-semibold">Before</p>
                               <pre className="max-h-64 overflow-auto rounded-md bg-card p-2 font-mono text-xs">
-                                {JSON.stringify(r.old_values, null, 2) ?? "—"}
+                                {auditPayload(r.old_values, r.entity_type === "lead") ?? "—"}
                               </pre>
                             </div>
                             <div>
                               <p className="mb-1 text-xs font-semibold">After</p>
                               <pre className="max-h-64 overflow-auto rounded-md bg-card p-2 font-mono text-xs">
-                                {JSON.stringify(r.new_values, null, 2) ?? "—"}
+                                {auditPayload(r.new_values, r.entity_type === "lead") ?? "—"}
                               </pre>
                             </div>
                           </div>

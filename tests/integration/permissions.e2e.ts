@@ -51,6 +51,8 @@ async function client(email: string) {
 }
 
 const leadIds: string[] = [];
+let testSale = "",
+  testCategory = "";
 let teamNorth = "",
   hq = "",
   terrId = "",
@@ -235,6 +237,44 @@ try {
   ok(
     (await E1.from("leads").select("id").eq("id", lead)).data?.length === 1,
     "collaborator regains read access",
+  );
+  const salesCategory = await M.rpc("crm_configure_category", {
+    _id: null,
+    _data: { name: tag, units: ["Piece"] },
+  });
+  if (salesCategory.error) throw salesCategory.error;
+  testCategory = salesCategory.data;
+  const manualSale = await E2.rpc("crm_save_simple_sale", {
+    _id: null,
+    _data: { lead_id: lead, sales_date: "2026-11-01", request_id: crypto.randomUUID() },
+    _items: [
+      {
+        category_id: testCategory,
+        product_name: "Permission fixture",
+        quantity: "1",
+        unit: "Piece",
+        value: "15.75",
+      },
+    ],
+    _action: "submit",
+  });
+  if (manualSale.error) throw manualSale.error;
+  testSale = manualSale.data;
+  const visibleSale = await E1.rpc("crm_sales_feed", { _filters: { id: testSale } });
+  ok(visibleSale.data?.count === 1, "collaborator sees sale recorded by another employee");
+  const inaccessibleSale = await E3.rpc("crm_sales_feed", { _filters: { id: testSale } });
+  ok(inaccessibleSale.data?.count === 0, "inaccessible customer sales are excluded");
+  ok(
+    !!(await E1.rpc("crm_transition_sale", { _id: testSale, _action: "confirm" })).error,
+    "sale visibility does not grant approval",
+  );
+  ok(
+    !!(await E1.rpc("crm_company_sales_periods")).error,
+    "employee cannot read company sales totals",
+  );
+  ok(
+    !(await M.rpc("crm_transition_sale", { _id: testSale, _action: "confirm" })).error,
+    "in-scope manager approves sale",
   );
   const viewEdit = await E1.from("leads").update({ description: "hack" }).eq("id", lead).select();
   ok((viewEdit.data ?? []).length === 0, "viewer cannot edit");
@@ -675,6 +715,8 @@ try {
   console.error("CRASH", e);
 } finally {
   // cleanup test data
+  if (testSale) await admin.from("crm_sales_orders").delete().eq("id", testSale);
+  if (testCategory) await admin.from("crm_product_categories").delete().eq("id", testCategory);
   if (leadIds.length) await admin.from("leads").delete().in("id", leadIds);
   if (terrId) await admin.from("territories").delete().eq("id", terrId);
   if (otherTerrId) await admin.from("territories").delete().eq("id", otherTerrId);

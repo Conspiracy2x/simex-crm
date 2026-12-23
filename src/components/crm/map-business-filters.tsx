@@ -1,11 +1,4 @@
-import {
-  CalendarClock,
-  ChartNoAxesCombined,
-  Flag,
-  ListFilter,
-  UserRoundX,
-  Wallet,
-} from "lucide-react";
+import { CalendarClock, ChartNoAxesCombined, Flag, ListFilter, UserRoundX } from "lucide-react";
 import {
   FOLLOW_UP_WINDOWS,
   PROGRESS_RANGES,
@@ -15,7 +8,6 @@ import {
 import { LEAD_STATUSES } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 
 type Props = { filters: MapLeadFilters; update: (patch: Partial<MapLeadFilters>) => void };
 
@@ -88,34 +80,6 @@ export function BusinessRanges({
         selected={filters.followUps}
         onToggle={(item) => update({ followUps: toggleChoice(filters.followUps, item) })}
       />
-      <fieldset>
-        <legend className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
-          <Wallet className="size-3.5" /> Project value (৳)
-        </legend>
-        <div className="grid grid-cols-2 gap-2">
-          <Input
-            aria-label="Minimum project value"
-            placeholder="Minimum"
-            type="number"
-            min="0"
-            value={filters.minValue ?? ""}
-            onChange={(e) => update({ minValue: e.target.value })}
-          />
-          <Input
-            aria-label="Maximum project value"
-            placeholder="Maximum"
-            type="number"
-            min="0"
-            value={filters.maxValue ?? ""}
-            onChange={(e) => update({ maxValue: e.target.value })}
-          />
-        </div>
-        {!!filters.minValue &&
-          !!filters.maxValue &&
-          Number(filters.minValue) > Number(filters.maxValue) && (
-            <p className="mt-1.5 text-xs text-destructive">Minimum exceeds maximum.</p>
-          )}
-      </fieldset>
       {includeStatuses && (
         <Choices
           label="Lead status"

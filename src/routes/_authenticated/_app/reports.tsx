@@ -34,13 +34,7 @@ import {
 } from "@/components/ui/table";
 import { useMe } from "@/hooks/use-me";
 import { useTeams } from "@/hooks/use-directory";
-import {
-  LEAD_STATUSES,
-  formatMoney,
-  priorityLabel,
-  type LeadPriority,
-  type LeadStatus,
-} from "@/lib/crm";
+import { LEAD_STATUSES, priorityLabel, type LeadPriority, type LeadStatus } from "@/lib/crm";
 
 export const Route = createFileRoute("/_authenticated/_app/reports")({
   head: () => ({
@@ -70,8 +64,6 @@ type Summary = {
   qualified: number;
   won: number;
   lost: number;
-  pipeline_value: number;
-  won_value: number;
   active_employees: number;
   tasks_completed: number;
   tasks_overdue: number;
@@ -176,8 +168,6 @@ function Reports() {
                   ["Won", d.won],
                   ["Lost", d.lost],
                   ["Win rate", rate(d.won, d.lost)],
-                  ["Pipeline value", formatMoney(d.pipeline_value)],
-                  ["Won value", formatMoney(d.won_value)],
                   ["Active employees", d.active_employees],
                   ["Tasks completed", d.tasks_completed],
                   ["Tasks overdue", d.tasks_overdue],

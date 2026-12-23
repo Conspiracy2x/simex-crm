@@ -1,7 +1,7 @@
 import { CustomerAchievements } from "./customer-achievements";
-import { CustomerSupplies } from "./customer-supplies";
+import { ProductsSold } from "./customer-supplies";
 import { useCustomerLogos } from "@/lib/customer-logos";
-import { CustomerBusiness, CustomerLocations } from "./customer-workspace";
+import { CustomerLocations } from "./customer-workspace";
 import { LeadHeading } from "./lead-heading";
 import { LeadLockIn } from "./lead-lock-in";
 import { LeadActionsMenu, type LeadAction } from "./lead-actions-menu";
@@ -77,9 +77,7 @@ import { LeadFormDialog } from "./lead-form";
 import { TaskDialog, type Task } from "./task-dialog";
 
 const customerSections = [
-  ["business", "Overview"],
-  ["sales", "Sales"],
-  ["deliveries", "Supplies"],
+  ["sales", "Products Sold"],
   ["visits", "Achievements"],
   ["overview", "Company"],
   ["locations", "Locations"],
@@ -203,7 +201,7 @@ function LeadDetailInner({
   const [editTask, setEditTask] = useState<Task | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sectionNav = useRef<HTMLElement>(null);
-  const [currentSection, setCurrentSection] = useState("business");
+  const [currentSection, setCurrentSection] = useState("sales");
   function scrollToSection(id: string) {
     const root = scrollRef.current;
     const section = root?.querySelector<HTMLElement>(`#${id}`);
@@ -437,46 +435,14 @@ function LeadDetailInner({
         )}
         <section
           data-customer-section
-          id="business"
-          aria-labelledby="business-title"
-          className="min-w-0 space-y-3 border-b pb-5"
-        >
-          <h2 id="business-title" className="text-base font-semibold">
-            Business overview
-          </h2>
-          <CustomerBusiness
-            leadId={lead.id}
-            projectValue={lead.estimated_value}
-            section="overview"
-            canAddSale={canContribute}
-          />
-        </section>
-        <section
-          data-customer-section
           id="sales"
           aria-labelledby="sales-title"
           className="min-w-0 space-y-3 border-b pb-5"
         >
           <h2 id="sales-title" className="text-base font-semibold">
-            Sales
+            Products Sold
           </h2>
-          <CustomerBusiness
-            leadId={lead.id}
-            projectValue={lead.estimated_value}
-            section="sales"
-            canAddSale={canContribute}
-          />
-        </section>
-        <section
-          data-customer-section
-          id="deliveries"
-          aria-labelledby="deliveries-title"
-          className="min-w-0 space-y-3 border-b pb-5"
-        >
-          <h2 id="deliveries-title" className="text-base font-semibold">
-            Supplied Products & Deliveries
-          </h2>
-          <CustomerSupplies
+          <ProductsSold
             leadId={lead.id}
             name={lead.company_name?.trim() || lead.name}
             canContribute={canContribute}
@@ -691,11 +657,6 @@ function LeadDetailInner({
               <LeadLockIn lead={lead} editable={canEdit} manager={isMgr} />
             </div>
           </details>
-          <CustomerBusiness
-            leadId={lead.id}
-            projectValue={lead.estimated_value}
-            section="project"
-          />
         </section>
         <section
           data-customer-section

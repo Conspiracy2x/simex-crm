@@ -4,7 +4,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
 import { LockedInIndicator } from "@/components/crm/lead-lock-in";
-import { SecuredProjectsSummary } from "@/components/crm/secured-projects-summary";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadProgress } from "@/components/crm/lead-progress";
 import { PersonIdentity } from "@/components/crm/person-avatar";
@@ -56,7 +55,7 @@ import {
 } from "@/hooks/use-leads";
 import { usePeopleMap, useTeamsMap, personName } from "@/hooks/use-directory";
 import { useMe } from "@/hooks/use-me";
-import { PRIORITIES, leadCode, statusMeta, type LeadPriority, formatMoney } from "@/lib/crm";
+import { PRIORITIES, leadCode, statusMeta, type LeadPriority } from "@/lib/crm";
 
 export const Route = createFileRoute("/_authenticated/_app/leads/")({
   head: () => ({
@@ -134,7 +133,6 @@ function LeadsPage() {
       owner: l.owner_id ? personName(people.get(l.owner_id)) : "",
       next_follow_up: l.next_follow_up_at,
       project_type: l.project_type,
-      estimated_value: l.estimated_value,
       boq_status: l.boq_status,
       created_at: l.created_at,
     }));
@@ -168,7 +166,6 @@ function LeadsPage() {
         }
       />
       <PageBody className="space-y-4">
-        <SecuredProjectsSummary />
         <div className="flex flex-wrap gap-2">
           <select
             aria-label="Filter leads by lock-in status"
@@ -187,16 +184,15 @@ function LeadsPage() {
             <option value="unlocked">Unlocked leads</option>
           </select>
           <select
-            aria-label="Sort leads by secured value or date"
+            aria-label="Sort leads by lock-in date"
             className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={sort.col === "locked_in_value" || sort.col === "locked_in_at" ? sort.col : ""}
+            value={sort.col === "locked_in_at" ? sort.col : ""}
             onChange={(event) => {
               setPage(0);
               setSort({ col: event.target.value || "updated_at", asc: false });
             }}
           >
             <option value="">Default lead ordering</option>
-            <option value="locked_in_value">Highest secured value</option>
             <option value="locked_in_at">Newest lock-in</option>
           </select>
         </div>
@@ -247,7 +243,7 @@ function LeadsPage() {
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                       <div className="min-w-0">
                         <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
-                        <LockedInIndicator lead={l} date />
+                        <LockedInIndicator lead={l} date showValue={false} />
                         <p className="mt-1 text-xs text-muted-foreground">
                           {leadCode(l.lead_number)}
                         </p>
@@ -269,10 +265,6 @@ function LeadsPage() {
                       ) : (
                         <span className="text-warning">Unassigned</span>
                       )}
-                    </div>
-                    <div>
-                      <p className="mb-1 text-xs text-muted-foreground">Estimated value</p>
-                      {formatMoney(l.estimated_value)}
                     </div>
                     <div>
                       <p className="text-xs text-muted-foreground">Team</p>
@@ -299,7 +291,6 @@ function LeadsPage() {
                       ["priority", "Priority"],
                       [null, "Owner"],
                       [null, "Team"],
-                      ["estimated_value", "Value"],
                       [null, "Progress"],
                       ["next_follow_up_at", "Follow-up"],
                       ["updated_at", "Updated"],
@@ -355,7 +346,7 @@ function LeadsPage() {
                         <div className="flex items-center gap-2">
                           <div className="min-w-0 max-w-64">
                             <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
-                            <LockedInIndicator lead={l} date />
+                            <LockedInIndicator lead={l} date showValue={false} />
                             <p className="font-mono text-xs text-muted-foreground">
                               {leadCode(l.lead_number)}
                             </p>
@@ -383,9 +374,6 @@ function LeadsPage() {
                       </TableCell>
                       <TableCell className="text-sm">
                         {teams.get(l.team_id ?? "")?.name ?? "—"}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm">
-                        {formatMoney(l.estimated_value)}
                       </TableCell>
                       <TableCell>
                         <LeadProgress lead={l} />

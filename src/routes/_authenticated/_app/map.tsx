@@ -869,7 +869,7 @@ function MapPage() {
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                     <div>
                       <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
-                      <LockedInIndicator lead={l} />
+                      <LockedInIndicator lead={l} showValue={false} />
                     </div>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                       {leadCode(l.lead_number)}

@@ -1,3 +1,4 @@
+import type { DailyTaskScope } from "@/lib/daily-task-progress";
 import type { MapLayers } from "@/components/map/types";
 import type { MapLeadFilters } from "@/lib/map-lead-filters";
 import { DEFAULT_MAP_LAYERS } from "@/lib/map-layer-rules";
@@ -7,6 +8,7 @@ export type MapPreferences = {
   layers: MapLayers;
   style: MapStyle;
   filtersOpen: boolean;
+  taskScope?: DailyTaskScope;
   mobileControlsOpen: boolean;
   filters: Pick<MapLeadFilters, "categories" | "teamIds" | "ownerIds">;
 };
@@ -53,6 +55,7 @@ export function readMapPreferences(storage: PreferenceStorage, key: string): Map
       layers,
       style: saved["style"] === "hot" ? "hot" : "org",
       filtersOpen: saved["filtersOpen"] === true,
+      ...(saved["taskScope"] === "managed" ? { taskScope: "managed" as const } : {}),
       mobileControlsOpen: saved["mobileControlsOpen"] === true,
       filters: {
         categories: ids(filters["categories"]),
@@ -70,13 +73,14 @@ export function saveMapPreferences(
   key: string,
   preferences: MapPreferences,
 ) {
-  const { layers, style, filtersOpen, mobileControlsOpen, filters } = preferences;
+  const { layers, style, filtersOpen, mobileControlsOpen, filters, taskScope } = preferences;
   const { categories, teamIds, ownerIds } = filters;
   const saved = {
     version: 1,
     layers,
     style,
     filtersOpen,
+    ...(taskScope === "managed" ? { taskScope } : {}),
     mobileControlsOpen,
     filters: {
       categories: ids(categories),
@@ -87,6 +91,7 @@ export function saveMapPreferences(
   try {
     const isDefault =
       !filtersOpen &&
+      taskScope !== "managed" &&
       !mobileControlsOpen &&
       style === DEFAULT_MAP_PREFERENCES.style &&
       !Object.values(saved.filters).some((ids) => ids.length) &&

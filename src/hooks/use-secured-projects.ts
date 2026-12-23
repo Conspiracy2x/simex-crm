@@ -32,11 +32,12 @@ export function useSecuredProjectsRealtime(orgId: string) {
       })
       .on("broadcast", { event: "map_tasks_changed" }, () => {
         void qc.invalidateQueries({ queryKey: ["map-tasks"] });
+        void qc.invalidateQueries({ queryKey: ["tasks"] });
       })
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
         refresh();
-        for (const key of ["people", "teams", "company-categories"]) {
+        for (const key of ["people", "teams", "company-categories", "map-tasks"]) {
           void qc.invalidateQueries({ queryKey: [key] });
         }
       });

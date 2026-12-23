@@ -5,9 +5,9 @@ export const PROGRESS_RANGES = ["0–25", "26–50", "51–75", "76–99", "100"
 export const FOLLOW_UP_WINDOWS = ["Overdue", "Due today", "Upcoming"] as const;
 
 export type MapLeadFilters = Omit<LeadFilters, "teamId" | "ownerId"> & {
-  teamIds?: string[];
-  ownerIds?: string[];
-  categories?: string[];
+  teamIds?: string[] | undefined;
+  ownerIds?: string[] | undefined;
+  categories?: string[] | undefined;
   recent?: boolean;
   progress?: (typeof PROGRESS_RANGES)[number][];
   minValue?: string;

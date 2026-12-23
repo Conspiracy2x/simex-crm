@@ -48,6 +48,17 @@ describe("travel reconstruction", () => {
     expect(travel.distance).toBe(0);
     expect(distanceMeters(a, c)).toBeGreaterThan(5000);
   });
+  it("removes GPS jitter, retains gradual travel, and does not bridge invalid readings", () => {
+    const start = point(0, 23.7, 90.4);
+    const jitter = point(1, 23.7001, 90.4);
+    const slow = point(2, 23.7002, 90.4);
+    const moved = point(3, 23.7004, 90.4);
+    const invalid = point(4, 91, 90.4);
+    const next = point(5, 23.71, 90.4);
+    const travel = analyzeTravel([start, jitter, slow, moved, invalid, next], 5, 20);
+    expect(travel.routeSegments).toEqual([[start, moved], [next]]);
+    expect(travel.distance).toBeCloseTo(distanceMeters(start, moved));
+  });
   it("ends a stop at the last stationary fix and respects persisted gaps", () => {
     const start = point(0, 23.7, 90.4);
     const lastStationary = point(5, 23.7, 90.4);

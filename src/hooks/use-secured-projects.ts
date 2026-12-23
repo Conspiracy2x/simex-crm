@@ -17,6 +17,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
       clearTimeout(timer);
       for (const key of keys) void qc.resetQueries({ queryKey: [key] });
       void qc.resetQueries({ queryKey: ["leads-log"] });
+      void qc.resetQueries({ queryKey: ["locations", "latest"] });
       for (const key of ["me", "people", "teams", "company-categories", "map-tasks"]) {
         void qc.resetQueries({ queryKey: [key] });
       }

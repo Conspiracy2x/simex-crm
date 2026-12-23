@@ -1,8 +1,10 @@
+import { CategoryEditor, ProductEditor } from "@/components/crm/catalog-editors";
+import { useSalesCatalog } from "@/hooks/use-sales-catalog";
 import { toast } from "sonner";
 import { HistoricalSupplyRecords } from "@/components/crm/customer-supplies";
 import { downloadWorkbook } from "@/lib/crm-excel";
 import { Lookup, OrderEditor, SaleDetails } from "@/components/crm/sales-editors";
-import { statusLabel, useWorkflowMutation } from "@/hooks/use-sales-workflow";
+import { statusLabel } from "@/hooks/use-sales-workflow";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +15,6 @@ import { useMe } from "@/hooks/use-me";
 import { personName, usePeopleMap, useTeamsMap } from "@/hooks/use-directory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -60,25 +61,7 @@ function SalesWorkspace() {
   const [orderNo, setOrderNo] = useState("");
   const [ascending, setAscending] = useState(false);
   const [filter, setFilter] = useState<Record<string, string>>({ lead: search.customer ?? "" });
-  const categories = useQuery({
-    queryKey: ["crm-categories"],
-    queryFn: async () => {
-      const { data, error } = await crmTable("crm_product_categories")
-        .select("*")
-        .order("display_order")
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as ProductCategory[];
-    },
-  });
-  const products = useQuery({
-    queryKey: ["crm-products"],
-    queryFn: async () => {
-      const { data, error } = await crmTable("crm_products").select("*").order("name");
-      if (error) throw error;
-      return (data ?? []) as Product[];
-    },
-  });
+  const { products, categories } = useSalesCatalog();
   const leads = useQuery({
     queryKey: ["crm-sales-customer-directory"],
     queryFn: async () => {
@@ -463,8 +446,6 @@ function SalesWorkspace() {
           <HistoricalSupplyRecords
             {...(search.customer ? { leadId: search.customer } : {})}
             customers={customers}
-            products={catalog}
-            categories={categories.data ?? []}
           />
         )}
         {tab === "Import and export" && (
@@ -513,8 +494,6 @@ function SalesWorkspace() {
           sale={editing === "new" ? null : editing}
           customer={search.customer ?? ""}
           customers={customers}
-          products={catalog}
-          categories={categories.data ?? []}
           employees={[...people.values()]
             .filter(
               (p) =>
@@ -650,218 +629,5 @@ function CatalogList({
         </div>
       )}
     </div>
-  );
-}
-
-function CategoryEditor({
-  category,
-  close,
-}: {
-  category: ProductCategory | null;
-  close: () => void;
-}) {
-  const { busy, run } = useWorkflowMutation();
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o && !busy) close();
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{category ? "Edit category" : "Add category"}</DialogTitle>
-          <DialogDescription>
-            Define the specifications available to products in this category.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const f = new FormData(event.currentTarget);
-            void run(
-              "crm_configure_category",
-              {
-                _id: category?.id ?? null,
-                _data: {
-                  ...Object.fromEntries(f),
-                  active: f.get("active") === "on",
-                  keys: String(f.get("keys"))
-                    .split(",")
-                    .map((k) => k.trim())
-                    .filter(Boolean),
-                  units: String(f.get("units"))
-                    .split(",")
-                    .map((u) => u.trim())
-                    .filter(Boolean),
-                },
-              },
-              close,
-            );
-          }}
-        >
-          <FormField label="Name">
-            <Input name="name" defaultValue={category?.name} required />
-          </FormField>
-          <FormField label="Specification names, separated by commas">
-            <Input name="keys" defaultValue={category?.specification_keys.join(", ")} />
-          </FormField>
-          <FormField label="Description">
-            <Textarea
-              name="description"
-              maxLength={2000}
-              defaultValue={category?.description ?? ""}
-            />
-          </FormField>
-          <FormField label="Supported units, separated by commas">
-            <Input name="units" defaultValue={category?.units?.join(", ") ?? ""} />
-          </FormField>
-          <div className="grid grid-cols-2 gap-2">
-            <FormField label="Icon">
-              <select className={compactSelect} name="icon" defaultValue={category?.icon ?? ""}>
-                <option value="">Default</option>
-                <option value="pipe">Pipeline</option>
-                <option value="construction">Construction</option>
-                <option value="blocks">Components</option>
-                <option value="layers">Layers</option>
-                <option value="factory">Factory</option>
-                <option value="cog">Machinery</option>
-                <option value="briefcase">Services</option>
-              </select>
-            </FormField>
-            <FormField label="Display order">
-              <Input
-                name="display_order"
-                type="number"
-                required
-                defaultValue={category?.display_order ?? 0}
-              />
-            </FormField>
-          </div>
-          <label className="text-sm">
-            <input name="active" type="checkbox" defaultChecked={category?.active ?? true} /> Active
-            category
-          </label>
-          <Button type="submit" disabled={busy}>
-            Save category
-          </Button>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-function ProductEditor({
-  product,
-  categories,
-  close,
-}: {
-  product: Product | null;
-  categories: ProductCategory[];
-  close: () => void;
-}) {
-  const [category, setCategory] = useState(product?.category_id ?? "");
-  const { busy, run } = useWorkflowMutation();
-  const selectedCategory = categories.find((c) => c.id === category);
-  const keys = selectedCategory?.specification_keys ?? [];
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o && !busy) close();
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{product ? "Edit product" : "Add product"}</DialogTitle>
-          <DialogDescription>
-            Manage catalog details and supported measurement units.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const f = new FormData(event.currentTarget);
-            void run(
-              "crm_save_product",
-              {
-                _id: product?.id ?? null,
-                _data: {
-                  ...Object.fromEntries(f),
-                  active: f.has("active"),
-                  units: String(f.get("units"))
-                    .split(",")
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                  specifications: Object.fromEntries(
-                    keys.map((k) => [k, f.get(`spec-${k}`)]).filter(([, v]) => !!v),
-                  ),
-                },
-              },
-              close,
-            );
-          }}
-        >
-          <FormField label="Product code">
-            <Input name="code" defaultValue={product?.code} required />
-          </FormField>
-          <FormField label="Product name">
-            <Input name="name" defaultValue={product?.name} required />
-          </FormField>
-          <FormField label="Category">
-            <select
-              className={compactSelect}
-              name="category_id"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              required
-            >
-              <option value="">Select category</option>
-              {categories
-                .filter((c) => c.active !== false || c.id === product?.category_id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </FormField>
-          <FormField label="Description">
-            <Textarea name="description" rows={2} defaultValue={product?.description ?? ""} />
-          </FormField>
-          {keys.map((k) => (
-            <FormField key={k} label={k}>
-              <Input name={`spec-${k}`} defaultValue={product?.specifications[k]} />
-            </FormField>
-          ))}
-          {!!selectedCategory?.units?.length && (
-            <p className="text-xs text-muted-foreground">
-              Category units: {selectedCategory.units.join(", ")}
-            </p>
-          )}
-          <FormField label="Units, separated by commas">
-            <Input
-              name="units"
-              defaultValue={product?.units.join(", ")}
-              placeholder="pieces, metric tons"
-              required
-            />
-          </FormField>
-          <FormField label="Default unit">
-            <Input name="default_unit" defaultValue={product?.default_unit} required />
-          </FormField>
-          <FormField label="Product image URL">
-            <Input name="image_url" type="url" defaultValue={product?.image_url ?? ""} />
-          </FormField>
-          <label className="text-sm">
-            <input name="active" type="checkbox" defaultChecked={product?.active ?? true} /> Active
-          </label>
-          <Button type="submit" disabled={busy}>
-            Save product
-          </Button>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

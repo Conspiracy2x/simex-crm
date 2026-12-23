@@ -157,6 +157,8 @@ function TasksTab() {
     toast.success("Task deleted");
     setDel(null);
     void qc.invalidateQueries({ queryKey: ["tasks"] });
+    void qc.invalidateQueries({ queryKey: ["map-tasks"] });
+    void qc.invalidateQueries({ queryKey: ["lead-detail"] });
   }
   const pages = Math.max(1, Math.ceil((q.data?.count ?? 0) / PAGE));
 

@@ -94,6 +94,8 @@ import {
   territoriesQueryOptions,
 } from "@/hooks/use-leads";
 import type { CrmMapHandle, MapEmployee, MapLayers, MapMode } from "@/components/map/types";
+import { DailyTaskBoard } from "@/components/crm/daily-task-board";
+import type { DailyTaskScope } from "@/lib/daily-task-progress";
 import { CompanySalesSummary } from "@/components/crm/company-sales-summary";
 import { TravelHistory, type MapTravel } from "@/components/crm/travel-history";
 import {
@@ -213,6 +215,8 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const [resultLimit, setResultLimit] = useState(80);
   const [cssFull, setCssFull] = useState(false);
   const [tab, setTab] = useState(initial.filtersOpen ? "filters" : "results");
+  const canChooseTaskScope = me.isAdmin || me.isManager;
+  const [taskScope, setTaskScope] = useState<DailyTaskScope>(() => initial.taskScope ?? "mine");
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const filtersOpen = workspaceOpen && tab === "filters";
   const { categories: savedCategories, ownerIds: savedOwners, teamIds: savedTeams } = filterChoices;
@@ -223,6 +227,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
         style,
         mobileControlsOpen,
         filtersOpen,
+        taskScope: canChooseTaskScope ? taskScope : "mine",
         filters: { categories: savedCategories, ownerIds: savedOwners, teamIds: savedTeams },
       });
     } catch {
@@ -234,6 +239,8 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     style,
     mobileControlsOpen,
     filtersOpen,
+    canChooseTaskScope,
+    taskScope,
     savedCategories,
     savedOwners,
     savedTeams,
@@ -929,6 +936,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     resetFilters();
     setLayers(DEFAULT_MAP_PREFERENCES.layers);
     setStyle(DEFAULT_MAP_PREFERENCES.style);
+    setTaskScope("mine");
     setMobileControlsOpen(false);
     setHiddenTerritories(new Set());
     closeTravelHistory();
@@ -1355,11 +1363,21 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   }}
                 />
               </div>
-              {mode === "browse" && (
-                <div className="pointer-events-auto max-w-full basis-full sm:basis-auto [&>section]:ml-auto">
-                  {me.isAdmin && <CompanySalesSummary />}
+              <div className="ml-auto flex w-full basis-full flex-col items-stretch gap-1.5 sm:max-w-[20rem] sm:shrink-0 sm:basis-auto">
+                {me.isAdmin && (
+                  <div
+                    className={cn(
+                      "pointer-events-auto [&>section]:ml-auto",
+                      mode !== "browse" && "invisible",
+                    )}
+                  >
+                    <CompanySalesSummary />
+                  </div>
+                )}
+                <div className="pointer-events-auto ml-auto w-full max-w-[20rem]">
+                  <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
                 </div>
-              )}
+              </div>
             </div>
             <div className="flex min-h-0 flex-1 items-start justify-between gap-4">
               <div className="flex h-full min-h-0 flex-col items-start gap-2">

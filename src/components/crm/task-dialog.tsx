@@ -29,6 +29,7 @@ import {
   type TaskStatus,
   type Tables,
 } from "@/lib/crm";
+import { dhakaDate } from "@/lib/customer-workflows";
 import { useMe } from "@/hooks/use-me";
 import { usePeople } from "@/hooks/use-directory";
 import { PersonSelect, fromLocalInput, toLocalInput } from "./common";
@@ -43,6 +44,7 @@ export function TaskDialog({
   leadTeamId,
   defaultTitle,
   defaultDescription,
+  useDhakaSchedule = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -51,6 +53,7 @@ export function TaskDialog({
   leadTeamId?: string | null;
   defaultTitle?: string;
   defaultDescription?: string;
+  useDhakaSchedule?: boolean;
 }) {
   const me = useMe();
   const qc = useQueryClient();
@@ -69,9 +72,17 @@ export function TaskDialog({
     setDesc(task?.description ?? defaultDescription ?? "");
     setAssignee(task?.assigned_to ?? me.id);
     setPriority(task?.priority ?? "normal");
-    setDue(toLocalInput(task?.due_at));
+    setDue(
+      useDhakaSchedule
+        ? task
+          ? task.due_at
+            ? new Date(Date.parse(task.due_at) + 21_600_000).toISOString().slice(0, 16)
+            : ""
+          : `${dhakaDate()}T23:59`
+        : toLocalInput(task?.due_at),
+    );
     setStatus(task?.status ?? "pending");
-  }, [open, task, me.id, defaultTitle, defaultDescription]);
+  }, [open, task, me.id, defaultTitle, defaultDescription, useDhakaSchedule]);
 
   // UI hint of who can receive the task; the database enforces the real rule.
   const assignable = people.filter(
@@ -84,13 +95,17 @@ export function TaskDialog({
 
   async function submit() {
     if (!title.trim()) return void toast.error("Title is required");
+    if (useDhakaSchedule && !task && !due) return void toast.error("Choose a due date");
+    const dhakaDue = useDhakaSchedule && due ? Date.parse(`${due}:00+06:00`) : null;
+    if (dhakaDue !== null && !Number.isFinite(dhakaDue))
+      return void toast.error("Choose a valid due date");
     setBusy(true);
     const payload = {
       title: title.trim(),
       description: desc.trim() || null,
       assigned_to: assignee,
       priority,
-      due_at: fromLocalInput(due),
+      due_at: dhakaDue === null ? fromLocalInput(due) : new Date(dhakaDue).toISOString(),
       status,
     };
     const { error } = task
@@ -143,7 +158,7 @@ export function TaskDialog({
               <PersonSelect people={assignable} value={assignee} onChange={setAssignee} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="task-due">Due</Label>
+              <Label htmlFor="task-due">{useDhakaSchedule ? "Due (Asia/Dhaka)" : "Due"}</Label>
               <Input
                 id="task-due"
                 type="datetime-local"

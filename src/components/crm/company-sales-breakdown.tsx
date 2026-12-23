@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { crmRpc } from "@/lib/customer-workflows";
+import { formatQuantity } from "@/lib/quantity-format";
 import { securedMoney } from "@/lib/secured-money";
 import { salesValue, type SalesItem } from "@/lib/sales-records";
 import { periodLabel, type SalesPeriod } from "@/lib/sales-period";
@@ -114,8 +115,8 @@ export function CompanySalesBreakdown({
                 {row.items.map((item) => (
                   <div key={item.id} className="break-words border-t pt-1">
                     <p>
-                      {item.product_name} · {item.category_name} · {item.quantity} {item.unit} ·{" "}
-                      {salesValue(item.value)}
+                      {item.product_name} · {item.category_name} ·{" "}
+                      {formatQuantity(item.quantity, item.unit)} · {salesValue(item.value)}
                     </p>
                     {item.description && (
                       <p className="text-muted-foreground">{item.description}</p>

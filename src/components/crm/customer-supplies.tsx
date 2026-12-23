@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { crmRpc, crmTable, dhakaTime } from "@/lib/customer-workflows";
+import { formatQuantity } from "@/lib/quantity-format";
 import { securedMoney } from "@/lib/secured-money";
 import {
   salesFeedOptions,
@@ -43,7 +44,9 @@ type ProductSummary = {
 };
 
 function quantities(units: Quantity[]) {
-  return units.length ? units.map(({ unit, quantity }) => `${quantity} ${unit}`).join(" · ") : "—";
+  return units.length
+    ? units.map(({ unit, quantity }) => formatQuantity(quantity, unit)).join(" · ")
+    : "—";
 }
 
 export function ProductsSold({
@@ -180,7 +183,7 @@ export function SalesRecords({
                 .map((item) => (
                   <p key={item.id} className="break-words text-sm">
                     <span className="font-medium">{item.product_name}</span> · {item.category_name}{" "}
-                    · {item.quantity} {item.unit} · {salesValue(item.value)}
+                    · {formatQuantity(item.quantity, item.unit)} · {salesValue(item.value)}
                   </p>
                 ))}
             </div>
@@ -313,7 +316,8 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
               <li key={item.id} className="min-w-0 break-words p-2 text-sm">
                 <p className="font-medium">{item.product_name}</p>
                 <p>
-                  {item.category_name} · {item.quantity} {item.unit} · {salesValue(item.value)}
+                  {item.category_name} · {formatQuantity(item.quantity, item.unit)} ·{" "}
+                  {salesValue(item.value)}
                 </p>
                 {itemNotes(item) && <p className="text-muted-foreground">{itemNotes(item)}</p>}
               </li>

@@ -52,6 +52,9 @@ export function MapCategoryPanel({
   selectedId,
   canOpenProfiles,
   onSelect,
+  onLocateMember,
+  onOpenMemberHistory,
+  historyMemberIds,
   onClose,
   onOpenLead,
   onOpenTask,
@@ -66,6 +69,9 @@ export function MapCategoryPanel({
   selectedId: string | null;
   canOpenProfiles: boolean;
   onSelect: (id: string) => void;
+  onLocateMember: (id: string) => void;
+  onOpenMemberHistory: (id: string) => void;
+  historyMemberIds: string[];
   onClose: () => void;
   onOpenLead: (id: string) => void;
   onOpenTask: (id: string) => void;
@@ -180,8 +186,30 @@ export function MapCategoryPanel({
                         </>
                       ) : (
                         <p className="text-muted-foreground">
-                          No location shared in the last 12 hours, so nothing is shown on the map.
+                          {m.person.location_sharing
+                            ? "No recent authorized location is available."
+                            : "Location sharing is disabled."}
                         </p>
+                      )}
+                      {m.location && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => onLocateMember(m.person.id)}
+                        >
+                          Locate on Map
+                        </Button>
+                      )}
+                      {historyMemberIds.includes(m.person.id) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => onOpenMemberHistory(m.person.id)}
+                        >
+                          View Travel History
+                        </Button>
                       )}
                       {canOpenProfiles && (
                         <Button asChild size="sm" variant="outline" className="mt-1 h-9 w-full">

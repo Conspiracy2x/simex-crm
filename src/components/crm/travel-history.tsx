@@ -54,8 +54,10 @@ export type MapTravel = ReturnType<typeof analyzeTravel>;
 export function TravelHistory({
   userId,
   onShow,
+  showHeading = true,
 }: {
   userId: string;
+  showHeading?: boolean;
   onShow?: ((route: MapTravel | null) => void) | undefined;
 }) {
   const [date, setDate] = useState(dhakaDate);
@@ -96,15 +98,16 @@ export function TravelHistory({
   });
   // Stationary history is intentionally sparse. Twenty minutes is the upper limit before drawing a route gap.
   const travel = useMemo(
-    () => (q.data ? analyzeTravel(q.data.points, config?.stop_minutes ?? 5, 20) : null),
-    [q.data, config?.stop_minutes],
+    () =>
+      q.data && !q.isError ? analyzeTravel(q.data.points, config?.stop_minutes ?? 5, 20) : null,
+    [q.data, q.isError, config?.stop_minutes],
   );
   useEffect(() => {
     onShow?.(travel);
   }, [travel, onShow]);
   return (
     <section className="space-y-2 text-sm">
-      <h3 className="font-semibold">Travel history</h3>
+      {showHeading && <h3 className="font-semibold">Travel history</h3>}
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(e) => {
@@ -118,7 +121,10 @@ export function TravelHistory({
           max={dhakaDate()}
           aria-label="Travel date"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
+          onChange={(e) => {
+            setDate(e.target.value);
+            setRequested(null);
+          }}
           required
         />
         <Button size="sm" type="submit">
@@ -147,7 +153,7 @@ export function TravelHistory({
             {[
               ...travel.stops.map((stop, i) => ({
                 at: stop.point.recorded_at,
-                label: `Stop ${i + 1} · Estimated GPS stop · ${dhakaTime(stop.endedAt)} · ${Math.round(stop.minutes)} min observed`,
+                label: `Stop ${i + 1} · Estimated arrival ${dhakaTime(stop.point.recorded_at)} · Estimated departure ${dhakaTime(stop.endedAt)} · ${Math.round(stop.minutes)} min observed`,
                 position: stop.point,
               })),
               ...travel.segments.slice(1).flatMap((segment, i) => {
@@ -172,7 +178,8 @@ export function TravelHistory({
               .sort((a, b) => a.at.localeCompare(b.at))
               .map((row, i) => (
                 <li key={i} className="rounded border px-2 py-1">
-                  {dhakaTime(row.at)} · {row.label}
+                  {!row.position && `${dhakaTime(row.at)} · `}
+                  {row.label}
                   {row.position && <StopArea point={row.position} subject={userId} />}
                 </li>
               ))}

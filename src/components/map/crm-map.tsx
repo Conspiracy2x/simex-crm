@@ -4,8 +4,15 @@ import L from "leaflet";
 import "leaflet.markercluster";
 import "@geoman-io/leaflet-geoman-free";
 import { statusMeta } from "@/lib/crm";
-import type { CrmMapHandle, CrmMapProps } from "./types";
+import type { CrmMapHandle, CrmMapProps, MapEmployee } from "./types";
 import { getPosition, locationErrorMessage } from "@/lib/geolocation";
+
+type EmployeeMarker = {
+  marker: L.Marker;
+  ring: L.Circle | null;
+  position: L.LatLng;
+  iconKey: string;
+};
 
 const PRIORITY_MARK: Record<string, string> = { low: "", normal: "", high: "!", urgent: "!!" };
 
@@ -43,7 +50,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   const leadMarkers = useRef(new Map<string, L.Marker>());
   const terrLayer = useRef<L.LayerGroup | null>(null);
   const empLayer = useRef<L.MarkerClusterGroup | null>(null);
-  const empMarkers = useRef(new Map<string, L.Marker>());
+  const empMarkers = useRef(new Map<string, EmployeeMarker>());
+  const accuracyLayer = useRef<L.LayerGroup | null>(null);
   const taskMarkers = useRef(new Map<string, L.Marker>());
   const actLayer = useRef<L.LayerGroup | null>(null);
   const taskLayer = useRef<L.MarkerClusterGroup | null>(null);
@@ -93,7 +101,16 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       else e.layer.zoomToBounds({ padding: [20, 20] });
     });
     terrLayer.current = L.layerGroup();
-    empLayer.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 35 });
+    empLayer.current = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 35,
+      animate: false,
+    });
+    accuracyLayer.current = L.layerGroup().addTo(m);
+    const syncAccuracy = () =>
+      updateEmployeeAccuracy(empLayer.current, accuracyLayer.current, empMarkers.current);
+    empLayer.current.on("animationend spiderfied unspiderfied", syncAccuracy);
+    m.on("moveend zoomend", syncAccuracy);
     taskLayer.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 35 });
     actLayer.current = L.layerGroup();
     meLayer.current = L.layerGroup().addTo(m);
@@ -123,18 +140,27 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
     const markers = leadMarkers.current;
+    const employees = empMarkers.current;
     return () => {
       ro.disconnect();
       m.remove();
       map.current = null;
       markers.clear();
+      employees.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    tiles.current?.setUrl(props.tileUrl);
-    if (tiles.current) tiles.current.options.attribution = props.attribution;
+    const layer = tiles.current;
+    if (!layer) return;
+    const previous = layer.options.attribution;
+    if (previous !== props.attribution) {
+      if (previous) map.current?.attributionControl.removeAttribution(previous);
+      map.current?.attributionControl.addAttribution(props.attribution);
+      layer.options.attribution = props.attribution;
+    }
+    layer.setUrl(props.tileUrl);
   }, [props.tileUrl, props.attribution]);
 
   // layer visibility
@@ -191,17 +217,29 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.leads]);
 
+  const beforeTravel = useRef<{ center: L.LatLng; zoom: number } | null>(null);
+  useEffect(() => {
+    if (props.historyMode || !beforeTravel.current) return;
+    const { center, zoom } = beforeTravel.current;
+    beforeTravel.current = null;
+    map.current?.setView(center, zoom, { animate: false });
+  }, [props.historyMode]);
+
   useEffect(() => {
     const m = map.current;
     if (!m || !props.travel) return;
     const layer = L.layerGroup().addTo(m);
     const all: L.LatLngTuple[] = [];
-    for (const segment of props.travel.segments) {
+    const stopCoordinates = new Set(
+      props.travel.stops.map(({ point }) => `${point.latitude},${point.longitude}`),
+    );
+    for (const segment of props.travel.routeSegments) {
       const points = segment.map((p) => [p.latitude, p.longitude] as L.LatLngTuple);
       all.push(...points);
       if (points.length > 1)
         L.polyline(points, { color: "#1760c7", weight: 4, opacity: 0.85 }).addTo(layer);
-      else if (points[0]) L.circleMarker(points[0], { radius: 4, color: "#1760c7" }).addTo(layer);
+      else if (points[0] && !stopCoordinates.has(points[0].join(",")))
+        L.circleMarker(points[0], { radius: 4, color: "#1760c7" }).addTo(layer);
     }
     props.travel.stops.forEach(({ point }, i) => {
       const label = document.createElement("span");
@@ -209,12 +247,24 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         "flex size-6 items-center justify-center rounded-full border-2 border-white bg-blue-700 text-xs font-semibold text-white";
       label.textContent = String(i + 1);
       L.marker([point.latitude, point.longitude], {
-        icon: L.divIcon({ className: "", html: label, iconAnchor: [12, 12] }),
+        icon: L.divIcon({ className: "", html: label, iconSize: [24, 24], iconAnchor: [12, 12] }),
+        title: `Estimated stop ${i + 1}`,
       })
         .bindTooltip(textTip(`Estimated stop ${i + 1}`))
         .addTo(layer);
     });
-    if (all.length) m.fitBounds(L.latLngBounds(all), { padding: [45, 45], maxZoom: 16 });
+    if (all.length) {
+      beforeTravel.current ??= { center: m.getCenter(), zoom: m.getZoom() };
+      const { x: width, y: height } = m.getSize();
+      const narrow = width < 760;
+      m.fitBounds(L.latLngBounds(all), {
+        // Keep route endpoints and stop numbers clear of the travel panel and map controls.
+        paddingTopLeft: [narrow ? 54 : 390, Math.min(height * 0.2, 120)],
+        paddingBottomRight: [narrow ? 54 : 70, narrow ? Math.ceil(height * 0.42) + 60 : 55],
+        maxZoom: 16,
+        animate: false,
+      });
+    }
     return () => {
       layer.remove();
     };
@@ -269,33 +319,80 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     }
   }, [props.territories, props.highlightedTerritoryId]);
 
-  // employees
+  // Keep existing markers when a poll, clock tick, avatar fetch, or filter changes.
   useEffect(() => {
-    const g = empLayer.current;
-    if (!g) return;
-    g.clearLayers();
-    empMarkers.current.clear();
-    for (const e of props.employees) {
-      const mk = L.marker([e.lat, e.lng], {
-        icon: employeeIcon(e, e.id === cb.current.selectedEmployeeId),
-        zIndexOffset: 1000,
-      });
-      mk.bindTooltip(
-        textTip(
-          `${e.role === "manager" ? "Manager: " : "Employee: "}${e.name}${e.stale ? " (stale)" : ""}`,
-        ),
-        { direction: "top", offset: [0, -14] },
-      );
-      mk.on("click", (ev: L.LeafletMouseEvent) => {
-        if (cb.current.mode === "pick") return cb.current.onPick?.(ev.latlng.lat, ev.latlng.lng);
-        if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(e.id);
-      });
-      g.addLayer(mk);
-      empMarkers.current.set(e.id, mk);
-      if (e.accuracy && e.accuracy < 2000)
-        g.addLayer(L.circle([e.lat, e.lng], { radius: e.accuracy, weight: 0, fillOpacity: 0.08 }));
+    const group = empLayer.current;
+    const rings = accuracyLayer.current;
+    if (!group || !rings) return;
+    const markers = empMarkers.current;
+    const next = new Set(props.employees.map(({ id }) => id));
+    for (const [id, entry] of markers) {
+      if (next.has(id)) continue;
+      group.removeLayer(entry.marker);
+      if (entry.ring) rings.removeLayer(entry.ring);
+      markers.delete(id);
     }
-  }, [props.employees]);
+    for (const employee of props.employees) {
+      const { id, name, lat, lng, stale, accuracy, avatarUrl, initials } = employee;
+      const position = L.latLng(lat, lng);
+      const selected = id === props.selectedEmployeeId;
+      const iconKey = JSON.stringify([name, avatarUrl, initials, stale, selected]);
+      const label = `${name} · ${stale ? "Stale location" : "Live location"}`;
+      let entry = markers.get(id);
+      if (!entry) {
+        const marker = L.marker(position, {
+          icon: employeeIcon(employee, selected),
+          title: label,
+          zIndexOffset: 1000,
+        });
+        marker.bindTooltip(textTip(label), { direction: "top", offset: [0, -16] });
+        marker.on("click", () => {
+          const current = empMarkers.current.get(id)?.position;
+          if (cb.current.mode === "pick" && current)
+            return cb.current.onPick?.(current.lat, current.lng);
+          if (cb.current.mode === "browse") cb.current.onEmployeeClick?.(id);
+        });
+        entry = { marker, ring: null, position, iconKey };
+        markers.set(id, entry);
+        group.addLayer(marker);
+      } else {
+        if (!entry.position.equals(position, 0)) {
+          entry.position = position;
+          entry.marker.setLatLng(position);
+        }
+        if (entry.iconKey !== iconKey) {
+          entry.iconKey = iconKey;
+          entry.marker.options.title = label;
+          entry.marker.setIcon(employeeIcon(employee, selected));
+          const element = entry.marker.getElement();
+          if (element) element.title = label;
+          entry.marker.setTooltipContent(textTip(label));
+        }
+      }
+      if (accuracy != null && accuracy > 0 && accuracy <= 2000) {
+        if (!entry.ring) {
+          entry.ring = L.circle(position, {
+            radius: accuracy,
+            className: "simex-employee-accuracy",
+            color: "#2563eb",
+            weight: 1,
+            opacity: 0.18,
+            fillOpacity: 0.06,
+            interactive: false,
+          });
+        } else {
+          if (!entry.ring.getLatLng().equals(position, 0)) entry.ring.setLatLng(position);
+          if (entry.ring.getRadius() !== accuracy) entry.ring.setRadius(accuracy);
+        }
+      } else if (entry.ring) {
+        rings.removeLayer(entry.ring);
+        entry.ring = null;
+      }
+    }
+    updateEmployeeAccuracy(group, rings, markers);
+    if (props.historyMode || (props.selfEmployeeId && next.has(props.selfEmployeeId)))
+      meLayer.current?.clearLayers();
+  }, [props.employees, props.selectedEmployeeId, props.historyMode, props.selfEmployeeId]);
 
   useEffect(() => {
     const g = taskLayer.current;
@@ -331,18 +428,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     m.once("moveend", () => window.setTimeout(show, 350));
     window.setTimeout(show, 1600);
   }
-  // Selection only swaps icons: rebuilding cluster layers would cancel a running fly-to.
-  const prevEmp = useRef<string | null>(null);
   const prevTask = useRef<string | null>(null);
-  useEffect(() => {
-    const byId = new Map(props.employees.map((e) => [e.id, e]));
-    for (const id of [prevEmp.current, props.selectedEmployeeId ?? null]) {
-      const e = id ? byId.get(id) : undefined;
-      if (e)
-        empMarkers.current.get(e.id)?.setIcon(employeeIcon(e, e.id === props.selectedEmployeeId));
-    }
-    prevEmp.current = props.selectedEmployeeId ?? null;
-  }, [props.selectedEmployeeId, props.employees]);
   useEffect(() => {
     const byId = new Map((props.tasks ?? []).map((t) => [t.id, t]));
     for (const id of [prevTask.current, props.selectedTaskId ?? null]) {
@@ -353,8 +439,8 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   }, [props.selectedTaskId, props.tasks]);
   useEffect(() => {
     if (props.selectedEmployeeId)
-      reveal(empLayer.current, empMarkers.current.get(props.selectedEmployeeId));
-  }, [props.selectedEmployeeId, props.employees]);
+      reveal(empLayer.current, empMarkers.current.get(props.selectedEmployeeId)?.marker);
+  }, [props.selectedEmployeeId]);
   useEffect(() => {
     if (props.selectedTaskId)
       reveal(taskLayer.current, taskMarkers.current.get(props.selectedTaskId));
@@ -430,6 +516,12 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       map.current?.flyTo([lat, lng], zoom ?? Math.max(map.current.getZoom(), 15), {
         duration: 0.6,
       }),
+    centerOnEmployee: (id) => {
+      const entry = empMarkers.current.get(id);
+      if (!entry || !map.current) return;
+      map.current.setView(entry.position, 16, { animate: false });
+      reveal(empLayer.current, entry.marker);
+    },
     fitLeads: () => {
       const pts = cb.current.leads.map((l) => [l.lat, l.lng] as [number, number]);
       if (pts.length)
@@ -445,19 +537,24 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         (p) => {
           const { latitude, longitude, accuracy } = p.coords;
           meLayer.current?.clearLayers();
-          meLayer.current?.addLayer(
-            L.circle([latitude, longitude], { radius: accuracy, weight: 1, fillOpacity: 0.08 }),
+          const hasEmployeeMarker = cb.current.employees.some(
+            (employee) => employee.id === cb.current.selfEmployeeId,
           );
-          meLayer.current?.addLayer(
-            L.marker([latitude, longitude], {
-              icon: L.divIcon({
-                className: "",
-                html: '<div class="simex-me"></div>',
-                iconSize: [16, 16],
-                iconAnchor: [8, 8],
+          if (!cb.current.historyMode && !hasEmployeeMarker) {
+            meLayer.current?.addLayer(
+              L.circle([latitude, longitude], { radius: accuracy, weight: 1, fillOpacity: 0.08 }),
+            );
+            meLayer.current?.addLayer(
+              L.marker([latitude, longitude], {
+                icon: L.divIcon({
+                  className: "",
+                  html: '<div class="simex-me"></div>',
+                  iconSize: [16, 16],
+                  iconAnchor: [8, 8],
+                }),
               }),
-            }),
-          );
+            );
+          }
           map.current?.flyTo([latitude, longitude], 15, { duration: 0.6 });
           cb.current.onLocated?.(latitude, longitude);
         },
@@ -500,9 +597,26 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
   );
 });
 
-function employeeIcon(e: CrmMapProps["employees"][number], selected: boolean) {
+function updateEmployeeAccuracy(
+  group: L.MarkerClusterGroup | null,
+  layer: L.LayerGroup | null,
+  markers: Map<string, EmployeeMarker>,
+) {
+  if (!group || !layer) return;
+  for (const { marker, ring, position } of markers.values()) {
+    if (!ring) continue;
+    // A spiderfied marker is temporarily displaced; its GPS accuracy stays tied to the actual fix.
+    if (group.getVisibleParent(marker) === marker && marker.getLatLng().equals(position, 0)) {
+      if (!layer.hasLayer(ring)) layer.addLayer(ring);
+    } else if (layer.hasLayer(ring)) {
+      layer.removeLayer(ring);
+    }
+  }
+}
+
+function employeeIcon(e: MapEmployee, selected: boolean) {
   const content = document.createElement("div");
-  content.className = `simex-emp zone-${e.zone ?? "none"}${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}`;
+  content.className = `simex-emp${e.stale ? " is-stale" : ""}${selected ? " is-selected" : ""}`;
   content.textContent = e.initials;
   if (e.avatarUrl && /^(?:https?:\/\/|data:image\/)/i.test(e.avatarUrl)) {
     const photo = document.createElement("img");
@@ -514,8 +628,8 @@ function employeeIcon(e: CrmMapProps["employees"][number], selected: boolean) {
   return L.divIcon({
     className: "",
     html: content,
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
   });
 }
 function taskIcon(t: NonNullable<CrmMapProps["tasks"]>[number], selected: boolean) {

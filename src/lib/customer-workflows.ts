@@ -209,9 +209,12 @@ export function distanceMeters(
 
 export function analyzeTravel(points: Point[], stopMinutes: number, maxGapMinutes: number) {
   const segments: Point[][] = [];
+  const routeSegments: Point[][] = [];
   const stops: { point: Point; endedAt: string; minutes: number }[] = [];
   let distance = 0;
   let segment: Point[] = [];
+  let routeSegment: Point[] = [];
+  let invalidGap = false;
   let anchor: Point | undefined;
   let previous: Point | undefined;
   const time = (p: Point) => Date.parse(p.recorded_at);
@@ -225,11 +228,22 @@ export function analyzeTravel(points: Point[], stopMinutes: number, maxGapMinute
     }
   }
   for (const point of points) {
+    if (
+      !Number.isFinite(time(point)) ||
+      !Number.isFinite(point.latitude) ||
+      !Number.isFinite(point.longitude) ||
+      Math.abs(point.latitude) > 90 ||
+      Math.abs(point.longitude) > 180
+    ) {
+      invalidGap = true;
+      continue;
+    }
     const elapsed = previous ? (time(point) - time(previous)) / 1000 : Infinity;
     const movement = previous ? distanceMeters(previous, point) : 0;
     if (elapsed <= 0) continue;
     if (
       !previous ||
+      invalidGap ||
       point.tracking_gap_before ||
       elapsed > maxGapMinutes * 60 ||
       movement > elapsed * 70 + 200
@@ -237,10 +251,19 @@ export function analyzeTravel(points: Point[], stopMinutes: number, maxGapMinute
       finishStop();
       segment = [];
       segments.push(segment);
+      routeSegment = [point];
+      routeSegments.push(routeSegment);
       anchor = point;
+      invalidGap = false;
     } else {
-      if (movement > Math.max(35, ((previous.accuracy_m ?? 0) + (point.accuracy_m ?? 0)) / 2))
-        distance += movement;
+      const lastDrawn = routeSegment.at(-1)!;
+      const displacement = distanceMeters(lastDrawn, point);
+      const uncertainty = Math.max(35, lastDrawn.accuracy_m ?? 0, point.accuracy_m ?? 0);
+      // Compare against the last retained position so consistent, gradual movement still accumulates.
+      if (displacement > uncertainty) {
+        routeSegment.push(point);
+        distance += displacement;
+      }
       if (anchor && distanceMeters(anchor, point) > Math.max(50, point.accuracy_m ?? 0)) {
         finishStop();
         anchor = point;
@@ -250,5 +273,5 @@ export function analyzeTravel(points: Point[], stopMinutes: number, maxGapMinute
     previous = point;
   }
   finishStop();
-  return { distance, segments, stops };
+  return { distance, segments, routeSegments, stops };
 }

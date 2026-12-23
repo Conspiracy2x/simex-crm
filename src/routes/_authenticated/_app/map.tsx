@@ -1,6 +1,5 @@
 import { useCustomerLogos } from "@/lib/customer-logos";
 import {
-  DEFAULT_MAP_LAYERS,
   isMemberLayerVisible,
   isTaskLayerVisible,
   toggleMapCategory,
@@ -27,12 +26,19 @@ import {
 } from "@/components/crm/map-category-panel";
 import { TaskDialog } from "@/components/crm/task-dialog";
 import { memberZone } from "@/lib/territory-zone";
-import { isMemberLocationVisible } from "@/lib/member-location-visibility";
+import { latestMemberPositions } from "@/lib/member-location-visibility";
+import {
+  DEFAULT_MAP_PREFERENCES,
+  mapPreferenceKey,
+  readMapPreferences,
+  saveMapPreferences,
+  scopeMapFilters,
+  type MapStyle,
+} from "@/lib/map-preferences";
 import { useLocationClock } from "@/hooks/use-location-clock";
 import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  useCallback,
   lazy,
   Suspense,
   useDeferredValue,
@@ -70,6 +76,7 @@ import {
   CalendarCheck,
   MapPin,
   Hexagon,
+  Route as RouteIcon,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/hooks/use-me";
@@ -86,10 +93,16 @@ import {
   allMapLeadsOptions,
   territoriesQueryOptions,
 } from "@/hooks/use-leads";
-import type { CrmMapHandle, MapLayers, MapMode } from "@/components/map/types";
+import type { CrmMapHandle, MapEmployee, MapLayers, MapMode } from "@/components/map/types";
 import { CompanySalesSummary } from "@/components/crm/company-sales-summary";
 import { TravelHistory, type MapTravel } from "@/components/crm/travel-history";
-import { crmRpc, crmTable, inTrackingHours, type CustomerLocation } from "@/lib/customer-workflows";
+import {
+  crmRpc,
+  crmTable,
+  dhakaTime,
+  inTrackingHours,
+  type CustomerLocation,
+} from "@/lib/customer-workflows";
 import { useTrackingSettings } from "@/hooks/use-location-sharing";
 import { LockedInIndicator } from "@/components/crm/lead-lock-in";
 import { LeadHeading } from "@/components/crm/lead-heading";
@@ -145,6 +158,23 @@ type Panel =
 
 function MapPage() {
   const me = useMe();
+  const identity = mapPreferenceKey(me.profile.organization_id, me.id);
+  return (
+    <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
+      <MapWorkspace key={identity} preferenceKey={identity} />
+    </ClientOnly>
+  );
+}
+
+function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
+  const me = useMe();
+  const [initial] = useState(() => {
+    try {
+      return readMapPreferences(window.localStorage, preferenceKey);
+    } catch {
+      return DEFAULT_MAP_PREFERENCES;
+    }
+  });
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const qc = useQueryClient();
@@ -159,10 +189,10 @@ function MapPage() {
     () => new Map(teamsQ.data?.map((team) => [team.id, team])),
     [teamsQ.data],
   );
-  const [filters, setFilters] = useState<MapLeadFilters>({});
+  const [filterChoices, setFilters] = useState<MapLeadFilters>(initial.filters);
   const categoriesQ = useCompanyCategories();
-  const deferred = useDeferredValue(filters);
-  const [layers, setLayers] = useState<MapLayers>(DEFAULT_MAP_LAYERS);
+  const [layers, setLayers] = useState<MapLayers>(initial.layers);
+  const [employeeToLocate, setEmployeeToLocate] = useState<{ id: string } | null>(null);
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [openCategory, setOpenCategory] = useState<MapCategory | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<{ kind: MapCategory; id: string } | null>(
@@ -174,23 +204,47 @@ function MapPage() {
   const [mode, setMode] = useState<MapMode>("browse");
   const [addOpen, setAddOpen] = useState(false);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(initial.filtersOpen);
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(initial.mobileControlsOpen);
   const mapControlId = useId();
   const categoryControlId = `${mapControlId}-categories`;
   const directoryControlId = `${mapControlId}-directory`;
   const businessControlId = `${mapControlId}-business`;
   const [resultLimit, setResultLimit] = useState(80);
   const [cssFull, setCssFull] = useState(false);
-  const [tab, setTab] = useState("results");
-  const [style, setStyle] = useState<(typeof TILE_STYLES)[number]["id"]>("org");
+  const [tab, setTab] = useState(initial.filtersOpen ? "filters" : "results");
+  const [style, setStyle] = useState<MapStyle>(initial.style);
+  const filtersOpen = workspaceOpen && tab === "filters";
+  const { categories: savedCategories, ownerIds: savedOwners, teamIds: savedTeams } = filterChoices;
+  useEffect(() => {
+    try {
+      saveMapPreferences(window.localStorage, preferenceKey, {
+        layers,
+        style,
+        mobileControlsOpen,
+        filtersOpen,
+        filters: { categories: savedCategories, ownerIds: savedOwners, teamIds: savedTeams },
+      });
+    } catch {
+      // Access to localStorage itself can be disabled by the browser.
+    }
+  }, [
+    preferenceKey,
+    layers,
+    style,
+    mobileControlsOpen,
+    filtersOpen,
+    savedCategories,
+    savedOwners,
+    savedTeams,
+  ]);
 
   const leadsQ = useQuery(allMapLeadsOptions);
   const mapLeadRows = leadsQ.data;
   const terrQ = useQuery(territoriesQueryOptions);
   const locQ = useQuery({
     ...latestLocationsQueryOptions,
-    enabled: layers.employees || !!layers.managers,
+    enabled: me.isActive,
   });
   const { data: trackingSchedule } = useTrackingSettings();
   const actQ = useQuery({
@@ -212,7 +266,7 @@ function MapPage() {
 
   const taskQ = useQuery({
     queryKey: ["map-tasks"],
-    enabled: !!layers.tasks || !!layers.siteVisits || !!filters.followUps?.length,
+    enabled: !!layers.tasks || !!layers.siteVisits || !!filterChoices.followUps?.length,
     queryFn: async ({ signal }) => {
       const size = 500;
       const base = () =>
@@ -274,7 +328,6 @@ function MapPage() {
   }, [cssFull]);
 
   const currentTime = useLocationClock(EMPTY_LOCATIONS);
-  const filterTime = deferred.recent || deferred.followUps?.length ? currentTime : 0;
   const followUpTasks = useMemo(() => {
     const dates = new Map<string, string[]>();
     for (const task of taskQ.data ?? []) {
@@ -319,22 +372,69 @@ function MapPage() {
     return counts;
   }, [mapLeadRows, additionalLocations]);
 
-  // Drop selections that no longer have any accessible, mappable leads.
-  useEffect(() => {
-    if (!leadsQ.isSuccess || !locationsQ.isFetched) return;
-    setFilters((previous) => {
-      if (!previous.categories?.length) return previous;
-      const categories = previous.categories.filter((id) => availableCounts.has(id));
-      return categories.length === previous.categories.length
-        ? previous
-        : { ...previous, categories };
-    });
-  }, [availableCounts, leadsQ.isSuccess, locationsQ.isFetched]);
-
+  const { ownerIds, teamIds } = useMemo(() => {
+    const ownerIds = new Set<string>();
+    const teamIds = new Set<string>();
+    for (const lead of mapLeadRows ?? []) {
+      if (lead.owner_id) ownerIds.add(lead.owner_id);
+      if (lead.team_id) teamIds.add(lead.team_id);
+    }
+    return { ownerIds, teamIds };
+  }, [mapLeadRows]);
+  const activePeople = useMemo(
+    () =>
+      (peopleQ.data ?? []).filter(
+        (person) =>
+          person.status === "active" &&
+          (person.id === me.id ||
+            ownerIds.has(person.id) ||
+            me.isAdmin ||
+            (person.primary_team_id != null && me.managedTeamIds.includes(person.primary_team_id))),
+      ),
+    [peopleQ.data, me.id, ownerIds, me.isAdmin, me.managedTeamIds],
+  );
+  const activeTeams = useMemo(
+    () =>
+      [...teamsById.values()].filter(
+        (team) =>
+          team.is_active &&
+          (teamIds.has(team.id) ||
+            me.isAdmin ||
+            team.id === me.profile.primary_team_id ||
+            me.managedTeamIds.includes(team.id)),
+      ),
+    [teamsById, teamIds, me.isAdmin, me.profile.primary_team_id, me.managedTeamIds],
+  );
+  // Scope persisted selections to the current data without erasing the stored choices.
+  const availableFilterIds = useMemo(
+    () => ({
+      categories: new Set([
+        ...(categoriesQ.data ?? [])
+          .filter((category) => category.active && availableCounts.has(category.id))
+          .map((category) => category.id),
+        ...(availableCounts.has(UNCATEGORIZED) ? [UNCATEGORIZED] : []),
+      ]),
+      ownerIds: new Set(activePeople.map((person) => person.id)),
+      teamIds: new Set(activeTeams.map((team) => team.id)),
+    }),
+    [categoriesQ.data, availableCounts, activePeople, activeTeams],
+  );
+  const filters = useMemo(
+    () => scopeMapFilters(filterChoices, availableFilterIds),
+    [filterChoices, availableFilterIds],
+  );
+  const deferred = useDeferredValue(filters);
+  const filterTime = deferred.recent || deferred.followUps?.length ? currentTime : 0;
+  const waitingForSavedFilters = Boolean(
+    (savedCategories?.length && (categoriesQ.isPending || locationsQ.isPending)) ||
+    (savedOwners?.length && peopleQ.isPending) ||
+    (savedTeams?.length && teamsQ.isPending),
+  );
   const leads = useMemo(() => {
+    if (waitingForSavedFilters) return [];
     const match = mapLeadPredicate(deferred, filterTime, followUpTasks);
     return (mapLeadRows ?? []).filter(match);
-  }, [mapLeadRows, deferred, filterTime, followUpTasks]);
+  }, [mapLeadRows, deferred, filterTime, followUpTasks, waitingForSavedFilters]);
   const categoryMetadata = useMemo(
     () => new Map(categoriesQ.data?.map((item) => [item.id, item])),
     [categoriesQ.data],
@@ -363,7 +463,7 @@ function MapPage() {
   }, [mapLeadRows, deferred, filterTime, followUpTasks, additionalLocations]);
   const categoryOptions = useMemo(() => {
     const list = (categoriesQ.data ?? [])
-      .filter((item) => availableCounts.has(item.id))
+      .filter((item) => item.active && availableCounts.has(item.id))
       .map(({ id, name, icon }) => ({
         id,
         name,
@@ -383,18 +483,38 @@ function MapPage() {
       : list;
   }, [categoriesQ.data, optionCounts.categories, availableCounts]);
   const [travel, setTravel] = useState<MapTravel | null>(null);
-  const [travelOwner, setTravelOwner] = useState<string | null>(null);
-  const onShowRoute = useCallback((route: MapTravel | null, employeeId: string) => {
-    setTravel(route);
-    setTravelOwner(route ? employeeId : null);
-  }, []);
-  const travelProfile = people.find((person) => person.id === travelOwner);
-  const visibleTravel =
-    travel &&
-    (travelOwner === me.id ||
-      (travelProfile?.status === "active" && travelProfile.location_sharing))
-      ? travel
-      : null;
+  const [historyEmployee, setHistoryEmployee] = useState<string | null>(null);
+  const historyPeople = useMemo(
+    () =>
+      people.filter(
+        (person) =>
+          person.status === "active" &&
+          (person.id === me.id ||
+            (person.location_sharing &&
+              (me.isAdmin ||
+                (!!person.primary_team_id && me.managedTeamIds.includes(person.primary_team_id))))),
+      ),
+    [people, me.id, me.isAdmin, me.managedTeamIds],
+  );
+  const historyAllowed = historyPeople.some((person) => person.id === historyEmployee);
+  useEffect(() => {
+    if (historyEmployee && !historyAllowed) {
+      setHistoryEmployee(null);
+      setTravel(null);
+    }
+  }, [historyEmployee, historyAllowed]);
+
+  function closeTravelHistory() {
+    setHistoryEmployee(null);
+    setTravel(null);
+  }
+
+  function openTravelHistory(employeeId: string) {
+    closePanel();
+    setOpenCategory(null);
+    setTravel(null);
+    setHistoryEmployee(employeeId);
+  }
   const mapped = useMemo(
     () => leads.filter((lead) => hasMapPosition(lead) || additionalLocations.has(lead.id)),
     [leads, additionalLocations],
@@ -457,16 +577,30 @@ function MapPage() {
     () =>
       !trackingSchedule || !locationNow || !inTrackingHours(trackingSchedule, new Date(locationNow))
         ? []
-        : (locQ.data ?? []).filter((location) => {
-            const person = peopleById.get(location.user_id);
-            return (
-              location.is_sharing &&
-              person?.status === "active" &&
-              person.location_sharing &&
-              isMemberLocationVisible(location.recorded_at, locationNow)
-            );
-          }),
-    [locQ.data, locationNow, peopleById, trackingSchedule],
+        : latestMemberPositions(
+            (locQ.isError ? [] : (locQ.data ?? [])).filter((location) => {
+              const person = peopleById.get(location.user_id);
+              return (
+                location.is_sharing &&
+                person?.status === "active" &&
+                person.location_sharing &&
+                (person.id === me.id ||
+                  me.isAdmin ||
+                  (!!person.primary_team_id && me.managedTeamIds.includes(person.primary_team_id)))
+              );
+            }),
+            locationNow,
+          ),
+    [
+      locQ.data,
+      locQ.isError,
+      locationNow,
+      peopleById,
+      trackingSchedule,
+      me.id,
+      me.isAdmin,
+      me.managedTeamIds,
+    ],
   );
   const avatarPaths = [
     ...new Set(
@@ -524,7 +658,61 @@ function MapPage() {
       }),
     [livePositions, peopleById, markerAvatars, staleMin, terrQ.data, locationNow],
   );
-  const visibleEmployees = employees.filter((e) => isMemberLayerVisible(e.role, layers));
+  const visibleEmployees = useMemo(
+    () =>
+      employees.filter(
+        (employee) =>
+          employee.id !== historyEmployee && isMemberLayerVisible(employee.role, layers),
+      ),
+    [employees, historyEmployee, layers],
+  );
+  const freshEmployees = employees.filter((employee) => !employee.stale).length;
+  const employeeLayerSummary = locQ.isError
+    ? "Locations unavailable"
+    : locQ.isPending
+      ? "Checking locations…"
+      : `${freshEmployees} sharing a fresh location`;
+  const employeeVisibility =
+    layers.employees && layers.managers
+      ? "Shown"
+      : layers.employees || layers.managers
+        ? "Partially shown"
+        : "Hidden";
+
+  function locateEmployee(id: string, enableLayer = false) {
+    const employee = employees.find((entry) => entry.id === id);
+    if (!employee) {
+      toast.info("No recent authorized location is available for this employee.");
+      return;
+    }
+    if (!enableLayer && !isMemberLayerVisible(employee.role, layers)) {
+      toast.info("This employee’s location layer is hidden.", {
+        action: { label: "Enable and locate", onClick: () => locateEmployeeRef.current(id, true) },
+      });
+      return;
+    }
+    if (enableLayer) {
+      const layer = employee.role === "manager" ? "managers" : "employees";
+      setLayers((current) => ({ ...current, [layer]: true }));
+    }
+    closeTravelHistory();
+    openEmployee(id);
+    setEmployeeToLocate({ id });
+  }
+
+  // Recenter after React commits the visibility change and Leaflet adds the employee marker.
+  useEffect(() => {
+    if (employeeToLocate) mapRef.current?.centerOnEmployee(employeeToLocate.id);
+  }, [employeeToLocate]);
+
+  function openEmployee(id: string) {
+    setOpenCategory(null);
+    if (search.lead) void navigate({ search: {}, replace: true });
+    setPanel({ kind: "employee", id });
+  }
+  // Toast actions can run after a change in consent, permissions, or working hours.
+  const locateEmployeeRef = useRef(locateEmployee);
+  locateEmployeeRef.current = locateEmployee;
 
   // Records behind each toolbar category, built only from data this user can already read.
   const memberRows = useMemo((): MemberRow[] => {
@@ -588,6 +776,13 @@ function MapPage() {
     }));
   }, [openCategory, terrQ.data, mapLeadRows, teamsById, hiddenTerritories]);
 
+  function browseMembers(key: "employees" | "managers") {
+    closeTravelHistory();
+    if (panel?.kind === "employee") closePanel();
+    setWorkspaceOpen(false);
+    setOpenCategory(openCategory === key ? null : key);
+    setSelectedRecord(null);
+  }
   function toggleLayerPanel(key: MapCategory) {
     setWorkspaceOpen(false);
     const next = toggleMapCategory(key, layers, openCategory);
@@ -600,10 +795,8 @@ function MapPage() {
     const already = selectedRecord?.kind === openCategory && selectedRecord.id === id;
     setSelectedRecord(already ? null : { kind: openCategory, id });
     if (already) return;
-    if (openCategory === "employees" || openCategory === "managers") {
-      const loc = employees.find((e) => e.id === id);
-      if (loc) mapRef.current?.flyTo(loc.lat, loc.lng, 16);
-    } else if (openCategory === "territories") {
+    if (openCategory === "employees" || openCategory === "managers") return;
+    if (openCategory === "territories") {
       const t = terrQ.data?.find((x) => x.id === id);
       if (t) {
         if (hiddenTerritories.has(id)) toggleTerritory(id);
@@ -624,7 +817,13 @@ function MapPage() {
   }
   useEffect(() => {
     // Turning a layer off elsewhere (the Layers tab) also closes its record panel.
-    if (openCategory && !layers[openCategory]) setOpenCategory(null);
+    if (
+      openCategory &&
+      openCategory !== "employees" &&
+      openCategory !== "managers" &&
+      !layers[openCategory]
+    )
+      setOpenCategory(null);
   }, [layers, openCategory]);
   const selectedId = selectedRecord?.kind === openCategory ? selectedRecord.id : null;
   const activities = useMemo(
@@ -654,6 +853,7 @@ function MapPage() {
   ];
 
   function openLead(id: string) {
+    closeTravelHistory();
     setWorkspaceOpen(false);
     setPanel({ kind: "lead", id });
     navigate({ search: { lead: id }, replace: true });
@@ -680,7 +880,10 @@ function MapPage() {
   }
 
   const visibleIds = useMemo(() => new Set(leads.map((lead) => lead.id)), [leads]);
-  const hasSettledFilters = deferred === filters && (!filters.followUps?.length || taskQ.isSuccess);
+  const hasSettledFilters =
+    !waitingForSavedFilters &&
+    deferred === filters &&
+    (!filters.followUps?.length || taskQ.isSuccess);
   useEffect(() => {
     if (
       panel?.kind === "lead" &&
@@ -722,59 +925,20 @@ function MapPage() {
     setFilters({});
     setResultLimit(80);
   }
+  function resetMapPreferences() {
+    resetFilters();
+    setLayers(DEFAULT_MAP_PREFERENCES.layers);
+    setStyle(DEFAULT_MAP_PREFERENCES.style);
+    setMobileControlsOpen(false);
+    setHiddenTerritories(new Set());
+    closeTravelHistory();
+    toast.success("Default map preferences restored");
+  }
   function openWorkspace(next: string) {
     setOpenCategory(null);
     setTab(next);
     setWorkspaceOpen(true);
   }
-  const { ownerIds, teamIds } = useMemo(() => {
-    const ownerIds = new Set<string>();
-    const teamIds = new Set<string>();
-    for (const lead of mapLeadRows ?? []) {
-      if (lead.owner_id) ownerIds.add(lead.owner_id);
-      if (lead.team_id) teamIds.add(lead.team_id);
-    }
-    return { ownerIds, teamIds };
-  }, [mapLeadRows]);
-  const activePeople = useMemo(
-    () =>
-      (peopleQ.data ?? []).filter(
-        (person) =>
-          person.status === "active" &&
-          (person.id === me.id ||
-            ownerIds.has(person.id) ||
-            me.isAdmin ||
-            (person.primary_team_id != null && me.managedTeamIds.includes(person.primary_team_id))),
-      ),
-    [peopleQ.data, me.id, ownerIds, me.isAdmin, me.managedTeamIds],
-  );
-  const activeTeams = useMemo(
-    () =>
-      [...teamsById.values()].filter(
-        (team) =>
-          team.is_active &&
-          (teamIds.has(team.id) ||
-            me.isAdmin ||
-            team.id === me.profile.primary_team_id ||
-            me.managedTeamIds.includes(team.id)),
-      ),
-    [teamsById, teamIds, me.isAdmin, me.profile.primary_team_id, me.managedTeamIds],
-  );
-  // Once the scoped directory has refreshed, a removed selection cannot silently filter results.
-  useEffect(() => {
-    if (!leadsQ.isSuccess || !peopleQ.isSuccess || !teamsQ.isSuccess) return;
-    setFilters((previous) => {
-      const owners =
-        previous.ownerIds?.filter((id) => activePeople.some((person) => person.id === id)) ?? [];
-      const teams =
-        previous.teamIds?.filter((id) => activeTeams.some((team) => team.id === id)) ?? [];
-      return owners.length === (previous.ownerIds?.length ?? 0) &&
-        teams.length === (previous.teamIds?.length ?? 0)
-        ? previous
-        : { ...previous, ownerIds: owners, teamIds: teams };
-    });
-  }, [activePeople, activeTeams, leadsQ.isSuccess, peopleQ.isSuccess, teamsQ.isSuccess]);
-
   function selectAssignments(group: "ownerIds" | "teamIds", ids: string[]) {
     updateFilters({ [group]: ids, ...(ids.length ? { unassigned: false } : {}) });
   }
@@ -970,13 +1134,13 @@ function MapPage() {
               [
                 ["leads", "Leads", `${mapped.length} mapped`],
                 ["territories", "Territories", `${territories.length} areas`],
-                ["managers", "Managers", "Within your scope"],
+                ["managers", "Manager locations", layers.managers ? "Shown" : "Hidden"],
                 ["siteVisits", "Site visits", "Scheduled, located leads"],
                 ["tasks", "Tasks", "Located leads"],
                 [
                   "employees",
                   "Employee locations",
-                  me.isAdmin || me.isManager ? "Within your scope" : "Your own location",
+                  `${layers.employees ? "Shown" : "Hidden"} · ${employeeLayerSummary}`,
                 ],
                 ["activities", "Visits & check-ins", "Last 30 days"],
               ] as const
@@ -996,7 +1160,11 @@ function MapPage() {
                       size="sm"
                       type="button"
                       aria-label={`Browse ${label}`}
-                      onClick={() => toggleLayerPanel(k)}
+                      onClick={() =>
+                        k === "employees" || k === "managers"
+                          ? browseMembers(k)
+                          : toggleLayerPanel(k)
+                      }
                     >
                       Browse
                     </Button>
@@ -1024,6 +1192,9 @@ function MapPage() {
                 ))}
               </div>
             </div>
+            <Button variant="outline" size="sm" onClick={resetMapPreferences}>
+              Reset to Default
+            </Button>
             <div className="space-y-2 border-t pt-3">
               <p className="text-sm font-medium">Marker legend</p>
               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1049,9 +1220,7 @@ function MapPage() {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                <span className="text-success">Inside</span> ·{" "}
-                <span className="text-destructive">Outside</span> ·{" "}
-                <span className="text-info">Unassigned territory</span>
+                Blue outline · Employee location. Green dot · Fresh. Muted outline · Stale.
               </p>
             </div>
             <div className="rounded-lg border p-3">
@@ -1073,6 +1242,7 @@ function MapPage() {
 
   const panelContent =
     panel &&
+    panel.kind !== "employee" &&
     (panel.kind === "lead" ? (
       <LeadDetail
         key={panel.id}
@@ -1087,13 +1257,6 @@ function MapPage() {
           if (l.latitude != null && l.longitude != null)
             mapRef.current?.flyTo(l.latitude, l.longitude);
         }}
-      />
-    ) : panel.kind === "employee" ? (
-      <EmployeePanel
-        id={panel.id}
-        onClose={closePanel}
-        loc={employees.find((e) => e.id === panel.id)}
-        onShowRoute={onShowRoute}
       />
     ) : (
       <TerritoryPanel
@@ -1119,7 +1282,9 @@ function MapPage() {
                 center={center}
                 zoom={org?.settings?.map_default_zoom ?? 11}
                 leads={mapLeads}
-                travel={visibleTravel}
+                travel={historyAllowed ? travel : null}
+                historyMode={historyAllowed}
+                selfEmployeeId={me.id}
                 selectedLeadId={panel?.kind === "lead" ? panel.id : null}
                 territories={territories}
                 highlightedTerritoryId={
@@ -1149,8 +1314,8 @@ function MapPage() {
                 onLeadClick={openLead}
                 onTerritoryClick={(id) => setPanel({ kind: "territory", id })}
                 onEmployeeClick={(id) => {
-                  setTravel(null);
-                  setPanel({ kind: "employee", id });
+                  closeTravelHistory();
+                  openEmployee(id);
                 }}
                 onTaskClick={setSelectedTask}
                 onPick={(lat, lng) => {
@@ -1196,14 +1361,6 @@ function MapPage() {
                 </div>
               )}
             </div>
-            {visibleTravel && (
-              <button
-                className="pointer-events-auto self-center rounded-md border bg-card px-2 py-1 text-xs"
-                onClick={() => setTravel(null)}
-              >
-                Clear travel route
-              </button>
-            )}
             <div className="flex min-h-0 flex-1 items-start justify-between gap-4">
               <div className="flex h-full min-h-0 flex-col items-start gap-2">
                 <div
@@ -1312,6 +1469,12 @@ function MapPage() {
                         <MapPinPlus />{" "}
                         {mode === "pick" ? "Cancel picking" : "Add lead at a map point"}
                       </Button>
+                      <Button variant="ghost" size="sm" onClick={() => browseMembers("employees")}>
+                        <UserRound /> Browse employee locations
+                      </Button>
+                      <div className="border-t px-2 pt-2 text-xs text-muted-foreground">
+                        Locations: {employeeVisibility} · {employeeLayerSummary}
+                      </div>
                       <Button variant="ghost" size="sm" onClick={() => openWorkspace("layers")}>
                         <Layers /> Map layers and style
                       </Button>
@@ -1392,6 +1555,58 @@ function MapPage() {
               </div>
             </div>
           </div>
+          {panel?.kind === "employee" && historyPeople.some((person) => person.id === panel.id) && (
+            <EmployeePanel
+              key={panel.id}
+              person={peopleById.get(panel.id)!}
+              teamName={teamsById.get(peopleById.get(panel.id)?.primary_team_id ?? "")?.name}
+              onClose={closePanel}
+              loc={employees.find((employee) => employee.id === panel.id)}
+              canViewHistory={historyPeople.some((person) => person.id === panel.id)}
+              onOpenHistory={() => openTravelHistory(panel.id)}
+            />
+          )}
+          {historyEmployee && historyAllowed && (
+            <section
+              aria-label="Employee travel history"
+              className="absolute bottom-14 left-14 right-14 z-30 max-h-[42%] space-y-3 overflow-auto rounded-xl border bg-card p-3 shadow-panel md:right-auto md:w-80"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <RouteIcon className="size-4" /> Travel history
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="Close Travel History"
+                  onClick={closeTravelHistory}
+                >
+                  <X />
+                </Button>
+              </div>
+              <label className="block text-xs font-medium">
+                Employee
+                <select
+                  className="mt-1 block h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={historyEmployee}
+                  onChange={(event) => openTravelHistory(event.target.value)}
+                >
+                  {historyPeople.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {personName(person)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TravelHistory
+                key={historyEmployee}
+                userId={historyEmployee}
+                onShow={setTravel}
+                showHeading={false}
+              />
+            </section>
+          )}
           {openCategory && (
             <MapCategoryPanel
               key={openCategory}
@@ -1403,6 +1618,9 @@ function MapPage() {
               selectedId={selectedId}
               canOpenProfiles={me.isAdmin || me.isManager}
               onSelect={selectRecord}
+              onLocateMember={locateEmployee}
+              onOpenMemberHistory={openTravelHistory}
+              historyMemberIds={historyPeople.map((person) => person.id)}
               onClose={() => setOpenCategory(null)}
               onOpenLead={openLead}
               onOpenTask={setSelectedTask}
@@ -1417,6 +1635,7 @@ function MapPage() {
                   {leadsQ.isError
                     ? "Map leads unavailable"
                     : leadsQ.isPending ||
+                        waitingForSavedFilters ||
                         (!hasSettledFilters && filters.followUps?.length && !followUpUnavailable)
                       ? "Updating map…"
                       : followUpUnavailable
@@ -1456,14 +1675,14 @@ function MapPage() {
         </div>
       </div>
 
-      {!sheetDetails && panel && (
+      {!sheetDetails && panelContent && (
         <aside className="w-[min(50vw,680px)] min-w-[460px] max-w-[66vw] shrink-0 resize-x overflow-auto border-l bg-card">
           {panelContent}
         </aside>
       )}
       {sheetDetails && (
         <>
-          <Sheet open={!!panel} onOpenChange={(o) => !o && closePanel()}>
+          <Sheet open={!!panelContent} onOpenChange={(o) => !o && closePanel()}>
             <SheetContent
               side="bottom"
               className="h-dvh overflow-hidden p-0 sm:ml-auto sm:h-dvh sm:w-[640px] sm:max-w-full [&>button]:hidden"
@@ -1506,124 +1725,100 @@ function MapPage() {
 }
 
 function EmployeePanel({
-  id,
+  person,
+  teamName,
   onClose,
   loc,
-  onShowRoute,
+  canViewHistory,
+  onOpenHistory,
 }: {
-  id: string;
+  person: Person;
+  teamName?: string | undefined;
   onClose: () => void;
-  onShowRoute: (route: MapTravel | null, employeeId: string) => void;
-  loc:
-    | { recordedAt: string; stale: boolean; lat: number; lng: number; accuracy: number | null }
-    | undefined;
+  loc: MapEmployee | undefined;
+  canViewHistory: boolean;
+  onOpenHistory: () => void;
 }) {
-  const { data: people = [] } = usePeople();
-  const teams = useTeamsMap();
-  const showTravel = useCallback(
-    (route: MapTravel | null) => onShowRoute(route, id),
-    [onShowRoute, id],
-  );
-  const p = people.find((x) => x.id === id);
   const { data: schedule } = useTrackingSettings();
-  const sharing = p?.location_sharing;
   const today = useQuery({
-    queryKey: ["locations", "today", id],
+    queryKey: ["locations", "today", person.id],
+    enabled: person.location_sharing && !!schedule && inTrackingHours(schedule),
     queryFn: () =>
-      crmRpc<{
-        motion: string | null;
-        diagnostic: string | null;
-        stop_started_at: string | null;
-        meters: number;
-        confirmed_visits: number;
-      }>("crm_employee_location_today", { _employee: id }),
+      crmRpc<{ motion: string | null; diagnostic: string | null }>("crm_employee_location_today", {
+        _employee: person.id,
+      }),
   });
+  const diagnostic = today.data?.diagnostic;
+  const permissionDenied = diagnostic === "permission_denied";
+  const gpsUnavailable = diagnostic === "gps_unavailable" || diagnostic === "invalid_reading";
+  const live = !!loc && !loc.stale && !permissionDenied && !gpsUnavailable;
+  const status = !person.location_sharing
+    ? "Sharing disabled"
+    : schedule && !inTrackingHours(schedule)
+      ? "Outside working hours"
+      : permissionDenied
+        ? "Location permission denied"
+        : gpsUnavailable
+          ? "GPS unavailable"
+          : live
+            ? "Live · Sharing location"
+            : loc
+              ? "Stale · Last known location"
+              : "No recent location · May be offline";
+  const motion = live ? today.data?.motion : null;
 
   return (
-    <div className="h-full space-y-3 overflow-y-auto p-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-        <div>
-          <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Employee</p>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <PersonAvatar person={p} />
-            {personName(p)}
-          </h2>
-          <p className="text-sm capitalize text-muted-foreground">
-            {p?.role} · {teams.get(p?.primary_team_id ?? "")?.name ?? "No team"}
-          </p>
+    <section
+      aria-label="Employee location details"
+      className="absolute bottom-14 left-14 right-14 z-30 max-h-[42%] space-y-2 overflow-auto rounded-xl border bg-card p-3 shadow-panel md:right-auto md:w-72"
+    >
+      <div className="flex items-start gap-2">
+        <PersonAvatar person={person} className="size-9 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <h2 className="break-words text-sm font-semibold">{personName(person)}</h2>
+          <p className="break-words text-xs text-muted-foreground">{teamName ?? "No team"}</p>
         </div>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close panel">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0"
+          onClick={onClose}
+          aria-label="Close employee location"
+        >
           <X />
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        {!sharing
-          ? "Sharing disabled"
-          : schedule && !inTrackingHours(schedule)
-            ? "Outside working hours"
-            : today.data?.diagnostic === "permission_denied"
-              ? "Location permission denied"
-              : today.data?.diagnostic === "gps_unavailable"
-                ? "GPS unavailable"
-                : today.data?.diagnostic === "invalid_reading"
-                  ? "GPS reading rejected"
-                  : !loc
-                    ? "No recent GPS update · Employee may be offline"
-                    : loc.stale
-                      ? "Stale · Last known location"
-                      : "Location sharing active"}
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            live ? "bg-emerald-500" : "bg-muted-foreground/50",
+          )}
+        />
+        {status}
       </p>
       {loc && (
-        <dl className="mt-4">
+        <dl className="[&>div]:grid-cols-[5.5rem_minmax(0,1fr)] [&>div]:gap-1 [&>div]:py-1 [&>div]:text-xs">
           <KV label="Last update">
-            <TimeAgo date={loc.recordedAt} />{" "}
-            {loc.stale && (
-              <Badge variant="outline" className="ml-1">
-                Stale
-              </Badge>
-            )}
+            <time dateTime={loc.recordedAt} title="Bangladesh time">
+              {dhakaTime(loc.recordedAt, true)}
+            </time>
+            {" · "}
+            <TimeAgo date={loc.recordedAt} />
           </KV>
-          <KV label="Position">
-            <span className="font-mono text-xs">
-              {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
-            </span>
+          <KV label="GPS accuracy">
+            {loc.accuracy != null ? `±${Math.round(loc.accuracy)} m` : "Unavailable"}
           </KV>
-          <KV label="Accuracy">{loc.accuracy ? `±${Math.round(loc.accuracy)} m` : "—"}</KV>
+          {motion === "stationary" && <KV label="Movement">Stationary</KV>}
+          {motion === "possibly_moving" && <KV label="Movement">Possibly moving</KV>}
         </dl>
       )}
-      {today.data && (
-        <dl>
-          <KV label="Movement">
-            {(
-              {
-                stationary: "Stationary",
-                possibly_moving: "Possibly moving",
-                stale: "Stale",
-              } as Record<string, string>
-            )[today.data.motion ?? ""] ?? "Unknown"}
-          </KV>
-          {loc &&
-            !loc.stale &&
-            today.data.motion === "stationary" &&
-            today.data.stop_started_at && (
-              <KV label="At location">
-                <TimeAgo date={today.data.stop_started_at} />
-              </KV>
-            )}
-          <KV label="Estimated travel today">{(today.data.meters / 1000).toFixed(2)} km</KV>
-          <KV label="Confirmed visits today">{today.data.confirmed_visits}</KV>
-        </dl>
+      {canViewHistory && (
+        <Button variant="outline" size="sm" className="w-full" onClick={onOpenHistory}>
+          <RouteIcon /> View Travel History
+        </Button>
       )}
-      <TravelHistory userId={id} onShow={showTravel} />
-      <Button size="sm" variant="outline" onClick={onClose}>
-        Return to map
-      </Button>
-      <Button asChild variant="outline" className="mt-4 w-full">
-        <Link to="/employees/$userId" params={{ userId: id }}>
-          Open employee profile
-        </Link>
-      </Button>
-    </div>
+    </section>
   );
 }
 

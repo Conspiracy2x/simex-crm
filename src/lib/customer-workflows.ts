@@ -85,6 +85,20 @@ export function catalogUnits(product: Product | undefined, category: ProductCate
     ? product.units.filter((unit) => configured.includes(unit))
     : product.units;
 }
+export function isCatalogLineAvailable(
+  line: { product_id: string; unit: string },
+  products: Product[] | undefined,
+  categories: ProductCategory[] | undefined,
+) {
+  const product = products?.find((item) => item.id === line.product_id);
+  const category = categories?.find((item) => item.id === product?.category_id);
+  return (
+    !!product?.active &&
+    !!category &&
+    category.active !== false &&
+    catalogUnits(product, category).includes(line.unit)
+  );
+}
 export type SalesState = "draft" | "submitted" | "returned" | "confirmed" | "cancelled";
 export type Sale = {
   id: string;

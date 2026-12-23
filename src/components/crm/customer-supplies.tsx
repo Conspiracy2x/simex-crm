@@ -1,3 +1,6 @@
+import { toast } from "sonner";
+import { CatalogLineFields, type CatalogLine } from "./catalog-line-fields";
+import { useSalesCatalog } from "@/hooks/use-sales-catalog";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -23,13 +26,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  catalogUnits,
+  isCatalogLineAvailable,
   crmRpc,
   crmTable,
   dhakaDate,
   type Delivery,
-  type Product,
-  type ProductCategory,
   type Sale,
   type SaleItem,
   type SalesState,
@@ -100,31 +101,6 @@ export type HistoricalSupply = {
 type NamedCustomer = { id: string; label: string };
 type SupplyMode = "sale" | "delivery" | "historical";
 
-function useSalesCatalog(enabled = true) {
-  const products = useQuery({
-    queryKey: ["crm-products"],
-    enabled,
-    queryFn: async () => {
-      const { data, error } = await crmTable("crm_products").select("*").order("name");
-      if (error) throw new Error(error.message);
-      return (data ?? []) as Product[];
-    },
-  });
-  const categories = useQuery({
-    queryKey: ["crm-categories"],
-    enabled,
-    queryFn: async () => {
-      const { data, error } = await crmTable("crm_product_categories")
-        .select("*")
-        .order("display_order")
-        .order("name");
-      if (error) throw new Error(error.message);
-      return (data ?? []) as ProductCategory[];
-    },
-  });
-  return { products, categories };
-}
-
 function QuantityRow({ value }: { value: Quantities }) {
   return (
     <p className="text-xs text-muted-foreground">
@@ -154,7 +130,6 @@ export function CustomerSupplies({
     queryKey: ["crm-supply-totals", leadId],
     queryFn: () => crmRpc<SupplyCategory[]>("crm_customer_supply_totals", { _lead: leadId }),
   });
-  const { products, categories } = useSalesCatalog(!!mode || manage);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -193,20 +168,12 @@ export function CustomerSupplies({
           leadId={leadId}
         />
       ))}
-      {manage && (
-        <HistoricalSupplyRecords
-          leadId={leadId}
-          products={products.data ?? []}
-          categories={categories.data ?? []}
-        />
-      )}
+      {manage && <HistoricalSupplyRecords leadId={leadId} />}
       {mode === "sale" && (
         <OrderEditor
           sale={null}
           customer={leadId}
           customers={[{ id: leadId, label: name }]}
-          products={products.data ?? []}
-          categories={categories.data ?? []}
           employees={[...people.values()]
             .filter(
               (person) =>
@@ -239,8 +206,6 @@ export function CustomerSupplies({
       {mode === "historical" && (
         <HistoricalSupplyEditor
           lead={{ id: leadId, label: name }}
-          products={products.data ?? []}
-          categories={categories.data ?? []}
           close={() => setMode(null)}
           saved={() => {
             setMode(null);
@@ -540,13 +505,9 @@ function CustomerOrderDialog({
 export function HistoricalSupplyRecords({
   leadId,
   customers,
-  products,
-  categories,
 }: {
   leadId?: string;
   customers?: NamedCustomer[];
-  products: Product[];
-  categories: ProductCategory[];
 }) {
   const me = useMe();
   const people = usePeopleMap();
@@ -704,8 +665,6 @@ export function HistoricalSupplyRecords({
               label: "Customer",
             }
           }
-          products={products}
-          categories={categories}
           existing={editing}
           close={() => setEditing(null)}
           saved={() => setEditing(null)}
@@ -715,16 +674,13 @@ export function HistoricalSupplyRecords({
   );
 }
 
-type InputLine = {
+type InputLine = CatalogLine & {
   key: string;
-  product: string;
-  unit: string;
-  specifications: Record<string, string>;
   quantity: string;
 };
 const emptyLine = (): InputLine => ({
   key: crypto.randomUUID(),
-  product: "",
+  product_id: "",
   unit: "",
   specifications: {},
   quantity: "",
@@ -732,15 +688,11 @@ const emptyLine = (): InputLine => ({
 function HistoricalSupplyEditor({
   lead,
   existing,
-  products,
-  categories,
   close,
   saved,
 }: {
   lead: NamedCustomer;
   existing?: HistoricalSupply;
-  products: Product[];
-  categories: ProductCategory[];
   close: () => void;
   saved: () => void;
 }) {
@@ -749,13 +701,14 @@ function HistoricalSupplyEditor({
     () =>
       existing?.crm_historical_supply_items.map((item) => ({
         key: item.id,
-        product: item.product_id,
+        product_id: item.product_id,
         unit: item.unit,
         specifications: item.specifications,
         quantity: String(item.quantity),
       })) ?? [emptyLine()],
   );
   const { busy, run } = useWorkflowMutation();
+  const catalog = useSalesCatalog();
   const projects = useQuery({
     queryKey: ["crm-historical-supplies", "project-directory"],
     queryFn: async () => {
@@ -780,6 +733,13 @@ function HistoricalSupplyEditor({
     setLines((old) => old.map((item) => (item.key === key ? { ...item, ...data } : item)));
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const invalid = lines.findIndex(
+      (line) => !isCatalogLineAvailable(line, catalog.products.data, catalog.categories.data),
+    );
+    if (invalid >= 0) {
+      toast.error(`Choose an available product and unit for item ${invalid + 1}.`);
+      return;
+    }
     const data = Object.fromEntries(new FormData(event.currentTarget));
     void run(
       "crm_save_historical_supply",
@@ -788,7 +748,7 @@ function HistoricalSupplyEditor({
         _lead: lead.id,
         _data: { ...data, request_id: request, expected_updated_at: existing?.updated_at ?? null },
         _items: lines.map((item) => ({
-          product_id: item.product,
+          product_id: item.product_id,
           quantity: item.quantity,
           unit: item.unit,
           specifications: item.specifications,
@@ -829,105 +789,46 @@ function HistoricalSupplyEditor({
             options={projects.data ?? []}
             value={existing?.project_id ?? ""}
           />
-          {lines.map((line) => {
-            const product = products.find((item) => item.id === line.product);
-            const category = categories.find((item) => item.id === product?.category_id);
-            const units = catalogUnits(product, category);
-            const options = products
-              .filter(
-                (item) =>
-                  item.id === line.product ||
-                  (item.active &&
-                    categories.find((c) => c.id === item.category_id)?.active !== false),
-              )
-              .map((item) => ({
-                id: item.id,
-                label: `${categories.find((c) => c.id === item.category_id)?.name ?? "Product"} · ${item.code} · ${item.name}`,
-              }));
-            return (
-              <div key={line.key} className="grid gap-2 rounded-md border p-2">
-                <Lookup
-                  label="Category and product"
-                  options={options}
-                  value={line.product}
+          {lines.map((line, index) => (
+            <fieldset key={line.key} className="grid gap-3 rounded-md border p-3">
+              <legend className="px-1 text-sm font-semibold">Item {index + 1}</legend>
+              <CatalogLineFields
+                catalog={catalog}
+                value={line}
+                onChange={(value) => update(line.key, value)}
+              />
+              <FormField label="Supplied quantity">
+                <Input
+                  type="number"
+                  min="0.000001"
+                  max="999999999999.999999"
+                  step="0.000001"
+                  inputMode="decimal"
                   required
-                  onChange={(id) => {
-                    const selected = products.find((item) => item.id === id);
-                    const allowed = catalogUnits(
-                      selected,
-                      categories.find((c) => c.id === selected?.category_id),
-                    );
-                    update(line.key, {
-                      product: id,
-                      unit:
-                        selected && allowed.includes(selected.default_unit)
-                          ? selected.default_unit
-                          : (allowed[0] ?? ""),
-                      specifications: selected?.specifications ?? {},
-                    });
-                  }}
+                  value={line.quantity}
+                  onChange={(event) => update(line.key, { quantity: event.target.value })}
                 />
-                <div className="grid grid-cols-2 gap-2">
-                  <FormField label="Unit">
-                    <select
-                      className={compactSelect}
-                      value={line.unit}
-                      required
-                      onChange={(event) => update(line.key, { unit: event.target.value })}
-                    >
-                      <option value="">Choose unit</option>
-                      {units.map((unit) => (
-                        <option key={unit}>{unit}</option>
-                      ))}
-                    </select>
-                  </FormField>
-                  <FormField label="Supplied quantity">
-                    <Input
-                      type="number"
-                      min="0.000001"
-                      max="999999999999.999999"
-                      step="0.000001"
-                      inputMode="decimal"
-                      required
-                      value={line.quantity}
-                      onChange={(event) => update(line.key, { quantity: event.target.value })}
-                    />
-                  </FormField>
-                </div>
-                {category?.specification_keys.map((key) => (
-                  <FormField label={key} key={key}>
-                    <Input
-                      value={line.specifications[key] ?? ""}
-                      onChange={(event) =>
-                        update(line.key, {
-                          specifications: { ...line.specifications, [key]: event.target.value },
-                        })
-                      }
-                    />
-                  </FormField>
-                ))}
-                {lines.length > 1 && (
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    size="sm"
-                    onClick={() =>
-                      setLines((items) => items.filter((item) => item.key !== line.key))
-                    }
-                  >
-                    Remove item
-                  </Button>
-                )}
-              </div>
-            );
-          })}
+              </FormField>
+              {lines.length > 1 && (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  size="sm"
+                  onClick={() => setLines((items) => items.filter((item) => item.key !== line.key))}
+                >
+                  Remove item
+                </Button>
+              )}
+            </fieldset>
+          ))}
           <Button
             type="button"
             variant="outline"
             size="sm"
+            disabled={lines.length >= 200}
             onClick={() => setLines((items) => [...items, emptyLine()])}
           >
-            Add product
+            Add item
           </Button>
           <FormField label="Remarks">
             <Textarea name="remarks" maxLength={5000} defaultValue={existing?.remarks ?? ""} />

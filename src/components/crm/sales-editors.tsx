@@ -1,4 +1,8 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { useSalesCatalog } from "@/hooks/use-sales-catalog";
+import { CatalogLineFields, type CatalogLine } from "./catalog-line-fields";
+import { previewSalesLine, salesTotalLimit } from "@/lib/sales-order-totals";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { statusLabel, useWorkflowMutation } from "@/hooks/use-sales-workflow";
 import { useMe } from "@/hooks/use-me";
@@ -16,19 +20,17 @@ import {
 import { compactSelect, FormField } from "./customer-workspace";
 import { SalesDocuments } from "./sales-documents";
 import {
-  catalogUnits,
+  isCatalogLineAvailable,
   crmRpc,
   crmTable,
   dhakaDate,
   dhakaTime,
   type Sale,
   type SaleItem,
-  type Product,
-  type ProductCategory,
   type Delivery,
   type DeliveryItem,
 } from "@/lib/customer-workflows";
-import { securedMoney } from "@/lib/secured-money";
+import { formatSecuredBdt, securedMoney } from "@/lib/secured-money";
 
 export type Choice = { id: string; label: string };
 
@@ -92,14 +94,11 @@ function useOrderItems(order: string | undefined) {
     },
   });
 }
-type ItemInput = {
+type ItemInput = CatalogLine & {
   key: string;
-  product_id: string;
-  unit: string;
   quantity: string;
   unit_price: string;
   discount: string;
-  specifications: Record<string, string>;
 };
 const blankItem = (): ItemInput => ({
   key: crypto.randomUUID(),
@@ -114,8 +113,6 @@ export function OrderEditor({
   sale,
   customer,
   customers,
-  products,
-  categories,
   employees,
   close,
   onSaved,
@@ -123,8 +120,6 @@ export function OrderEditor({
   sale: Sale | null;
   customer: string;
   customers: Choice[];
-  products: Product[];
-  categories: ProductCategory[];
   employees: Choice[];
   close: () => void;
   onSaved: (id: string) => void;
@@ -132,10 +127,13 @@ export function OrderEditor({
   const me = useMe();
   const [requestId] = useState(() => crypto.randomUUID());
   const items = useOrderItems(sale?.id);
+  const catalog = useSalesCatalog();
+  const initialized = useRef(false);
   const { busy, run } = useWorkflowMutation();
   const [lines, setLines] = useState<ItemInput[]>(() => [blankItem()]);
   useEffect(() => {
-    if (items.data)
+    if (items.data && !initialized.current) {
+      initialized.current = true;
       setLines(
         items.data.map((i) => ({
           ...i,
@@ -145,12 +143,29 @@ export function OrderEditor({
           discount: String(i.discount),
         })),
       );
+    }
   }, [items.data]);
   const patch = (key: string, values: Partial<ItemInput>) =>
     setLines((prev) => prev.map((i) => (i.key === key ? { ...i, ...values } : i)));
+  const previews = lines.map((line) =>
+    previewSalesLine(line.quantity, line.unit_price, line.discount),
+  );
+  const grandTotal = previews.reduce((total, line) => total + (line.total ?? 0n), 0n);
+  const allLinesPriced = previews.every((line) => line.total !== null);
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const invalid = lines.findIndex(
+      (line) => !isCatalogLineAvailable(line, catalog.products.data, catalog.categories.data),
+    );
+    if (invalid >= 0) {
+      toast.error(`Choose an available product and unit for item ${invalid + 1}.`);
+      return;
+    }
+    if (!allLinesPriced || grandTotal >= salesTotalLimit) {
+      toast.error("Check quantities, unit prices and discounts before saving.");
+      return;
+    }
     void run<string>(
       "crm_save_sale",
       {
@@ -173,28 +188,30 @@ export function OrderEditor({
         if (!o && !busy) close();
       }}
     >
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{sale ? "Edit sales order" : "Add sales order"}</DialogTitle>
           <DialogDescription>
             Enter quantities and unit prices in BDT. The server calculates confirmed totals.
           </DialogDescription>
         </DialogHeader>
-        <form className="grid gap-3" onSubmit={save}>
-          <Lookup
-            label="Customer"
-            name="lead_id"
-            options={customers}
-            value={sale?.lead_id ?? customer}
-            required
-          />
-          <Lookup
-            label="Associated project"
-            name="project_id"
-            options={customers}
-            value={sale?.project_id ?? ""}
-          />
-          <div className="grid gap-2 sm:grid-cols-2">
+        <form className="grid gap-5" onSubmit={save}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Lookup
+              label="Customer"
+              name="lead_id"
+              options={customers}
+              value={sale?.lead_id ?? customer}
+              required
+            />
+            <Lookup
+              label="Associated project"
+              name="project_id"
+              options={[{ id: "", label: "Independent Sale" }, ...customers]}
+              value={sale?.project_id ?? ""}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Order date">
               <Input
                 name="ordered_on"
@@ -217,55 +234,16 @@ export function OrderEditor({
             />
           )}
           {lines.map((item, i) => {
-            const product = products.find((p) => p.id === item.product_id);
-            const units = catalogUnits(
-              product,
-              categories.find((c) => c.id === product?.category_id),
-            );
+            const preview = previews[i];
             return (
               <fieldset key={item.key} className="grid gap-2 rounded-lg border p-3">
                 <legend className="px-1 text-sm font-semibold">Item {i + 1}</legend>
-                <Lookup
-                  label="Product"
-                  options={products
-                    .filter(
-                      (p) =>
-                        p.active &&
-                        categories.find((c) => c.id === p.category_id)?.active !== false,
-                    )
-                    .map((p) => ({ id: p.id, label: `${p.code} · ${p.name}` }))}
-                  value={item.product_id}
-                  required
-                  onChange={(id) => {
-                    const selected = products.find((p) => p.id === id);
-                    const allowed = catalogUnits(
-                      selected,
-                      categories.find((c) => c.id === selected?.category_id),
-                    );
-                    patch(item.key, {
-                      product_id: id,
-                      unit:
-                        selected && allowed.includes(selected.default_unit)
-                          ? selected.default_unit
-                          : (allowed[0] ?? ""),
-                      specifications: {},
-                    });
-                  }}
+                <CatalogLineFields
+                  catalog={catalog}
+                  value={item}
+                  onChange={(value) => patch(item.key, value)}
                 />
-                <div className="grid grid-cols-2 gap-2">
-                  <FormField label="Unit">
-                    <select
-                      value={item.unit}
-                      required
-                      className={compactSelect}
-                      onChange={(e) => patch(item.key, { unit: e.target.value })}
-                    >
-                      <option value="">Select unit</option>
-                      {units.map((unit) => (
-                        <option key={unit}>{unit}</option>
-                      ))}
-                    </select>
-                  </FormField>
+                <div className="grid gap-3 sm:grid-cols-3">
                   <FormField label="Quantity">
                     <Input
                       type="number"
@@ -295,26 +273,22 @@ export function OrderEditor({
                       min="0"
                       inputMode="decimal"
                       value={item.discount}
+                      aria-invalid={preview?.discountInvalid ?? false}
                       onChange={(e) => patch(item.key, { discount: e.target.value })}
                     />
                   </FormField>
                 </div>
-                {categories
-                  .find((c) => c.id === product?.category_id)
-                  ?.specification_keys.map((key) => (
-                    <FormField key={key} label={key}>
-                      <Input
-                        value={item.specifications[key] ?? ""}
-                        placeholder={product?.specifications[key]}
-                        onChange={(e) => {
-                          const specifications = { ...item.specifications };
-                          if (e.target.value) specifications[key] = e.target.value;
-                          else delete specifications[key];
-                          patch(item.key, { specifications });
-                        }}
-                      />
-                    </FormField>
-                  ))}
+                {preview?.discountInvalid && (
+                  <p className="text-sm text-destructive">
+                    Discount must be a valid amount within the line subtotal.
+                  </p>
+                )}
+                <div className="flex justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+                  <span>Line total (BDT)</span>
+                  <output className="font-semibold tabular-nums">
+                    {preview?.total != null ? formatSecuredBdt(preview.total) : "—"}
+                  </output>
+                </div>
                 {lines.length > 1 && (
                   <Button
                     size="sm"
@@ -330,6 +304,7 @@ export function OrderEditor({
           <Button
             type="button"
             variant="outline"
+            disabled={lines.length >= 200 || (!!sale && !items.data)}
             onClick={() => setLines((prev) => [...prev, blankItem()])}
           >
             Add item
@@ -337,9 +312,19 @@ export function OrderEditor({
           <FormField label="Remarks">
             <Textarea rows={2} name="remarks" defaultValue={sale?.remarks ?? ""} />
           </FormField>
-          <Button type="submit" disabled={busy || (!!sale && !items.data)}>
-            Save order
-          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <div>
+              <p className="text-sm text-muted-foreground">Grand total (BDT)</p>
+              <output className="text-lg font-semibold tabular-nums">
+                {allLinesPriced && grandTotal < salesTotalLimit
+                  ? formatSecuredBdt(grandTotal)
+                  : "—"}
+              </output>
+            </div>
+            <Button type="submit" disabled={busy || (!!sale && !items.data)}>
+              Save order
+            </Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

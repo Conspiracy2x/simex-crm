@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/crm/brand";
 import { Button } from "@/components/ui/button";
+import { passwordRecoveryDestination } from "@/lib/password-recovery";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -28,7 +29,8 @@ function Index() {
   const navigate = useNavigate();
   useEffect(() => {
     void supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/map", replace: true });
+      if (data.session && !passwordRecoveryDestination(window.location))
+        navigate({ to: "/map", replace: true });
     });
   }, [navigate]);
   return (

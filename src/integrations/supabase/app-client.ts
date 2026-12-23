@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { passwordRecoveryDestination, shouldInitializeAppSession } from "@/lib/password-recovery";
 import { readSupabaseConfig } from "./public-config";
 import type { Database } from "./types";
 import { brokeredPreviewStorage } from "./previewAuthStorage";
@@ -9,18 +10,16 @@ const { url, key } = readSupabaseConfig(
   ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
 );
 
+if (typeof window !== "undefined") {
+  const destination = passwordRecoveryDestination(window.location);
+  if (destination) window.location.replace(destination);
+}
+
 export const supabase = createClient<Database>(url, key, {
   auth: {
     storage: brokeredPreviewStorage(),
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: (url, params) =>
-      url.pathname.replace(/\/$/, "") !== "/reset-password" &&
-      Boolean(
-        params["access_token"] ||
-        params["error"] ||
-        params["error_description"] ||
-        params["error_code"],
-      ),
+    detectSessionInUrl: shouldInitializeAppSession,
   },
 });

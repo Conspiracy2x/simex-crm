@@ -1,0 +1,30 @@
+import { createClient } from "@supabase/supabase-js";
+import { readSupabaseConfig } from "./public-config";
+
+let client: ReturnType<typeof createClient> | undefined;
+
+export function passwordLinkClient() {
+  if (client) return client;
+  const { url, key } = readSupabaseConfig(
+    import.meta.env["VITE_SUPABASE_URL"],
+    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
+    ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
+  );
+  let storage: Storage | undefined;
+  try {
+    storage = window.sessionStorage;
+    storage.getItem("simex-password-link-storage-check");
+  } catch {
+    storage = undefined;
+  }
+  client = createClient(url, key, {
+    auth: {
+      storageKey: `simex-password-link:${new URL(url).host}`,
+      ...(storage ? { storage } : { persistSession: false }),
+      // The reset route checks the callback before accepting a session.
+      detectSessionInUrl: false,
+      autoRefreshToken: false,
+    },
+  });
+  return client;
+}

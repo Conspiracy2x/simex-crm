@@ -10,5 +10,17 @@ const { url, key } = readSupabaseConfig(
 );
 
 export const supabase = createClient<Database>(url, key, {
-  auth: { storage: brokeredPreviewStorage(), persistSession: true, autoRefreshToken: true },
+  auth: {
+    storage: brokeredPreviewStorage(),
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: (url, params) =>
+      url.pathname.replace(/\/$/, "") !== "/reset-password" &&
+      Boolean(
+        params["access_token"] ||
+        params["error"] ||
+        params["error_description"] ||
+        params["error_code"],
+      ),
+  },
 });

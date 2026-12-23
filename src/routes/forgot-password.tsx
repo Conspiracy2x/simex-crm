@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { toast } from "sonner";
+import { resetConnectionMessage } from "@/lib/password-recovery";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/crm/brand";
@@ -25,16 +25,30 @@ export const Route = createFileRoute("/forgot-password")({
 function ForgotPassword() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [problem, setProblem] = useState<string>();
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const email = String(new FormData(e.currentTarget).get("email") ?? "").trim();
     setBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setBusy(false);
-    if (error) return void toast.error(error.message);
-    setSent(true);
+    setProblem(undefined);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error) {
+        setProblem(
+          error.status === 429
+            ? "Too many attempts. Wait a few minutes before requesting another link."
+            : resetConnectionMessage,
+        );
+      } else {
+        setSent(true);
+      }
+    } catch {
+      setProblem(resetConnectionMessage);
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <AuthLayout
@@ -51,6 +65,11 @@ function ForgotPassword() {
             <Label htmlFor="email">Email</Label>
             <Input id="email" name="email" type="email" required autoComplete="email" />
           </div>
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
           <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} Send reset link
           </Button>

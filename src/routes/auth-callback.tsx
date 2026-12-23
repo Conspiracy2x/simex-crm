@@ -1,9 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AuthLayout } from "@/components/crm/brand";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { passwordLinkClient } from "@/integrations/supabase/password-link-client";
+import { clearPasswordLinkUrl, resetConnectionMessage } from "@/lib/password-recovery";
 
 export const Route = createFileRoute("/auth-callback")({
   ssr: false,
@@ -49,30 +51,36 @@ function readEmailLink(): { type: keyof typeof actions; tokenHash: string } | nu
 }
 
 function AuthCallback() {
+  const navigate = useNavigate();
   const [link] = useState(readEmailLink);
+  const verifying = useRef(false);
+  const [failure, setFailure] = useState<string>();
+  useEffect(clearPasswordLinkUrl, []);
   const [status, setStatus] = useState<"ready" | "verifying" | "invalid">(
     link ? "ready" : "invalid",
   );
   const action = link && actions[link.type];
 
   async function confirmEmailLink() {
-    if (!link || !action || status !== "ready") return;
+    if (!link || !action || status !== "ready" || verifying.current) return;
+    verifying.current = true;
     setStatus("verifying");
-    window.history.replaceState(window.history.state, "", window.location.pathname);
 
     // The email link is consumed only after the user presses the button.
     try {
-      const { data, error } = await supabase.auth.verifyOtp({
+      const client = link.type === "email" ? supabase : passwordLinkClient();
+      const { data, error } = await client.auth.verifyOtp({
         token_hash: link.tokenHash,
         type: link.type,
       });
       if (!error && data.session) {
-        // Start with a fresh app cache in case this link switched the signed-in account.
-        window.location.replace(action.destination);
+        if (link.type === "email") window.location.replace(action.destination);
+        else await navigate({ to: "/reset-password", replace: true });
         return;
       }
+      if (error && (!error.status || error.status >= 500)) setFailure(resetConnectionMessage);
     } catch {
-      // Keep provider errors and token details out of the UI.
+      setFailure(resetConnectionMessage);
     }
     setStatus("invalid");
   }
@@ -81,15 +89,15 @@ function AuthCallback() {
     return (
       <AuthLayout title="This email link couldn’t be used">
         <p role="status" className="mb-5 text-sm text-muted-foreground">
-          The link may have expired or already been used. Sign in to request a new verification
-          email, request a new password reset, or ask your administrator for a fresh invitation.
+          {failure ??
+            "The link may be invalid, expired, or already used. You can request a new reset link, sign in to resend verification, or ask your administrator for a new invitation."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button asChild>
             <Link to="/auth">Back to sign in</Link>
           </Button>
           <Button asChild variant="outline">
-            <Link to="/forgot-password">Request password reset</Link>
+            <Link to="/forgot-password">Request New Reset Link</Link>
           </Button>
         </div>
       </AuthLayout>

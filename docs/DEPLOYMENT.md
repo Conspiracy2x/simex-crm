@@ -31,11 +31,11 @@
    with a "Head Office" team. (Compare the target migration ledger before applying anything.)
 2. **Auth → Providers → Email:** keep *Confirm email* **on** (registration relies on it).
 3. **Auth → URL Configuration:**
-   - Set **Site URL** to the canonical Vercel **production origin**, with no path or trailing
-     slash. Verify the origin against the Domains page of the existing Vercel project.
-   - Keep exact redirect URLs for `/pending` and `/reset-password` on that origin so
-     previously sent links and the default templates can still work during rollout. Use a
-     separate Site URL and allow list on each isolated Auth project.
+   - Set **Site URL** to `https://simex-crm.vercel.app` for the production CRM. Verify this
+     origin against the existing Vercel project's Domains page.
+   - Keep the exact redirect URLs `https://simex-crm.vercel.app/pending` (signup) and
+     `https://simex-crm.vercel.app/reset-password` (recovery). Preserve unrelated, approved
+     redirects already in use. Use a separate Site URL and allow list for each isolated Auth project.
 4. **Branded Auth emails:** After `/auth-callback` and the logo asset are live in production,
    configure the existing production Supabase project in **Authentication → Email Templates**.
    Copy each HTML file and set its subject as shown below. The templates open the configured Site
@@ -46,6 +46,15 @@
    | Confirm signup | Verify your SIMEX CRM account | [confirmation.html](../supabase/templates/confirmation.html) |
    | Reset password | Reset your SIMEX CRM password | [recovery.html](../supabase/templates/recovery.html) |
    | Invite user | You’re invited to SIMEX CRM | [invite.html](../supabase/templates/invite.html) |
+
+   The branded recovery button opens `https://simex-crm.vercel.app/auth-callback` with the
+   one-time recovery token hash in the URL fragment. The callback verifies the link on button
+   press, then opens `/reset-password` in the same tab. The callback is a direct link to the
+   configured Site URL, so it does not need an additional Supabase redirect entry. The existing
+   branded recovery HTML can be used as-is. If the dashboard uses a different recovery template,
+   copy this file after the compatible app is deployed. Use the branded template for cross-browser
+   recovery. A legacy default-template implicit recovery link can still enter through
+   `/reset-password`; a code-based link from a different setup requires a fresh email.
 
    In **Authentication → SMTP Settings**, set the sender name to **SIMEX CRM** using the
    existing verified SMTP sender address and provider. If custom SMTP is not configured, connect a

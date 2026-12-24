@@ -274,25 +274,75 @@
   box-sizing: border-box;
   color-scheme: light;
 }
-.dark .crm-date-filter { color-scheme: dark; }
-.crm-date-filter::-webkit-date-and-time-value { text-align: left; }
-.crm-date-filter::-webkit-datetime-edit { min-width: 0; padding: 0; }
-.crm-date-filter::-webkit-calendar-picker-indicator { margin-left: 0.5rem; cursor: pointer; }
-.crm-workspace :where(.grid > *, .flex > *) { min-width: 0; }
+.dark .crm-date-filter {
+  color-scheme: dark;
+}
+.crm-date-filter::-webkit-date-and-time-value {
+  text-align: left;
+}
+.crm-date-filter::-webkit-datetime-edit {
+  min-width: 0;
+  padding: 0;
+}
+.crm-date-filter::-webkit-calendar-picker-indicator {
+  margin-left: 0.5rem;
+  cursor: pointer;
+}
+.crm-workspace :where(.grid > *, .flex > *) {
+  min-width: 0;
+}
 @media (max-width: 767px) {
-  input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }
-  .crm-workspace :where(p, dd, h1, h2, h3) { overflow-wrap: anywhere; }
-  .leaflet-control-attribution { max-width: min(75vw, 480px); font-size: 9px; }
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+  .crm-workspace :where(p, dd, h1, h2, h3) {
+    overflow-wrap: anywhere;
+  }
+  .leaflet-control-attribution {
+    max-width: min(75vw, 480px);
+    font-size: 9px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
-.simex-task { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); border-radius: 4px; background: var(--warning); color: var(--foreground); font-size: 18px; box-shadow: var(--shadow-panel); }
-.simex-task.is-visit { background: var(--info); color: var(--primary-foreground); border-radius: 50%; }
-body { letter-spacing: 0; }
-.crm-workspace :where(input[type="date"], input[type="datetime-local"]) { display: block; min-width: 0; color-scheme: light; }
-.dark .crm-workspace :where(input[type="date"], input[type="datetime-local"]) { color-scheme: dark; }
+.simex-task {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--card);
+  border-radius: 4px;
+  background: var(--warning);
+  color: var(--foreground);
+  font-size: 18px;
+  box-shadow: var(--shadow-panel);
+}
+.simex-task.is-visit {
+  background: var(--info);
+  color: var(--primary-foreground);
+  border-radius: 50%;
+}
+body {
+  letter-spacing: 0;
+}
+.crm-workspace :where(input[type="date"], input[type="datetime-local"]) {
+  display: block;
+  min-width: 0;
+  color-scheme: light;
+}
+.dark .crm-workspace :where(input[type="date"], input[type="datetime-local"]) {
+  color-scheme: dark;
+}
 
 .simex-pin .simex-pin-lock {
   position: absolute;
@@ -307,4 +357,53 @@ body { letter-spacing: 0; }
   background: #047857;
   color: white;
   transform: rotate(45deg);
+}
+
+/* Map overlays share the viewport, while the left rail keeps its original search-aligned grid row. */
+.crm-map-dashboard {
+  align-self: start;
+  max-height: 100%;
+}
+
+.map-right-overflow {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 0.375rem);
+  max-width: min(28rem, calc(100vw - 4.25rem));
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 0.25rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+@media (width >= 48rem) and ((height > 31.25rem) or (pointer: fine)) {
+  .crm-map-dashboard {
+    grid-row: 1 / span 2;
+    max-height: calc(100% - 3.125rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    pointer-events: auto;
+  }
+
+  .map-right-overflow {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0 0 0 0.375rem;
+    border: 0;
+    border-inline-start: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  @container crm-map (width < 44rem) {
+    .crm-map-dashboard {
+      grid-row: 2;
+      margin-inline-start: 0.25rem;
+      max-height: calc(100% - 3.125rem);
+    }
+  }
 }

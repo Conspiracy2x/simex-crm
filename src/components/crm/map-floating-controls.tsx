@@ -28,7 +28,7 @@ export function MapButton({
   detail?: string | undefined;
   expanded?: boolean;
   controls?: string;
-  tooltipSide?: "left" | "right" | "bottom";
+  tooltipSide?: "left" | "right" | "bottom" | "top";
 }) {
   return (
     <Tooltip>
@@ -73,7 +73,7 @@ export function MapMenu({
   icon: ReactNode;
   children: ReactNode;
   active?: boolean;
-  side?: "left" | "right";
+  side?: "left" | "right" | "top";
 }) {
   return (
     <Popover>
@@ -94,7 +94,7 @@ export function MapMenu({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{label}</TooltipContent>
+        <TooltipContent side={side === "top" ? "top" : "bottom"}>{label}</TooltipContent>
       </Tooltip>
       <PopoverContent
         side={side}
@@ -124,13 +124,15 @@ export function MapIconRail({
   onToggle,
   tooltipSide,
   wrap = false,
+  horizontal = false,
 }: {
   label: string;
   items: MapIconOption[];
   selected: readonly string[];
   onToggle: (id: string) => void;
-  tooltipSide: "left" | "right";
+  tooltipSide: "left" | "right" | "top";
   wrap?: boolean;
+  horizontal?: boolean;
 }) {
   const space = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState(1);
@@ -157,7 +159,11 @@ export function MapIconRail({
       <ul
         className={cn(
           "pointer-events-auto w-max gap-1 rounded-lg border bg-card/95 p-1 shadow-sm",
-          wrap ? "grid grid-flow-col auto-cols-[40px]" : "flex flex-col items-center",
+          wrap
+            ? "grid grid-flow-col auto-cols-[40px]"
+            : horizontal
+              ? "flex items-center"
+              : "flex flex-col items-center",
         )}
         style={
           wrap ? { gridTemplateRows: `repeat(${Math.min(rows, items.length)}, 40px)` } : undefined

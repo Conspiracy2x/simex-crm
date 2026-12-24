@@ -1,10 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
 import { crmRpc } from "@/lib/customer-workflows";
 import { securedMoney } from "@/lib/secured-money";
 import { periodLabel, reportingMonths, type SalesPeriod } from "@/lib/sales-period";
-import { cn } from "@/lib/utils";
 
 const Breakdown = lazy(() =>
   import("./company-sales-breakdown").then((m) => ({ default: m.CompanySalesBreakdown })),
@@ -12,7 +10,6 @@ const Breakdown = lazy(() =>
 const keys = ["total", "current", "previous"] as const;
 
 export function CompanySalesSummary() {
-  const [selected, setSelected] = useState<SalesPeriod["key"]>("total");
   const [details, setDetails] = useState<SalesPeriod | null>(null);
   const [months, setMonths] = useState(reportingMonths);
   useEffect(() => {
@@ -37,55 +34,46 @@ export function CompanySalesSummary() {
     staleTime: 30000,
     refetchInterval: 60000,
   });
-  const period = query.data?.find(
-    (candidate) =>
-      candidate.key === selected &&
-      (selected === "total" || candidate.start_on === months[selected]),
-  );
   return (
-    <section
-      aria-label="Company sales summary"
-      className="w-max max-w-full rounded-lg border bg-card shadow-sm"
-    >
-      <nav aria-label="Sales period" className="grid grid-cols-3 gap-px border-b p-1">
-        {keys.map((key) => (
+    <section aria-label="Company sales summary" className="grid w-full grid-cols-3 gap-1.5">
+      {keys.map((key) => {
+        const start = key === "total" ? null : months[key];
+        const label = periodLabel(start);
+        const period = query.data?.find((entry) => entry.key === key && entry.start_on === start);
+        const value = period
+          ? securedMoney(period.total)
+          : query.isError
+            ? "Unavailable"
+            : query.isPending || query.isFetching
+              ? "Loading…"
+              : "Unavailable";
+        return (
           <button
             key={key}
             type="button"
-            aria-pressed={key === selected}
-            onClick={() => setSelected(key)}
-            className={cn(
-              "rounded px-1.5 py-1.5 text-[11px] font-medium hover:bg-muted sm:px-2",
-              key === selected && "bg-primary text-primary-foreground hover:bg-primary",
-            )}
+            onClick={() => (period ? setDetails(period) : void query.refetch())}
+            disabled={!period && query.isFetching}
+            aria-label={period ? `${label}, ${value}, View sales details` : `${label}, ${value}`}
+            className="pointer-events-auto min-w-0 rounded-lg border bg-card px-1.5 py-2 text-left shadow-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:px-2"
           >
-            {periodLabel(key === "total" ? null : months[key])}
+            <span className="block text-[10px] font-medium leading-tight text-muted-foreground sm:text-xs">
+              {label}
+            </span>
+            <strong className="mt-1 block break-words text-xs leading-tight tabular-nums sm:text-sm">
+              {value}
+            </strong>
+            <span className="mt-1 hidden text-[10px] text-muted-foreground map-wide:block">
+              {period
+                ? period.orders
+                  ? `${period.orders} sales`
+                  : "No confirmed sales"
+                : query.isError
+                  ? "Retry"
+                  : ""}
+            </span>
           </button>
-        ))}
-      </nav>
-      <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-        <div className="min-w-0" aria-live="polite">
-          <strong className="block break-words text-sm">
-            {period ? securedMoney(period.total) : query.isError ? "Unavailable" : "Loading…"}
-          </strong>
-          {period && (
-            <p className="text-[10px] text-muted-foreground">
-              {periodLabel(period.start_on, true)} · {period.orders} sales · {period.customers}{" "}
-              customers
-            </p>
-          )}
-        </div>
-        {period && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 shrink-0 px-1.5 text-[11px]"
-            onClick={() => setDetails(period)}
-          >
-            View Details
-          </Button>
-        )}
-      </div>
+        );
+      })}
       {details && (
         <Suspense fallback={null}>
           <Breakdown period={details} close={() => setDetails(null)} />

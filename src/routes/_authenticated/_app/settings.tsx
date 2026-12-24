@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { MapPin } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,11 +10,16 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/hooks/use-me";
 import { useOrgSettings } from "@/hooks/use-directory";
-import { LOCATION_STATUS_KEY, useTrackingSettings } from "@/hooks/use-location-sharing";
-import { crmRpc } from "@/lib/customer-workflows";
+import { locationStatusKey, useTrackingSettings } from "@/hooks/use-location-sharing";
+import { crmRpc, crmTable, dhakaTime } from "@/lib/customer-workflows";
 import { TravelHistory } from "@/components/crm/travel-history";
 import { CustomerVisits, FormField } from "@/components/crm/customer-workspace";
 import { Input } from "@/components/ui/input";
+import {
+  LOCATION_RETRY_EVENT,
+  trackingPermissionHelp,
+  type TrackingStatus,
+} from "@/lib/live-location";
 
 export const Route = createFileRoute("/_authenticated/_app/settings")({
   head: () => ({
@@ -36,24 +41,40 @@ function Settings() {
   const { data: org } = useOrgSettings();
   const [busy, setBusy] = useState(false);
   const tracking = useTrackingSettings();
-  const { data: trackingStatus } = useQuery<string>({
-    queryKey: LOCATION_STATUS_KEY,
+  const { data: trackingStatus } = useQuery<TrackingStatus>({
+    queryKey: locationStatusKey(me.id),
     enabled: false,
   });
-
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
   const last = useQuery({
-    queryKey: ["locations", "mine"],
+    queryKey: ["locations", "mine", me.id],
+    enabled: me.profile.location_sharing,
     queryFn: async () => {
-      const { data } = await supabase
-        .from("employee_locations")
+      const { data, error } = await crmTable("crm_latest_locations")
         .select("recorded_at, accuracy_m")
         .eq("user_id", me.id)
-        .order("recorded_at", { ascending: false })
-        .limit(1)
         .maybeSingle();
-      return data;
+      if (error) throw error;
+      return data as { recorded_at: string; accuracy_m: number } | null;
     },
   });
+  const staleMinutes = org?.settings?.location_stale_minutes ?? 15;
+  const lastShared = Math.max(
+    trackingStatus?.sharedAt ?? 0,
+    last.data ? Date.parse(last.data.recorded_at) : 0,
+  );
+  const stale = !!lastShared && now - lastShared > staleMinutes * 60_000;
+  const accuracy = trackingStatus?.accuracy ?? last.data?.accuracy_m;
+  const showHelp = trackingStatus?.permissionDenied && typeof window !== "undefined";
 
   async function setSharing(on: boolean) {
     setBusy(true);
@@ -101,19 +122,48 @@ function Settings() {
             />
           </div>
           <p className="mt-3 text-sm" role="status">
-            {trackingStatus ?? "Checking tracking status…"}
+            {me.profile.location_sharing
+              ? (trackingStatus?.message ?? "Checking tracking status…")
+              : "Location sharing disabled"}
           </p>
-          <dl className="mt-4">
-            <KV label="Last sent">
-              {last.data ? <TimeAgo date={last.data.recorded_at} /> : "Never"}
-            </KV>
-            {last.data?.accuracy_m != null && (
-              <KV label="Accuracy">±{Math.round(last.data.accuracy_m)} m</KV>
-            )}
-            <KV label="Marked stale after">
-              {org?.settings?.location_stale_minutes ?? 15} minutes without updates
-            </KV>
-          </dl>
+          {me.profile.location_sharing && (
+            <>
+              {showHelp && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {trackingPermissionHelp(navigator.userAgent, window.self !== window.top)}
+                </p>
+              )}
+              <Button
+                className="mt-3"
+                size="sm"
+                variant="outline"
+                disabled={busy || !tracking.data}
+                onClick={() => window.dispatchEvent(new Event(LOCATION_RETRY_EVENT))}
+              >
+                Retry Location
+              </Button>
+              <dl className="mt-4">
+                <KV label="Last location acquisition">
+                  {trackingStatus?.acquiredAt
+                    ? dhakaTime(new Date(trackingStatus.acquiredAt).toISOString(), true)
+                    : "None this session"}
+                </KV>
+                <KV label="Last server update">
+                  {lastShared ? (
+                    <TimeAgo date={new Date(lastShared).toISOString()} />
+                  ) : last.isError ? (
+                    "Unavailable"
+                  ) : (
+                    "No location shared"
+                  )}
+                </KV>
+                <KV label="Shared location">
+                  {stale ? "Stale" : lastShared ? "Recent" : "Unavailable"}
+                </KV>
+                {accuracy != null && <KV label="Reported accuracy">±{Math.round(accuracy)} m</KV>}
+              </dl>
+            </>
+          )}
         </div>
         <div className="rounded-xl border bg-card p-5">
           <TravelHistory userId={me.id} />

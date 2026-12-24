@@ -58,6 +58,8 @@ import { useMe } from "@/hooks/use-me";
 import { PRIORITIES, leadCode, statusMeta, type LeadPriority } from "@/lib/crm";
 
 export const Route = createFileRoute("/_authenticated/_app/leads/")({
+  validateSearch: (search: Record<string, unknown>): { created?: "mine" } =>
+    search["created"] === "mine" ? { created: "mine" } : {},
   head: () => ({
     meta: [
       { title: "Leads · SIMEX CRM" },
@@ -81,10 +83,13 @@ const PAGE = 25;
 
 function LeadsPage() {
   const navigate = useNavigate();
+  const { created } = Route.useSearch();
+  const { id } = useMe();
   const people = usePeopleMap();
   const teams = useTeamsMap();
   const [filters, setFilters] = useState<LeadFilters>({});
   const deferred = useDeferredValue(filters);
+  const scopedFilters = created === "mine" ? { ...deferred, creatorId: id } : deferred;
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ col: string; asc: boolean }>({
     col: "updated_at",
@@ -94,7 +99,14 @@ function LeadsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const { data: territories = [] } = useQuery(territoriesQueryOptions);
-  const q = useQuery(leadsPageQueryOptions(deferred, page, PAGE, sort));
+  const q = useQuery(
+    leadsPageQueryOptions(
+      scopedFilters,
+      page,
+      PAGE,
+      created === "mine" && sort.col === "updated_at" ? { col: "created_at", asc: false } : sort,
+    ),
+  );
   const logos = useCustomerLogos(q.data?.rows.map((lead) => lead.id) ?? []);
   const total = q.data?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -108,7 +120,7 @@ function LeadsPage() {
     for (let from = 0; ; from += 1000) {
       const { data, error } = await applyLeadFilters(
         categoryDb.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
-        filters,
+        created === "mine" ? { ...filters, creatorId: id } : filters,
       )
         .order("created_at")
         .range(from, from + 999);
@@ -146,6 +158,10 @@ function LeadsPage() {
   }
 
   const n = countActiveFilters(filters);
+  const clearCreationFilter = () => {
+    setPage(0);
+    void navigate({ to: "/leads", search: {} });
+  };
   return (
     <div>
       <PageHeader
@@ -166,6 +182,12 @@ function LeadsPage() {
         }
       />
       <PageBody className="space-y-4">
+        {created === "mine" && (
+          <Button variant="outline" size="sm" className="mb-2" onClick={clearCreationFilter}>
+            Created by me · Clear filter
+          </Button>
+        )}
+
         <div className="flex flex-wrap gap-2">
           <select
             aria-label="Filter leads by lock-in status"

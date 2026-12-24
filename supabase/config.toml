@@ -10,12 +10,12 @@ enable_confirmations = true
 
 [auth.email.template.confirmation]
 subject = "Verify your SIMEX CRM account"
-content_path = "./supabase/templates/confirmation.html"
+content_path = "./supabase/templates/development/confirmation.html"
 
 [auth.email.template.recovery]
 subject = "Reset your SIMEX CRM password"
-content_path = "./supabase/templates/recovery.html"
+content_path = "./supabase/templates/development/recovery.html"
 
 [auth.email.template.invite]
 subject = "You’re invited to SIMEX CRM"
-content_path = "./supabase/templates/invite.html"
+content_path = "./supabase/templates/development/invite.html"

@@ -48,8 +48,9 @@
      server Supabase settings pointed at the same project.
 4. **Branded Auth emails:** After `/auth-callback` and the logo asset are live in production,
    configure the existing production Supabase project in **Authentication → Email Templates**.
-   Copy each HTML file and set its subject as shown below. The templates open the configured Site
-   URL, where the user confirms the action before the callback verifies the one-time token.
+   Copy all three production HTML files and set their subjects as shown below. Each button and logo
+   uses the canonical production origin even if the Auth Site URL changes or a request omits its
+   redirect destination. This also covers invitations sent through the Supabase dashboard.
 
    | Supabase template | Subject                       | HTML file                                                    |
    | ----------------- | ----------------------------- | ------------------------------------------------------------ |
@@ -57,22 +58,22 @@
    | Reset password    | Reset your SIMEX CRM password | [recovery.html](../supabase/templates/recovery.html)         |
    | Invite user       | You’re invited to SIMEX CRM   | [invite.html](../supabase/templates/invite.html)             |
 
-   The branded recovery button opens `https://simex-crm.vercel.app/auth-callback` with the
-   one-time recovery token hash in the URL fragment. The callback verifies the link on button
-   press, then opens `/reset-password` in the same tab. The callback is a direct link to the
-   CRM, so it does not need an additional Supabase redirect entry. Install both updated branded
-   templates in the existing hosted project. When the request supplies the exact approved
-   production redirect, the templates pin the link and logo to the official origin. Isolated
-   Auth projects use their own Site URL. Mail already sent can still point at an old host.
-   Request fresh messages after rollout. Use the branded template for cross-browser recovery. A legacy implicit recovery link opens `/reset-password` even if Supabase sends
-   it to the CRM home page. Correct the redirect allow list so new default-template links
-   land directly on the reset form. A code-based link from a different setup requires a fresh email.
+   Each button opens the fixed `https://simex-crm.vercel.app/auth-callback` route with the
+   action and one-time token hash in the URL fragment. The callback consumes the token after
+   the user confirms and uses a fixed destination. Recovery and invitation continue to
+   `/reset-password`; signup continues to `/pending`. Because the button links directly to the
+   CRM, the callback itself needs no Supabase redirect entry. Request fresh emails after rollout.
+   Previously issued links retain their original destinations. The checked-in local Supabase config
+   uses the templates in `supabase/templates/development/`; use those with the isolated project's
+   own Site URL for local development and Lovable preview. Keep the existing mail provider; if it
+   uses link tracking, exclude these authentication messages so their links are preserved.
 
-   In **Authentication → SMTP Settings**, set the sender name to **SIMEX CRM** using the
-   existing verified SMTP sender address and provider. If custom SMTP is not configured, connect a
-   provider and verify its sending domain first. Disable link tracking for Auth emails so the
-   provider preserves the callback links. The checked-in Supabase config applies these templates
-   to the local stack. A Git push or Vercel deploy does not update hosted Auth settings.
+   A Git push or Vercel deploy does not install these hosted templates. Do not push the local Auth
+   config to production. The repository's builds and CI do not write the hosted Site URL. If the
+   setting changes again, note the timestamp and, where available, check Supabase organization
+   Platform Audit Logs for the project Auth configuration change, its actor, and any matching
+   Vercel deployment. The integration can manage redirect entries, but identifying a Site URL
+   write requires the hosted audit trail.
 
 5. **First Owner:** see [BOOTSTRAP_OWNER.md](./BOOTSTRAP_OWNER.md).
 6. **Server logic:** database workflows use guarded Postgres RPCs. TanStack server functions handle

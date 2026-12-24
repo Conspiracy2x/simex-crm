@@ -5,8 +5,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const workflowClient = supabase as unknown as SupabaseClient;
 export const crmTable = (name: string) => workflowClient.from(name);
 
-export async function crmRpc<T = void>(name: string, args?: Record<string, unknown>): Promise<T> {
-  const { data, error } = await workflowClient.rpc(name, args);
+export async function crmRpc<T = void>(
+  name: string,
+  args?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const request = workflowClient.rpc(name, args);
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw new Error(error.message);
   return data as T;
 }

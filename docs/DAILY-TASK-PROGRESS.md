@@ -1,6 +1,6 @@
 # Daily Tasks on the CRM map
 
-The permanently visible card is fixed below the Sales summary in the map viewport. The map toolbar, map filters, and layer preferences do not affect the card. The details panel opens from **View Tasks**, with a bottom sheet on phones.
+The Daily Tasks card stays visible below Sales on wide maps. On phones and short touch viewports a tasks icon shows the completion percentage and opens a bottom sheet. The search and left controls have their own layout, and Sales and Daily Tasks determine only the right controls’ position. Map filters and layer preferences do not affect the task board.
 
 ## Counting and history
 
@@ -16,4 +16,4 @@ Apply `20261223111500_daily_task_progress.sql` after the existing CRM migrations
 
 The board uses one scoped RPC and the existing authenticated organization subscription. An employee sees tasks assigned to them. A manager can choose managed-team tasks and a Developer or Admin can choose organization tasks. Old assignments alone do not extend authorization. Task creation and edits use the existing editor and task policies. Only the scope is saved in the signed-in user's map preferences.
 
-For release verification, use approved fixtures for employee, manager, and Developer accounts. Confirm that each scope sees its authorized tasks, that creating or reopening a task updates two sessions, and that the card remains fixed under Sales during zoom, pan, filtering, navigation, and refresh. Test the phone sheet and Dhaka midnight before relying on Yesterday for reporting.
+For release verification, use approved fixtures for employee, manager, and Developer accounts. Confirm that each scope sees its authorized tasks, that creating or reopening a task updates two sessions, and that the desktop card stays under Sales during zoom, pan, filtering, navigation, and refresh. Test the phone sheet and Dhaka midnight before relying on Yesterday for reporting.

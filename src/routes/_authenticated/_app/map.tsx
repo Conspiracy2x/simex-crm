@@ -1336,92 +1336,88 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             </Suspense>
           </ClientOnly>
 
-          <div className="pointer-events-none absolute inset-x-3 bottom-20 top-3 z-20 flex flex-col gap-2">
-            <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
-              <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-sm">
-                <MapButton
-                  label="Map results"
-                  icon={<List />}
-                  onClick={() => openWorkspace("results")}
-                />
-                <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-                  <Input
-                    className="h-10 bg-card pl-9 shadow-sm"
-                    value={filters.q ?? ""}
-                    onChange={(e) => updateFilters({ q: e.target.value })}
-                    placeholder="Search leads"
-                    aria-label="Search leads"
-                  />
-                </div>
-                <MapButton
-                  label="Add lead"
-                  icon={<Plus />}
-                  onClick={() => {
-                    setCoords(null);
-                    setAddOpen(true);
-                  }}
+          <div className="pointer-events-none absolute inset-x-3 bottom-20 top-3 z-20 grid grid-cols-[minmax(3.125rem,1fr)_minmax(0,20rem)] grid-rows-[auto_minmax(0,1fr)] gap-2">
+            <div className="pointer-events-auto col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-1.5 sm:col-span-1 sm:max-w-sm">
+              <MapButton
+                label="Map results"
+                icon={<List />}
+                onClick={() => openWorkspace("results")}
+              />
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
+                <Input
+                  className="h-10 bg-card pl-9 shadow-sm"
+                  value={filters.q ?? ""}
+                  onChange={(e) => updateFilters({ q: e.target.value })}
+                  placeholder="Search leads"
+                  aria-label="Search leads"
                 />
               </div>
-              <div className="ml-auto flex w-full basis-full flex-col items-stretch gap-1.5 sm:max-w-[20rem] sm:shrink-0 sm:basis-auto">
+              <MapButton
+                label="Add lead"
+                icon={<Plus />}
+                onClick={() => {
+                  setCoords(null);
+                  setAddOpen(true);
+                }}
+              />
+            </div>
+            <div className="col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col items-start gap-2">
+              <div
+                className="pointer-events-auto flex shrink-0 flex-col gap-1.5"
+                role="group"
+                aria-label="Map zoom"
+              >
+                <MapButton
+                  label="Zoom in"
+                  icon={<Plus />}
+                  onClick={() => mapRef.current?.zoomIn()}
+                />
+                <MapButton
+                  label="Zoom out"
+                  icon={<Minus />}
+                  onClick={() => mapRef.current?.zoomOut()}
+                />
+              </div>
+              <div
+                id={categoryControlId}
+                className={cn(
+                  "min-h-0 max-w-full flex-1 overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                  openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
+                )}
+              >
+                <MapIconRail
+                  label="Categories"
+                  wrap
+                  tooltipSide="right"
+                  selected={filters.categories ?? []}
+                  items={categoryOptions.map(({ icon, ...category }) => {
+                    const Icon = categoryIcon(icon);
+                    return { ...category, icon: <Icon aria-hidden="true" /> };
+                  })}
+                  onToggle={(id) =>
+                    updateFilters({ categories: toggleChoice(filters.categories, id) })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col gap-2 sm:row-span-2 sm:row-start-1">
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
                 {me.isAdmin && (
                   <div
                     className={cn(
-                      "pointer-events-auto [&>section]:ml-auto",
+                      "pointer-events-auto max-w-full",
                       mode !== "browse" && "invisible",
                     )}
                   >
                     <CompanySalesSummary />
                   </div>
                 )}
-                <div className="pointer-events-auto ml-auto w-full max-w-[20rem]">
-                  <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
-                </div>
+                <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
               </div>
-            </div>
-            <div className="flex min-h-0 flex-1 items-start justify-between gap-4">
-              <div className="flex h-full min-h-0 flex-col items-start gap-2">
-                <div
-                  className="pointer-events-auto flex shrink-0 flex-col gap-1.5"
-                  role="group"
-                  aria-label="Map zoom"
-                >
-                  <MapButton
-                    label="Zoom in"
-                    icon={<Plus />}
-                    onClick={() => mapRef.current?.zoomIn()}
-                  />
-                  <MapButton
-                    label="Zoom out"
-                    icon={<Minus />}
-                    onClick={() => mapRef.current?.zoomOut()}
-                  />
-                </div>
-                <div
-                  id={categoryControlId}
-                  className={cn(
-                    "min-h-0 flex-1",
-                    openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
-                  )}
-                >
-                  <MapIconRail
-                    label="Categories"
-                    wrap
-                    tooltipSide="right"
-                    selected={filters.categories ?? []}
-                    items={categoryOptions.map(({ icon, ...category }) => {
-                      const Icon = categoryIcon(icon);
-                      return { ...category, icon: <Icon aria-hidden="true" /> };
-                    })}
-                    onToggle={(id) =>
-                      updateFilters({ categories: toggleChoice(filters.categories, id) })
-                    }
-                  />
-                </div>
-              </div>
-
               <div
-                className="flex max-h-full min-h-0 shrink-0 flex-col items-center gap-2 overflow-y-auto overscroll-y-contain px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="ml-auto flex min-h-0 flex-col items-center gap-2 overflow-y-auto overscroll-y-contain px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 data-testid="map-right-rail"
               >
                 <div

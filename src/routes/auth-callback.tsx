@@ -59,7 +59,7 @@ function AuthCallback() {
   const verifying = useRef(false);
   const [failure, setFailure] = useState<string>();
   useEffect(clearPasswordLinkUrl, []);
-  const [status, setStatus] = useState<"ready" | "verifying" | "invalid">(
+  const [status, setStatus] = useState<"ready" | "verifying" | "invalid" | "verified">(
     link ? "ready" : "invalid",
   );
   const action = link && actions[link.type];
@@ -83,7 +83,7 @@ function AuthCallback() {
         result = { verified: !error && !!data.session, error };
       }
       if (result.verified) {
-        if (link.type === "email") window.location.replace(action.destination);
+        if (link.type === "email") setStatus("verified");
         else await navigate({ to: "/reset-password", replace: true });
         return;
       }
@@ -93,6 +93,19 @@ function AuthCallback() {
       setFailure(resetConnectionMessage);
     }
     setStatus("invalid");
+  }
+
+  if (status === "verified") {
+    return (
+      <AuthLayout
+        title="Email verified"
+        subtitle="Your account still needs administrator approval before you can access the CRM."
+      >
+        <Button asChild className="w-full">
+          <a href="/pending">Continue to account status</a>
+        </Button>
+      </AuthLayout>
+    );
   }
 
   if (status === "invalid" || !action) {

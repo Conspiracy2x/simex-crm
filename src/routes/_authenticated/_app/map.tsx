@@ -5,6 +5,7 @@ import {
   toggleMapCategory,
   type MapCategory,
 } from "@/lib/map-layer-rules";
+import { MapLeadSearch } from "@/components/crm/map-lead-search";
 import { MapButton, MapIconRail, MapMenu } from "@/components/crm/map-floating-controls";
 import { PersonAvatar } from "@/components/crm/person-avatar";
 import { BusinessRanges, BusinessSwitches } from "@/components/crm/map-business-filters";
@@ -41,6 +42,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   lazy,
   Suspense,
+  useCallback,
   useDeferredValue,
   useEffect,
   useId,
@@ -70,7 +72,6 @@ import {
   PanelRightOpen,
   ScanSearch,
   X,
-  Search,
   Crown,
   UserRound,
   CalendarCheck,
@@ -153,7 +154,7 @@ const TILE_STYLES = [
 ] as const;
 
 type Panel =
-  | { kind: "lead"; id: string }
+  | { kind: "lead"; id: string; fromSearch?: boolean }
   | { kind: "employee"; id: string }
   | { kind: "territory"; id: string }
   | null;
@@ -183,6 +184,11 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const isMobile = useIsMobile(1024);
   const sheetDetails = useIsMobile(1280);
   const mapRef = useRef<CrmMapHandle>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const attachMap = useCallback((handle: CrmMapHandle | null) => {
+    mapRef.current = handle;
+    if (handle) setMapReady(true);
+  }, []);
   const { data: org } = useOrgSettings();
   const peopleQ = usePeople();
   const teamsQ = useTeams();
@@ -316,7 +322,12 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     [taskQ.data, layers],
   );
   useEffect(() => {
-    if (search.lead) setPanel({ kind: "lead", id: search.lead });
+    if (search.lead) {
+      const id = search.lead;
+      setPanel((current) =>
+        current?.kind === "lead" && current.id === id ? current : { kind: "lead", id },
+      );
+    }
   }, [search.lead]);
 
   useEffect(() => {
@@ -366,7 +377,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     },
   });
   const additionalLocations = useMemo(
-    () => new Map((locationsQ.data ?? []).map((location) => [location.lead_id, true])),
+    () => new Map((locationsQ.data ?? []).map((location) => [location.lead_id, location])),
     [locationsQ.data],
   );
   const availableCounts = useMemo(() => {
@@ -859,11 +870,12 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     org?.settings?.map_center_lng ?? 90.4125,
   ];
 
-  function openLead(id: string) {
+  function openLead(id: string, fromSearch = false) {
     closeTravelHistory();
     setWorkspaceOpen(false);
-    setPanel({ kind: "lead", id });
-    navigate({ search: { lead: id }, replace: true });
+    setPanel({ kind: "lead", id, fromSearch });
+    if (fromSearch) updateFilters({ q: "" });
+    void navigate({ search: { lead: id }, replace: true });
   }
   function closePanel() {
     setPanel(null);
@@ -897,21 +909,73 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       leadsQ.isSuccess &&
       !leadsQ.isFetching &&
       hasSettledFilters &&
-      !visibleIds.has(panel.id)
+      (panel.fromSearch
+        ? !mapLeadRows?.some((lead) => lead.id === panel.id)
+        : !visibleIds.has(panel.id))
     ) {
       setPanel(null);
       void navigate({ search: {}, replace: true });
     }
-  }, [panel, navigate, leadsQ.isSuccess, leadsQ.isFetching, hasSettledFilters, visibleIds]);
+  }, [
+    panel,
+    navigate,
+    leadsQ.isSuccess,
+    leadsQ.isFetching,
+    hasSettledFilters,
+    visibleIds,
+    mapLeadRows,
+  ]);
 
   const selectedPosition =
-    panel?.kind === "lead" ? mapped.find((l) => l.id === panel.id) : undefined;
+    panel?.kind === "lead"
+      ? (panel.fromSearch ? mapLeadRows : mapped)?.find((lead) => lead.id === panel.id)
+      : undefined;
+  const alternatePosition =
+    selectedPosition && !hasMapPosition(selectedPosition)
+      ? locationsQ.data?.find(
+          (location) => location.lead_id === selectedPosition.id && hasMapPosition(location),
+        )
+      : undefined;
+  const position =
+    selectedPosition && hasMapPosition(selectedPosition) ? selectedPosition : alternatePosition;
+  const searchSelection = panel?.kind === "lead" && !!panel.fromSearch;
+  const markerAvailable =
+    !!position && layers.leads && mapLeads.some((lead) => lead.id === position.id);
+  const focusedSearch = useRef<string | null>(null);
+  const positionId = position?.id;
+  const latitude = position?.latitude;
+  const longitude = position?.longitude;
   useEffect(() => {
-    // Newly saved leads may arrive after the details panel has already opened.
-    if (selectedPosition?.latitude != null && selectedPosition.longitude != null) {
-      mapRef.current?.flyTo(selectedPosition.latitude, selectedPosition.longitude);
-    }
-  }, [selectedPosition?.id, selectedPosition?.latitude, selectedPosition?.longitude]);
+    if (searchSelection) return;
+    focusedSearch.current = null;
+    if (latitude != null && longitude != null) mapRef.current?.flyTo(latitude, longitude);
+  }, [mapReady, searchSelection, positionId, latitude, longitude]);
+
+  useEffect(() => {
+    if (
+      !searchSelection ||
+      !hasSettledFilters ||
+      !positionId ||
+      !mapRef.current ||
+      latitude == null ||
+      longitude == null ||
+      focusedSearch.current === positionId
+    )
+      return;
+    focusedSearch.current = positionId;
+    mapRef.current.centerOnLead(latitude, longitude, markerAvailable ? positionId : null);
+    if (!markerAvailable)
+      toast.info("Lead opened. Its marker is hidden by the current map filters or layers.");
+  }, [
+    mapReady,
+    panel,
+    searchSelection,
+    positionId,
+    latitude,
+    longitude,
+    hasSettledFilters,
+    markerAvailable,
+  ]);
 
   const filterCount =
     countActiveFilters({ ...filters, q: filters.q?.trim() }) +
@@ -1284,7 +1348,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
           <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
             <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
               <CrmMap
-                ref={mapRef}
+                ref={attachMap}
                 tileUrl={tileUrl}
                 attribution={attribution}
                 center={center}
@@ -1293,7 +1357,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                 travel={historyAllowed ? travel : null}
                 historyMode={historyAllowed}
                 selfEmployeeId={me.id}
-                selectedLeadId={panel?.kind === "lead" ? panel.id : null}
+                selectedLeadId={panel?.kind === "lead" ? (positionId ?? panel.id) : null}
                 territories={territories}
                 highlightedTerritoryId={
                   panel?.kind === "territory"
@@ -1336,92 +1400,95 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             </Suspense>
           </ClientOnly>
 
-          <div className="pointer-events-none absolute inset-x-3 bottom-20 top-3 z-20 flex flex-col gap-2">
-            <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
-              <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-sm">
+          <div className="pointer-events-none absolute inset-x-3 bottom-20 top-3 z-20 grid grid-cols-[minmax(3.125rem,1fr)_minmax(0,20rem)] grid-rows-[auto_minmax(0,1fr)] gap-2">
+            <div className="pointer-events-auto relative z-10 col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-1.5 sm:col-span-1 sm:max-w-sm">
+              <MapButton
+                label="Map results"
+                icon={<List />}
+                onClick={() => openWorkspace("results")}
+              />
+              <MapLeadSearch
+                value={filters.q ?? ""}
+                onChange={(q) => updateFilters({ q })}
+                onSelect={(id) => {
+                  focusedSearch.current = null;
+                  openLead(id, true);
+                }}
+                leads={mapLeadRows}
+                categories={categoryMetadata}
+                locations={additionalLocations}
+                isPending={leadsQ.isPending || categoriesQ.isPending}
+                isError={leadsQ.isError || categoriesQ.isError}
+                onRetry={() => {
+                  void leadsQ.refetch();
+                  void categoriesQ.refetch();
+                }}
+              />
+              <MapButton
+                label="Add lead"
+                icon={<Plus />}
+                onClick={() => {
+                  setCoords(null);
+                  setAddOpen(true);
+                }}
+              />
+            </div>
+            <div className="col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col items-start gap-2">
+              <div
+                className="pointer-events-auto flex shrink-0 flex-col gap-1.5"
+                role="group"
+                aria-label="Map zoom"
+              >
                 <MapButton
-                  label="Map results"
-                  icon={<List />}
-                  onClick={() => openWorkspace("results")}
-                />
-                <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-                  <Input
-                    className="h-10 bg-card pl-9 shadow-sm"
-                    value={filters.q ?? ""}
-                    onChange={(e) => updateFilters({ q: e.target.value })}
-                    placeholder="Search leads"
-                    aria-label="Search leads"
-                  />
-                </div>
-                <MapButton
-                  label="Add lead"
+                  label="Zoom in"
                   icon={<Plus />}
-                  onClick={() => {
-                    setCoords(null);
-                    setAddOpen(true);
-                  }}
+                  onClick={() => mapRef.current?.zoomIn()}
+                />
+                <MapButton
+                  label="Zoom out"
+                  icon={<Minus />}
+                  onClick={() => mapRef.current?.zoomOut()}
                 />
               </div>
-              <div className="ml-auto flex w-full basis-full flex-col items-stretch gap-1.5 sm:max-w-[20rem] sm:shrink-0 sm:basis-auto">
+              <div
+                id={categoryControlId}
+                className={cn(
+                  "min-h-0 max-w-full flex-1 overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                  openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
+                )}
+              >
+                <MapIconRail
+                  label="Categories"
+                  wrap
+                  tooltipSide="right"
+                  selected={filters.categories ?? []}
+                  items={categoryOptions.map(({ icon, ...category }) => {
+                    const Icon = categoryIcon(icon);
+                    return { ...category, icon: <Icon aria-hidden="true" /> };
+                  })}
+                  onToggle={(id) =>
+                    updateFilters({ categories: toggleChoice(filters.categories, id) })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col gap-2 sm:row-span-2 sm:row-start-1">
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
                 {me.isAdmin && (
                   <div
                     className={cn(
-                      "pointer-events-auto [&>section]:ml-auto",
+                      "pointer-events-auto max-w-full",
                       mode !== "browse" && "invisible",
                     )}
                   >
                     <CompanySalesSummary />
                   </div>
                 )}
-                <div className="pointer-events-auto ml-auto w-full max-w-[20rem]">
-                  <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
-                </div>
+                <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
               </div>
-            </div>
-            <div className="flex min-h-0 flex-1 items-start justify-between gap-4">
-              <div className="flex h-full min-h-0 flex-col items-start gap-2">
-                <div
-                  className="pointer-events-auto flex shrink-0 flex-col gap-1.5"
-                  role="group"
-                  aria-label="Map zoom"
-                >
-                  <MapButton
-                    label="Zoom in"
-                    icon={<Plus />}
-                    onClick={() => mapRef.current?.zoomIn()}
-                  />
-                  <MapButton
-                    label="Zoom out"
-                    icon={<Minus />}
-                    onClick={() => mapRef.current?.zoomOut()}
-                  />
-                </div>
-                <div
-                  id={categoryControlId}
-                  className={cn(
-                    "min-h-0 flex-1",
-                    openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
-                  )}
-                >
-                  <MapIconRail
-                    label="Categories"
-                    wrap
-                    tooltipSide="right"
-                    selected={filters.categories ?? []}
-                    items={categoryOptions.map(({ icon, ...category }) => {
-                      const Icon = categoryIcon(icon);
-                      return { ...category, icon: <Icon aria-hidden="true" /> };
-                    })}
-                    onToggle={(id) =>
-                      updateFilters({ categories: toggleChoice(filters.categories, id) })
-                    }
-                  />
-                </div>
-              </div>
-
               <div
-                className="flex max-h-full min-h-0 shrink-0 flex-col items-center gap-2 overflow-y-auto overscroll-y-contain px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="ml-auto flex min-h-0 flex-col items-center gap-2 overflow-y-auto overscroll-y-contain px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 data-testid="map-right-rail"
               >
                 <div

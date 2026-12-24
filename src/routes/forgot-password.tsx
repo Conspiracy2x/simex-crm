@@ -1,5 +1,6 @@
+import { authEmailRedirect, getRecoveryRetryAt } from "@/lib/auth-email-redirect";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resetConnectionMessage } from "@/lib/password-recovery";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,27 +27,40 @@ function ForgotPassword() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const submitting = useRef(false);
+  const [retryAt, setRetryAt] = useState(getRecoveryRetryAt);
+  const [now, setNow] = useState(Date.now);
+  const seconds = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds, retryAt]);
+
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting.current || getRecoveryRetryAt()) return;
     const email = String(new FormData(e.currentTarget).get("email") ?? "").trim();
+    submitting.current = true;
     setBusy(true);
     setProblem(undefined);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: authEmailRedirect("/reset-password"),
       });
-      if (error) {
-        setProblem(
-          error.status === 429
-            ? "Too many attempts. Wait a few minutes before requesting another link."
-            : resetConnectionMessage,
-        );
-      } else {
+      if (!error || error.code === "user_not_found") {
         setSent(true);
+      } else if (error.status === 429 || error.code === "over_email_send_rate_limit") {
+        setRetryAt(getRecoveryRetryAt());
+        setNow(Date.now());
+        setProblem("Too many attempts. Wait before requesting another link.");
+      } else {
+        setProblem(resetConnectionMessage);
       }
     } catch {
       setProblem(resetConnectionMessage);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -70,8 +84,9 @@ function ForgotPassword() {
               {problem}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={busy}>
-            {busy && <Loader2 className="animate-spin" />} Send reset link
+          <Button type="submit" className="w-full" disabled={busy || seconds > 0}>
+            {busy && <Loader2 className="animate-spin" />}
+            {seconds > 0 ? `Try again in ${seconds}s` : "Send reset link"}
           </Button>
         </form>
       )}

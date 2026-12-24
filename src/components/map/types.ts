@@ -54,6 +54,7 @@ export type MapMode = "browse" | "pick" | "draw" | "edit";
 
 export type CrmMapHandle = {
   flyTo: (lat: number, lng: number, zoom?: number) => void;
+  centerOnLead: (lat: number, lng: number, markerId: string | null) => void;
   centerOnEmployee: (employeeId: string) => void;
   fitLeads: () => void;
   locate: () => void;

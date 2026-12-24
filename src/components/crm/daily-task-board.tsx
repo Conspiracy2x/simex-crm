@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { ListChecks, Plus } from "lucide-react";
 import { useMe } from "@/hooks/use-me";
 import { personName, usePeopleMap } from "@/hooks/use-directory";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { crmRpc, dhakaDate, dhakaTime } from "@/lib/customer-workflows";
 import { TASK_STATUSES } from "@/lib/crm";
@@ -30,7 +29,21 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PriorityBadge } from "./common";
 import { PersonAvatar } from "./person-avatar";
+import { MAP_CONTROL } from "./map-floating-controls";
 import { TaskDialog, type Task } from "./task-dialog";
+
+// Match the map-wide media rule so short touch viewports stay compact in landscape.
+const wideMapQuery = "(width >= 48rem) and ((height > 31.25rem) or (pointer: fine))";
+
+function subscribeToWideMap(change: () => void) {
+  const media = window.matchMedia(wideMapQuery);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
+
+function isWideMap() {
+  return window.matchMedia(wideMapQuery).matches;
+}
 
 const views: { id: DailyTaskFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -108,6 +121,7 @@ export function DailyTaskBoard({
 }) {
   const me = useMe();
   const canManage = me.isAdmin || me.isManager;
+  const wide = useSyncExternalStore(subscribeToWideMap, isWideMap, () => false);
   const scope = canManage ? savedScope : "mine";
   const [day, setDay] = useState<DailyTaskDay>("today");
   const [calendar, setCalendar] = useState(dhakaDate);
@@ -150,72 +164,98 @@ export function DailyTaskBoard({
   const percent = data ? taskCompletionPercentage(data) : 0;
 
   return (
-    <section
-      aria-label="Daily Tasks"
-      className="rounded-lg border bg-card px-2 py-1.5 shadow-sm sm:px-2.5"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-xs font-semibold sm:text-sm">Daily Tasks</h2>
-          {scope === "managed" && (
-            <span className="block text-[10px] text-muted-foreground">
-              {me.isAdmin ? "All Tasks" : "Team Tasks"}
-            </span>
-          )}
-        </div>
-        <DayTabs day={day} change={setDay} />
-      </div>
-      <div className="flex items-center gap-2 pt-1">
-        <ProgressRing
-          percent={percent}
-          known={!!data}
-          complete={!!data?.total && data.total === data.completed}
-        />
-        <div className="min-w-0 flex-1 text-xs tabular-nums" aria-live="polite">
-          {summary.isError ? (
-            <button
-              type="button"
-              className="text-left text-destructive underline"
-              onClick={() => void summary.refetch()}
-            >
-              Couldn’t load tasks. Retry
-            </button>
-          ) : !data ? (
-            "Loading tasks…"
-          ) : data.total === 0 ? (
-            <strong className="font-medium">No Tasks Scheduled</strong>
-          ) : (
-            <>
-              <strong className="block font-medium">
-                {data.completed} of {data.total} completed
-              </strong>
-              <span className="text-muted-foreground">{data.total - data.completed} remaining</span>
-            </>
-          )}
-          {!!data?.overdue && (
-            <span className="block text-[10px] text-destructive">{data.overdue} overdue</span>
-          )}
-        </div>
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetTrigger asChild>
-            <Button size="sm" variant="outline" className="shrink-0 px-2 text-xs">
-              View Tasks
-            </Button>
-          </SheetTrigger>
-          {open && (
-            <DailyTaskDetails
-              key={queryKey.join(":")}
-              queryKey={queryKey}
-              day={day}
-              scope={scope}
-              changeDay={setDay}
-              changeScope={onScopeChange}
-              summary={data}
+    <Sheet open={open} onOpenChange={setOpen}>
+      {wide ? (
+        <section
+          aria-label="Daily Tasks"
+          className="pointer-events-auto w-full rounded-lg border bg-card px-2 py-1.5 shadow-sm sm:px-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-xs font-semibold sm:text-sm">Daily Tasks</h2>
+              {scope === "managed" && (
+                <span className="block text-[10px] text-muted-foreground">
+                  {me.isAdmin ? "All Tasks" : "Team Tasks"}
+                </span>
+              )}
+            </div>
+            <DayTabs day={day} change={setDay} />
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <ProgressRing
+              percent={percent}
+              known={!!data}
+              complete={!!data?.total && data.total === data.completed}
             />
-          )}
-        </Sheet>
-      </div>
-    </section>
+            <div className="min-w-0 flex-1 text-xs tabular-nums" aria-live="polite">
+              {summary.isError ? (
+                <button
+                  type="button"
+                  className="text-left text-destructive underline"
+                  onClick={() => void summary.refetch()}
+                >
+                  Couldn’t load tasks. Retry
+                </button>
+              ) : !data ? (
+                "Loading tasks…"
+              ) : data.total === 0 ? (
+                <strong className="font-medium">No Tasks Scheduled</strong>
+              ) : (
+                <>
+                  <strong className="block font-medium">
+                    {data.completed} of {data.total} completed
+                  </strong>
+                  <span className="text-muted-foreground">
+                    {data.total - data.completed} remaining
+                  </span>
+                </>
+              )}
+              {!!data?.overdue && (
+                <span className="block text-[10px] text-destructive">{data.overdue} overdue</span>
+              )}
+            </div>
+            <SheetTrigger asChild>
+              <Button size="sm" variant="outline" className="shrink-0 px-2 text-xs">
+                View Tasks
+              </Button>
+            </SheetTrigger>
+          </div>
+        </section>
+      ) : (
+        <SheetTrigger asChild>
+          <Button
+            size="icon"
+            variant="secondary"
+            className={cn(MAP_CONTROL, "pointer-events-auto mr-1")}
+            aria-label={
+              data && !summary.isError ? `Daily Tasks, ${day}, ${percent}% complete` : "Daily Tasks"
+            }
+          >
+            <ListChecks aria-hidden="true" />
+            {data && !summary.isError && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 rounded-full bg-primary px-1 text-[9px] font-medium leading-4 text-primary-foreground ring-1 ring-card"
+              >
+                {percent}%
+              </span>
+            )}
+          </Button>
+        </SheetTrigger>
+      )}
+      {open && (
+        <DailyTaskDetails
+          key={queryKey.join(":")}
+          queryKey={queryKey}
+          day={day}
+          scope={scope}
+          changeDay={setDay}
+          changeScope={onScopeChange}
+          summary={data}
+          mobile={!wide}
+        />
+      )}
+    </Sheet>
   );
 }
 
@@ -226,6 +266,7 @@ function DailyTaskDetails({
   changeDay,
   changeScope,
   summary,
+  mobile,
 }: {
   queryKey: readonly string[];
   day: DailyTaskDay;
@@ -233,9 +274,9 @@ function DailyTaskDetails({
   changeDay: (day: DailyTaskDay) => void;
   changeScope: (scope: DailyTaskScope) => void;
   summary: DailyTaskProgress | undefined;
+  mobile: boolean;
 }) {
   const me = useMe();
-  const mobile = useIsMobile(768);
   const qc = useQueryClient();
   const people = usePeopleMap();
   const [employee, setEmployee] = useState<string | null>(null);

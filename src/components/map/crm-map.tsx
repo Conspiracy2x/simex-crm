@@ -415,11 +415,15 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
 
   // A record picked from a list must be visible even when it sits inside a cluster:
   // once the map settles, fan out the cluster that hides it.
-  function reveal(group: L.MarkerClusterGroup | null, mk: L.Marker | null | undefined) {
+  function reveal(
+    group: L.MarkerClusterGroup | null,
+    mk: L.Marker | null | undefined,
+    current = () => true,
+  ) {
     const m = map.current;
     if (!m || !group || !mk || !m.hasLayer(group)) return;
     const show = () => {
-      if (!m.hasLayer(group) || !group.hasLayer(mk)) return;
+      if (!current() || !m.hasLayer(group) || !group.hasLayer(mk)) return;
       const parent = group.getVisibleParent(mk) as unknown;
       if (parent && parent !== mk && typeof (parent as L.MarkerCluster).spiderfy === "function")
         (parent as L.MarkerCluster).spiderfy();
@@ -516,6 +520,15 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       map.current?.flyTo([lat, lng], zoom ?? Math.max(map.current.getZoom(), 15), {
         duration: 0.6,
       }),
+    centerOnLead: (lat, lng, markerId) => {
+      map.current?.setView([lat, lng], 16, { animate: false });
+      if (markerId)
+        reveal(
+          cluster.current,
+          leadMarkers.current.get(markerId),
+          () => cb.current.selectedLeadId === markerId,
+        );
+    },
     centerOnEmployee: (id) => {
       const entry = empMarkers.current.get(id);
       if (!entry || !map.current) return;

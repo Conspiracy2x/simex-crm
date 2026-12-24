@@ -97,6 +97,7 @@ import {
 import type { CrmMapHandle, MapEmployee, MapLayers, MapMode } from "@/components/map/types";
 import { DailyTaskBoard } from "@/components/crm/daily-task-board";
 import type { DailyTaskScope } from "@/lib/daily-task-progress";
+import { MapRecentLeads } from "@/components/crm/map-recent-leads";
 import { CompanySalesSummary } from "@/components/crm/company-sales-summary";
 import { TravelHistory, type MapTravel } from "@/components/crm/travel-history";
 import {
@@ -870,11 +871,11 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     org?.settings?.map_center_lng ?? 90.4125,
   ];
 
-  function openLead(id: string, fromSearch = false) {
+  function openLead(id: string, fromSearch = false, clearQuery = fromSearch) {
     closeTravelHistory();
     setWorkspaceOpen(false);
     setPanel({ kind: "lead", id, fromSearch });
-    if (fromSearch) updateFilters({ q: "" });
+    if (clearQuery) updateFilters({ q: "" });
     void navigate({ search: { lead: id }, replace: true });
   }
   function closePanel() {
@@ -1344,7 +1345,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       className={cn("isolate flex h-full min-h-0 bg-background", cssFull && "fixed inset-0 z-40")}
     >
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="relative min-h-0 flex-1">
+        <div className="relative min-h-0 flex-1 [container:crm-map/inline-size]">
           <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
             <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
               <CrmMap
@@ -1473,154 +1474,164 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               </div>
             </div>
 
-            <div className="col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col gap-2 sm:row-span-2 sm:row-start-1">
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <div className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0">
+              <div className="grid grid-cols-[1fr_auto] items-start gap-1.5 p-0.5 map-wide:block map-wide:space-y-1.5">
                 {me.isAdmin && (
-                  <div
-                    className={cn(
-                      "pointer-events-auto max-w-full",
-                      mode !== "browse" && "invisible",
-                    )}
-                  >
+                  <div className="col-span-2">
                     <CompanySalesSummary />
                   </div>
                 )}
                 <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
+                <MapRecentLeads
+                  leads={mapLeadRows}
+                  creator={me.id}
+                  loading={leadsQ.isPending}
+                  error={leadsQ.isError}
+                  retry={() => void leadsQ.refetch()}
+                  onSelect={(id) => {
+                    focusedSearch.current = null;
+                    openLead(id, true, false);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+          <div className="pointer-events-none absolute bottom-[max(4.25rem,calc(env(safe-area-inset-bottom)+3.5rem))] right-3 z-20 flex max-w-[calc(100%-4.25rem)] justify-end">
+            <div
+              className="map-right-toolbar pointer-events-auto flex min-w-0 items-center gap-2 rounded-xl border bg-card/95 p-1 shadow-sm"
+              data-testid="map-right-rail"
+            >
+              <div
+                className="flex shrink-0 items-center gap-1.5"
+                role="group"
+                aria-label="Map tools and filters"
+              >
+                <div className="shrink-0 map-wide:hidden">
+                  <MapButton
+                    label={mobileControlsOpen ? "Hide map controls" : "Show map controls"}
+                    icon={mobileControlsOpen ? <PanelRightClose /> : <PanelRightOpen />}
+                    active={mobileControlsOpen}
+                    expanded={mobileControlsOpen}
+                    controls={`${categoryControlId} ${directoryControlId} ${businessControlId}`}
+                    detail={
+                      !mobileControlsOpen && filterCount
+                        ? `${filterCount} active ${filterCount === 1 ? "filter" : "filters"}`
+                        : undefined
+                    }
+                    badge={mobileControlsOpen ? 0 : filterCount}
+                    onClick={() => setMobileControlsOpen((open) => !open)}
+                  />
+                </div>
+                <MapButton
+                  label="Advanced filters"
+                  icon={<SlidersHorizontal />}
+                  active={tab === "filters" && workspaceOpen}
+                  detail={filterCount ? `${filterCount} active` : undefined}
+                  badge={filterCount}
+                  onClick={() => openWorkspace("filters")}
+                />
+                <MapMenu
+                  side="top"
+                  label="Map tools"
+                  icon={<Settings2 />}
+                  active={mode === "pick" || cssFull}
+                >
+                  <div className="grid gap-1 [&>button]:justify-start [&>button]:px-2">
+                    <Button variant="ghost" size="sm" onClick={toggleFullscreen}>
+                      {cssFull ? <Shrink /> : <Expand />}
+                      {cssFull ? "Exit fullscreen" : "Fullscreen map"}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => mapRef.current?.locate()}>
+                      <Locate /> My current location
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        if (mapLeads.length && layers.leads) mapRef.current?.fitLeads();
+                        else toast.info("No visible lead markers to fit");
+                      }}
+                    >
+                      <ScanSearch /> Fit all matching leads
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={refresh}>
+                      <RefreshCw /> Refresh map
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setMode((m) => (m === "pick" ? "browse" : "pick"))}
+                    >
+                      <MapPinPlus />{" "}
+                      {mode === "pick" ? "Cancel picking" : "Add lead at a map point"}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => browseMembers("employees")}>
+                      <UserRound /> Browse employee locations
+                    </Button>
+                    <div className="border-t px-2 pt-2 text-xs text-muted-foreground">
+                      Locations: {employeeVisibility} · {employeeLayerSummary}
+                    </div>
+                    <Button variant="ghost" size="sm" onClick={() => openWorkspace("layers")}>
+                      <Layers /> Map layers and style
+                    </Button>
+                  </div>
+                </MapMenu>
               </div>
               <div
-                className="ml-auto flex min-h-0 flex-col items-center gap-2 overflow-y-auto overscroll-y-contain px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                data-testid="map-right-rail"
+                aria-label="Additional map controls"
+                className={cn(
+                  "map-right-overflow items-center gap-2",
+                  mobileControlsOpen ? "flex" : "hidden map-wide:flex",
+                )}
               >
-                <div
-                  className="pointer-events-auto flex shrink-0 flex-col items-center gap-1.5 rounded-lg p-0.5"
-                  role="group"
-                  aria-label="Map tools and filters"
-                >
-                  <div className="shrink-0 map-wide:hidden">
-                    <MapButton
-                      label={mobileControlsOpen ? "Hide map controls" : "Show map controls"}
-                      icon={mobileControlsOpen ? <PanelRightClose /> : <PanelRightOpen />}
-                      active={mobileControlsOpen}
-                      expanded={mobileControlsOpen}
-                      controls={`${categoryControlId} ${directoryControlId} ${businessControlId}`}
-                      detail={
-                        !mobileControlsOpen && filterCount
-                          ? `${filterCount} active ${filterCount === 1 ? "filter" : "filters"}`
-                          : undefined
-                      }
-                      badge={mobileControlsOpen ? 0 : filterCount}
-                      onClick={() => setMobileControlsOpen((open) => !open)}
-                    />
-                  </div>
+                <div id={businessControlId} className="flex shrink-0 items-center gap-1.5">
                   <MapButton
-                    label="Advanced filters"
-                    icon={<SlidersHorizontal />}
-                    active={tab === "filters" && workspaceOpen}
-                    detail={filterCount ? `${filterCount} active` : undefined}
-                    badge={filterCount}
-                    onClick={() => openWorkspace("filters")}
+                    label="My leads"
+                    icon={<UserCheck />}
+                    active={onlyMyLeads}
+                    onClick={() => selectAssignments("ownerIds", onlyMyLeads ? [] : [me.id])}
+                  />
+                  <MapButton
+                    label="Locked-in projects"
+                    icon={<LockKeyhole />}
+                    active={filters.lockIn === "locked"}
+                    onClick={() =>
+                      updateFilters({
+                        lockIn: filters.lockIn === "locked" ? undefined : "locked",
+                      })
+                    }
                   />
                   <MapMenu
-                    label="Map tools"
-                    icon={<Settings2 />}
-                    active={mode === "pick" || cssFull}
+                    side="top"
+                    label="Business filters"
+                    icon={<ListFilter />}
+                    active={
+                      !!(
+                        filters.unassigned ||
+                        filters.recent ||
+                        filters.priorities?.length ||
+                        filters.statuses?.length ||
+                        filters.progress?.length ||
+                        filters.followUps?.length ||
+                        filters.minValue ||
+                        filters.maxValue
+                      )
+                    }
                   >
-                    <div className="grid gap-1 [&>button]:justify-start [&>button]:px-2">
-                      <Button variant="ghost" size="sm" onClick={toggleFullscreen}>
-                        {cssFull ? <Shrink /> : <Expand />}
-                        {cssFull ? "Exit fullscreen" : "Fullscreen map"}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => mapRef.current?.locate()}>
-                        <Locate /> My current location
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          if (mapLeads.length && layers.leads) mapRef.current?.fitLeads();
-                          else toast.info("No visible lead markers to fit");
-                        }}
-                      >
-                        <ScanSearch /> Fit all matching leads
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={refresh}>
-                        <RefreshCw /> Refresh map
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setMode((m) => (m === "pick" ? "browse" : "pick"))}
-                      >
-                        <MapPinPlus />{" "}
-                        {mode === "pick" ? "Cancel picking" : "Add lead at a map point"}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => browseMembers("employees")}>
-                        <UserRound /> Browse employee locations
-                      </Button>
-                      <div className="border-t px-2 pt-2 text-xs text-muted-foreground">
-                        Locations: {employeeVisibility} · {employeeLayerSummary}
-                      </div>
-                      <Button variant="ghost" size="sm" onClick={() => openWorkspace("layers")}>
-                        <Layers /> Map layers and style
-                      </Button>
+                    <BusinessSwitches filters={filters} update={updateFilters} />
+                    <div className="mt-2 border-t pt-2">
+                      <BusinessRanges filters={filters} update={updateFilters} includeStatuses />
                     </div>
                   </MapMenu>
-                  <div
-                    id={businessControlId}
-                    className={cn(
-                      "shrink-0 flex-col gap-1.5",
-                      mobileControlsOpen ? "flex" : "hidden map-wide:flex",
-                    )}
-                  >
-                    <MapButton
-                      label="My leads"
-                      icon={<UserCheck />}
-                      active={onlyMyLeads}
-                      onClick={() => selectAssignments("ownerIds", onlyMyLeads ? [] : [me.id])}
-                    />
-                    <MapButton
-                      label="Locked-in projects"
-                      icon={<LockKeyhole />}
-                      active={filters.lockIn === "locked"}
-                      onClick={() =>
-                        updateFilters({
-                          lockIn: filters.lockIn === "locked" ? undefined : "locked",
-                        })
-                      }
-                    />
-                    <MapMenu
-                      label="Business filters"
-                      icon={<ListFilter />}
-                      active={
-                        !!(
-                          filters.unassigned ||
-                          filters.recent ||
-                          filters.priorities?.length ||
-                          filters.statuses?.length ||
-                          filters.progress?.length ||
-                          filters.followUps?.length ||
-                          filters.minValue ||
-                          filters.maxValue
-                        )
-                      }
-                    >
-                      <BusinessSwitches filters={filters} update={updateFilters} />
-                      <div className="mt-2 border-t pt-2">
-                        <BusinessRanges filters={filters} update={updateFilters} includeStatuses />
-                      </div>
-                    </MapMenu>
-                  </div>
                 </div>
                 <div
                   id={directoryControlId}
-                  className={cn(
-                    "shrink-0 flex-col gap-2 rounded-lg",
-                    openCategory ? "hidden" : mobileControlsOpen ? "flex" : "hidden map-wide:flex",
-                  )}
+                  className={cn("shrink-0 items-center gap-2", openCategory ? "hidden" : "flex")}
                 >
                   <MapIconRail
                     label="Teams"
-                    tooltipSide="left"
+                    tooltipSide="top"
+                    horizontal
                     items={teamOptions}
                     selected={filters.teamIds ?? []}
                     onToggle={(id) =>
@@ -1629,7 +1640,8 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   />
                   <MapIconRail
                     label="Employees"
-                    tooltipSide="left"
+                    tooltipSide="top"
+                    horizontal
                     items={employeeOptions}
                     selected={filters.ownerIds ?? []}
                     onToggle={(id) =>

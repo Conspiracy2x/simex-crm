@@ -10,7 +10,15 @@ import {
   type TrackingSettings,
 } from "@/lib/customer-workflows";
 
-export const LOCATION_STATUS_KEY = ["location-sharing-status"] as const;
+import {
+  classifyTrackingFix,
+  LOCATION_RETRY_EVENT,
+  TRACKING_MAX_ACCURACY,
+  trackingPositionOptions,
+  type TrackingStatus,
+} from "@/lib/live-location";
+
+export const locationStatusKey = (userId: string) => ["location-sharing-status", userId] as const;
 
 export function useTrackingSettings() {
   const { profile } = useMe();
@@ -74,17 +82,23 @@ export function useLocationSharing() {
   }, [me.id, qc]);
 
   useEffect(() => {
-    const status = (value: string) => {
-      const changed = qc.getQueryData(LOCATION_STATUS_KEY) !== value;
-      qc.setQueryData(LOCATION_STATUS_KEY, value);
+    const statusKey = locationStatusKey(me.id);
+    const status = (message: string, details?: Partial<TrackingStatus>) => {
+      const changed = qc.getQueryData<TrackingStatus>(statusKey)?.message !== message;
+      qc.setQueryData<TrackingStatus>(statusKey, (previous) => ({
+        ...previous,
+        message,
+        permissionDenied: message === "Location permission denied",
+        ...details,
+      }));
       const diagnostic =
-        value === "GPS unavailable" || value === "GPS accuracy unavailable"
+        message === "GPS temporarily unavailable" || message === "Location request timed out"
           ? "gps_unavailable"
-          : value === "Location permission denied"
+          : message === "Location permission denied"
             ? "permission_denied"
-            : value === "GPS reading rejected"
+            : message === "Location reading rejected"
               ? "invalid_reading"
-              : value.startsWith("Sharing active")
+              : message.startsWith("Location shared")
                 ? "active"
                 : null;
       if (
@@ -98,15 +112,19 @@ export function useLocationSharing() {
         void crmRpc("crm_report_location_status", { _status: diagnostic }).catch(() => undefined);
     };
     if (!sharing) {
-      status("Sharing disabled");
+      qc.setQueryData<TrackingStatus>(statusKey, { message: "Location sharing disabled" });
       return;
     }
     if (!settings) {
       status("Waiting for the company tracking schedule");
       return;
     }
+    if (!window.isSecureContext) {
+      status("Location sharing requires a secure HTTPS connection");
+      return;
+    }
     if (!navigator.geolocation) {
-      status("GPS unavailable");
+      status("Location is unavailable in this browser");
       return;
     }
     const geolocation = navigator.geolocation;
@@ -122,26 +140,37 @@ export function useLocationSharing() {
     let last: { latitude: number; longitude: number; at: number } | undefined;
     let stationarySince = 0;
     let accurate = false;
+    let failures = 0;
+    let denied = false;
+    let requestDeadline: number | undefined;
+    let uploading = false;
+    let uploadRequest: AbortController | undefined;
+    let userRetry = false;
 
     function clear() {
       if (timer !== undefined) window.clearTimeout(timer);
       if (watch !== undefined) geolocation.clearWatch(watch);
+      window.clearTimeout(requestDeadline);
       timer = undefined;
       watch = undefined;
     }
     function schedule(milliseconds: number) {
       if (disposed) return;
       if (timer !== undefined) window.clearTimeout(timer);
-      timer = window.setTimeout(tick, milliseconds);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        tick();
+      }, milliseconds);
     }
     function pause() {
       ++generation;
       clear();
+      uploadRequest?.abort();
       release?.();
       release = undefined;
     }
     function tick() {
-      if (disposed || running) return;
+      if (disposed || running || uploading) return;
       if (document.visibilityState === "hidden") {
         pause();
         status("Paused in the background");
@@ -156,11 +185,6 @@ export function useLocationSharing() {
       if (!navigator.onLine) {
         pause();
         status("Offline");
-        return;
-      }
-      if (permission?.state === "denied") {
-        pause();
-        status("Location permission denied");
         return;
       }
       if (browserLocksAvailable && !release) {
@@ -205,94 +229,181 @@ export function useLocationSharing() {
           /* The server still rejects duplicate writes when storage is unavailable. */
         }
       }
+      if (!userRetry && (denied || permission?.state === "denied")) {
+        status("Location permission denied");
+        return;
+      }
+      if (!userRetry && permission?.state === "prompt") {
+        status("Allow location access using Retry Location");
+        return;
+      }
       if (watch !== undefined) return;
+      const explicit = userRetry;
+      userRetry = false;
       const request = ++generation;
-      if (!last) status("Acquiring location");
-      watch = geolocation.watchPosition(
-        async (fix) => {
-          if (request !== generation || disposed) return;
-          clear();
-          if (!inTrackingHours(settings!) || document.visibilityState === "hidden") {
-            wake();
-            return;
-          }
-          const { latitude, longitude, accuracy } = fix.coords;
-          if (
-            !Number.isFinite(accuracy) ||
-            accuracy < 0 ||
-            accuracy > 100 ||
-            !Number.isFinite(latitude) ||
-            Math.abs(latitude) > 90 ||
-            !Number.isFinite(longitude) ||
-            Math.abs(longitude) > 180 ||
-            !Number.isFinite(fix.timestamp) ||
-            Date.now() - fix.timestamp > 90000
-          ) {
-            status("GPS accuracy unavailable");
-            accurate = !accurate;
-            schedule(accurate ? 3000 : 30000);
-            return;
-          }
-          const now = Date.now();
-          const stationary =
-            !!last && distanceMeters(last, { latitude, longitude }) <= Math.max(50, accuracy);
-          stationarySince = stationary ? stationarySince || last!.at : 0;
-          const seconds = stationary
-            ? now - stationarySince > 600000
-              ? settings!.idle_seconds
-              : settings!.stationary_seconds
-            : settings!.moving_seconds;
-          try {
-            const result = await crmRpc<string>("crm_record_location", {
-              _lat: latitude,
-              _lng: longitude,
-              _accuracy: accuracy,
-              _observed: new Date(fix.timestamp).toISOString(),
-            });
-            if (request !== generation || disposed) return;
-            if (result === "recorded") {
-              last = { latitude, longitude, at: now };
-              accurate = false;
-              status(stationary ? "Sharing active · Stationary" : "Sharing active");
-              void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
-              void qc.invalidateQueries({ queryKey: ["locations", "latest"] });
-            } else if (result !== "duplicate") {
-              status(
-                result === "outside_hours"
-                  ? "Outside working hours"
-                  : result === "sharing_disabled"
-                    ? "Sharing disabled"
-                    : "GPS reading rejected",
-              );
-              schedule(15000);
+      const current = () => request === generation && !disposed;
+      const finish = () => {
+        clear();
+        ++generation;
+      };
+      const retry = () => {
+        // Escalate once per recovery cycle; give the device a rest before another GPS attempt.
+        ++failures;
+        accurate = failures % 3 === 1;
+        schedule(
+          accurate ? 3000 : failures % 3 === 2 ? 5000 : Math.min(120_000, failures * 10_000),
+        );
+      };
+      const fail = (code: number) => {
+        if (!current()) return;
+        finish();
+        if (code === 1) {
+          denied = true;
+          status("Location permission denied");
+        } else {
+          status(code === 3 ? "Location request timed out" : "GPS temporarily unavailable");
+          retry();
+        }
+      };
+      const options = trackingPositionOptions(accurate);
+      if (explicit || !last)
+        status(
+          explicit && permission?.state !== "granted"
+            ? "Requesting location permission"
+            : "Waiting for GPS",
+        );
+      try {
+        watch = geolocation.watchPosition(
+          async (fix) => {
+            if (!current()) return;
+            finish();
+            const accepted = generation;
+            if (
+              !inTrackingHours(settings!) ||
+              document.visibilityState === "hidden" ||
+              !navigator.onLine
+            ) {
+              wake();
               return;
             }
-            schedule(seconds * 1000);
-          } catch {
-            if (request !== generation || disposed) return;
-            status(navigator.onLine ? "Location upload failed · Retrying" : "Offline");
-            schedule(15000);
-          }
-        },
-        (error) => {
-          if (request !== generation || disposed) return;
-          clear();
-          status(error.code === 1 ? "Location permission denied" : "GPS unavailable");
-          if (error.code === 1) {
-            pause();
-            schedule(60000);
-            return;
-          }
-          accurate = !accurate;
-          schedule(accurate ? 3000 : 30000);
-        },
-        { enableHighAccuracy: accurate, maximumAge: 0, timeout: 15000 },
-      );
+            const { latitude, longitude, accuracy } = fix.coords;
+            const quality = classifyTrackingFix(fix);
+            if (quality !== "usable") {
+              if (quality === "too_coarse")
+                status(
+                  `Approximate fix (±${Math.round(accuracy)} m). Sharing requires ${TRACKING_MAX_ACCURACY} m or better`,
+                  { acquiredAt: fix.timestamp, accuracy },
+                );
+              else
+                status(
+                  quality === "stale"
+                    ? "Location fix is stale · Waiting for a fresh reading"
+                    : "Location reading rejected",
+                );
+              retry();
+              return;
+            }
+            failures = 0;
+            accurate = false;
+            const now = Date.now();
+            const stationary =
+              !!last && distanceMeters(last, { latitude, longitude }) <= Math.max(50, accuracy);
+            stationarySince = stationary ? stationarySince || last!.at : 0;
+            const seconds = stationary
+              ? now - stationarySince > 600000
+                ? settings!.idle_seconds
+                : settings!.stationary_seconds
+              : settings!.moving_seconds;
+            status("Location acquired · Uploading location", {
+              acquiredAt: fix.timestamp,
+              accuracy,
+            });
+            uploading = true;
+            const controller = new AbortController();
+            uploadRequest = controller;
+            const uploadDeadline = window.setTimeout(() => controller.abort(), 15_000);
+            let delay = seconds * 1000;
+            try {
+              const result = await crmRpc<string>(
+                "crm_record_location",
+                {
+                  _lat: latitude,
+                  _lng: longitude,
+                  _accuracy: accuracy,
+                  _observed: new Date(fix.timestamp).toISOString(),
+                },
+                controller.signal,
+              );
+              if (accepted !== generation || disposed) return;
+              if (result === "recorded") {
+                last = { latitude, longitude, at: now };
+                status(stationary ? "Location shared · Stationary" : "Location shared", {
+                  sharedAt: Date.now(),
+                });
+                void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
+                void qc.invalidateQueries({ queryKey: ["locations", "latest"] });
+              } else if (result === "duplicate") {
+                status("Location acquired · Already up to date");
+                if (!last) void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
+              } else {
+                status(
+                  result === "outside_hours"
+                    ? "Outside working hours"
+                    : result === "sharing_disabled"
+                      ? "Location sharing disabled"
+                      : "Location reading rejected",
+                );
+                delay = 15000;
+              }
+            } catch {
+              if (accepted !== generation || disposed) return;
+              status(navigator.onLine ? "Location upload failed · Retrying" : "Offline");
+              delay = 15000;
+            } finally {
+              window.clearTimeout(uploadDeadline);
+              uploadRequest = undefined;
+              uploading = false;
+              if (!disposed) schedule(accepted === generation && !userRetry ? delay : 0);
+            }
+          },
+          (error) => fail(error.code),
+          options,
+        );
+        // Bound the watcher even if the browser never reports a result.
+        requestDeadline = window.setTimeout(
+          () => fail(3),
+          explicit ? 60_000 : options.timeout! + 5000,
+        );
+      } catch {
+        fail(2);
+      }
     }
     function wake() {
       pause();
       schedule(0);
     }
+    function manualRetry() {
+      if (watch !== undefined || uploading || running) return;
+      denied = false;
+      failures = 0;
+      accurate = false;
+      userRetry = true;
+      tick();
+    }
+    function permissionChanged() {
+      denied = permission?.state === "denied";
+      if (permission?.state === "granted" && watch !== undefined) {
+        status("Waiting for GPS");
+        return;
+      }
+      wake();
+    }
+    window.addEventListener(LOCATION_RETRY_EVENT, manualRetry);
+    const resume = () => {
+      if (timer === undefined && watch === undefined) tick();
+    };
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
     window.addEventListener("offline", wake);
@@ -301,7 +412,9 @@ export function useLocationSharing() {
       .then((value) => {
         if (disposed) return;
         permission = value;
-        value.addEventListener("change", wake);
+        value.addEventListener("change", permissionChanged);
+        if (watch === undefined && (timer === undefined || value.state === "denied"))
+          permissionChanged();
       })
       .catch(() => undefined);
     let wasInHours = inTrackingHours(settings);
@@ -312,12 +425,18 @@ export function useLocationSharing() {
         wake();
       }
     }, 5000);
-    tick();
+    if (navigator.permissions) {
+      // Give a permission-capable browser a moment to report its state, without relying on it.
+      schedule(300);
+    } else tick();
     return () => {
       window.clearInterval(watchSchedule);
       disposed = true;
       pause();
-      permission?.removeEventListener("change", wake);
+      permission?.removeEventListener("change", permissionChanged);
+      window.removeEventListener(LOCATION_RETRY_EVENT, manualRetry);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
       window.removeEventListener("offline", wake);

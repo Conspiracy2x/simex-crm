@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { ListChecks, Plus } from "lucide-react";
@@ -145,117 +145,134 @@ export function DailyTaskBoard({
     };
   }, []);
 
-  const queryKey = [
-    "map-tasks",
-    "daily",
-    me.profile.organization_id,
-    me.id,
-    calendar,
-    day,
-    scope,
-  ] as const;
-  const summary = useQuery({
-    queryKey,
-    queryFn: () =>
-      crmRpc<DailyTaskProgress>("crm_daily_task_progress", { _day: day, _scope: scope }),
-    staleTime: 30_000,
+  const days = ["today", "yesterday"] as const;
+  const keyFor = (day: DailyTaskDay) =>
+    ["map-tasks", "daily", me.profile.organization_id, me.id, calendar, day, scope] as const;
+  const results = useQueries({
+    queries: days.map((day) => ({
+      queryKey: keyFor(day),
+      queryFn: () =>
+        crmRpc<DailyTaskProgress>("crm_daily_task_progress", { _day: day, _scope: scope }),
+      staleTime: 30_000,
+    })),
   });
-  const data = summary.data;
-  const percent = data ? taskCompletionPercentage(data) : 0;
-
+  const percent = results[0]?.data ? taskCompletionPercentage(results[0].data) : null;
+  const bounds = results.map((result, index) => ({
+    day: days[index]!,
+    data: result.data,
+    error: result.isError,
+    retry: () => void result.refetch(),
+  }));
+  const openDay = (nextDay: DailyTaskDay) => {
+    setDay(nextDay);
+    setOpen(true);
+  };
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      {wide ? (
-        <section
-          aria-label="Daily Tasks"
-          className="pointer-events-auto w-full rounded-lg border bg-card px-2 py-1.5 shadow-sm sm:px-2.5"
+      <div className="hidden space-y-1.5 map-wide:block">
+        {bounds.map((item) => (
+          <TaskSummaryCard key={item.day} {...item} onOpen={() => openDay(item.day)} />
+        ))}
+      </div>
+      <SheetTrigger asChild>
+        <Button
+          size="icon"
+          variant="secondary"
+          className={cn(MAP_CONTROL, "pointer-events-auto justify-self-end map-wide:hidden")}
+          aria-label={percent != null ? `Daily Tasks, today ${percent}% complete` : "Daily Tasks"}
+          onClick={() => setDay("today")}
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-xs font-semibold sm:text-sm">Daily Tasks</h2>
-              {scope === "managed" && (
-                <span className="block text-[10px] text-muted-foreground">
-                  {me.isAdmin ? "All Tasks" : "Team Tasks"}
-                </span>
-              )}
-            </div>
-            <DayTabs day={day} change={setDay} />
-          </div>
-          <div className="flex items-center gap-2 pt-1">
-            <ProgressRing
-              percent={percent}
-              known={!!data}
-              complete={!!data?.total && data.total === data.completed}
-            />
-            <div className="min-w-0 flex-1 text-xs tabular-nums" aria-live="polite">
-              {summary.isError ? (
-                <button
-                  type="button"
-                  className="text-left text-destructive underline"
-                  onClick={() => void summary.refetch()}
-                >
-                  Couldn’t load tasks. Retry
-                </button>
-              ) : !data ? (
-                "Loading tasks…"
-              ) : data.total === 0 ? (
-                <strong className="font-medium">No Tasks Scheduled</strong>
-              ) : (
-                <>
-                  <strong className="block font-medium">
-                    {data.completed} of {data.total} completed
-                  </strong>
-                  <span className="text-muted-foreground">
-                    {data.total - data.completed} remaining
-                  </span>
-                </>
-              )}
-              {!!data?.overdue && (
-                <span className="block text-[10px] text-destructive">{data.overdue} overdue</span>
-              )}
-            </div>
-            <SheetTrigger asChild>
-              <Button size="sm" variant="outline" className="shrink-0 px-2 text-xs">
-                View Tasks
-              </Button>
-            </SheetTrigger>
-          </div>
-        </section>
-      ) : (
-        <SheetTrigger asChild>
-          <Button
-            size="icon"
-            variant="secondary"
-            className={cn(MAP_CONTROL, "pointer-events-auto mr-1")}
-            aria-label={
-              data && !summary.isError ? `Daily Tasks, ${day}, ${percent}% complete` : "Daily Tasks"
-            }
-          >
-            <ListChecks aria-hidden="true" />
-            {data && !summary.isError && (
-              <span
-                aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 rounded-full bg-primary px-1 text-[9px] font-medium leading-4 text-primary-foreground ring-1 ring-card"
-              >
-                {percent}%
-              </span>
-            )}
-          </Button>
-        </SheetTrigger>
-      )}
+          <ListChecks aria-hidden="true" />
+          {percent != null && (
+            <span
+              aria-hidden="true"
+              className="absolute -right-0.5 -top-0.5 rounded-full bg-primary px-1 text-[9px] font-medium leading-4 text-primary-foreground ring-1 ring-card"
+            >
+              {percent}%
+            </span>
+          )}
+        </Button>
+      </SheetTrigger>
       {open && (
         <DailyTaskDetails
-          key={queryKey.join(":")}
-          queryKey={queryKey}
+          key={keyFor(day).join(":")}
+          queryKey={keyFor(day)}
           day={day}
           scope={scope}
           changeDay={setDay}
           changeScope={onScopeChange}
-          summary={data}
+          summary={results[day === "today" ? 0 : 1]?.data}
+          overview={
+            !wide ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {bounds.map((item) => (
+                  <TaskSummaryCard key={item.day} {...item} onOpen={() => setDay(item.day)} />
+                ))}
+              </div>
+            ) : null
+          }
           mobile={!wide}
         />
       )}
     </Sheet>
+  );
+}
+
+function TaskSummaryCard({
+  day,
+  data,
+  error,
+  retry,
+  onOpen,
+}: {
+  day: DailyTaskDay;
+  data?: DailyTaskProgress | undefined;
+  error: boolean;
+  retry: () => void;
+  onOpen: () => void;
+}) {
+  const title = day === "today" ? "Today’s Tasks" : "Yesterday’s Tasks";
+  return (
+    <section
+      aria-label={title}
+      className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-lg border bg-card p-2 shadow-sm"
+    >
+      <ProgressRing
+        percent={data ? taskCompletionPercentage(data) : 0}
+        known={!!data}
+        complete={!!data?.total && data.total === data.completed}
+      />
+      <div className="min-w-0 flex-1 text-xs" aria-live="polite">
+        <h2 className="font-semibold">{title}</h2>
+        {data?.date && (
+          <time dateTime={data.date} className="text-[10px] text-muted-foreground">
+            {data.date}
+          </time>
+        )}
+        {error ? (
+          <button type="button" onClick={retry} className="block text-destructive underline">
+            Tasks unavailable · Retry
+          </button>
+        ) : data ? (
+          <p className="text-muted-foreground">
+            {data.completed}/{data.total} completed · {data.total - data.completed}{" "}
+            {day === "today" ? "remaining" : "unfinished"}
+          </p>
+        ) : (
+          <p className="text-muted-foreground">Loading tasks…</p>
+        )}
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-8 shrink-0 px-2 text-[11px]"
+        aria-label={`View ${title}`}
+        onClick={onOpen}
+      >
+        View Tasks
+      </Button>
+    </section>
   );
 }
 
@@ -266,6 +283,7 @@ function DailyTaskDetails({
   changeDay,
   changeScope,
   summary,
+  overview,
   mobile,
 }: {
   queryKey: readonly string[];
@@ -274,6 +292,7 @@ function DailyTaskDetails({
   changeDay: (day: DailyTaskDay) => void;
   changeScope: (scope: DailyTaskScope) => void;
   summary: DailyTaskProgress | undefined;
+  overview: React.ReactNode;
   mobile: boolean;
 }) {
   const me = useMe();
@@ -333,6 +352,7 @@ function DailyTaskDetails({
         {progress?.date ?? "Loading task schedule"}
       </SheetDescription>
       <div className="mt-3 space-y-4">
+        {overview}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DayTabs day={day} change={changeDay} />
           <Button size="sm" onClick={() => setEditor("new")}>

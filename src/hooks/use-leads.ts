@@ -18,6 +18,7 @@ export type LeadFilters = {
   statuses?: LeadStatus[] | undefined;
   priorities?: LeadPriority[] | undefined;
   teamId?: string | undefined;
+  creatorId?: string | undefined;
   ownerId?: string | undefined;
   territoryId?: string | undefined;
   createdFrom?: string | undefined;
@@ -36,7 +37,7 @@ type LeadFilterQuery<Q> = {
   ilike(column: "company_name" | "phone", pattern: string): Q;
   in(column: "status", values: readonly LeadStatus[]): Q;
   in(column: "priority", values: readonly LeadPriority[]): Q;
-  eq(column: "team_id" | "owner_id" | "territory_id", value: string): Q;
+  eq(column: "team_id" | "owner_id" | "territory_id" | "created_by", value: string): Q;
   is(column: "owner_id" | "locked_in_value", value: null): Q;
   not(column: "locked_in_value", operator: "is", value: null): Q;
   gte(column: "created_at", value: string): Q;
@@ -60,6 +61,7 @@ export function applyLeadFilters<Q extends LeadFilterQuery<Q>>(q: Q, f: LeadFilt
   else if (f.ownerId) query = query.eq("owner_id", f.ownerId);
   if (f.lockIn === "locked") query = query.not("locked_in_value", "is", null);
   if (f.lockIn === "unlocked") query = query.is("locked_in_value", null);
+  if (f.creatorId) query = query.eq("created_by", f.creatorId);
   if (f.territoryId) query = query.eq("territory_id", f.territoryId);
   if (f.createdFrom) query = query.gte("created_at", new Date(f.createdFrom).toISOString());
   if (f.createdTo)
@@ -89,7 +91,7 @@ const mapLeadSelect = () =>
   categoryDb
     .from("leads")
     .select(
-      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, latitude, longitude, status, priority, progress, estimated_value, locked_in_value, locked_in_at, team_id, owner_id, territory_id, next_follow_up_at, created_at, updated_at, deleted_at, secured_value_text:locked_in_value::text",
+      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, latitude, longitude, status, priority, progress, estimated_value, locked_in_value, locked_in_at, team_id, owner_id, territory_id, next_follow_up_at, created_by, created_at, updated_at, deleted_at, secured_value_text:locked_in_value::text",
     )
     .is("deleted_at", null);
 
@@ -123,7 +125,7 @@ export function leadsPageQueryOptions(
   sort: { col: string; asc: boolean },
 ) {
   return queryOptions({
-    queryKey: ["leads", "page", f, page, pageSize, sort],
+    queryKey: ["leads", "page", f, page, pageSize, sort] as const,
     refetchOnWindowFocus: "always",
     queryFn: async () => {
       const q = applyLeadFilters(
@@ -137,7 +139,8 @@ export function leadsPageQueryOptions(
       if (error) throw error;
       return { rows: (data ?? []) as Lead[], count: count ?? 0 };
     },
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previous) =>
+      previous?.queryKey[2].creatorId === f.creatorId ? prev : undefined,
   });
 }
 

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Reset Password · SIMEX CRM</title>
+  </head>
+  <body>
+    <p><img src="{{ .SiteURL }}/assets/simex-crm-email-logo.png" alt="" width="36" height="36"> SIMEX CRM</p>
+    <h1>Reset Password</h1>
+    <p>Use this link to choose a new password for your account.</p>
+    <p><a href="{{ .SiteURL }}/auth-callback#type=recovery&amp;token_hash={{ .TokenHash }}">Reset Password</a></p>
+  </body>
+</html>

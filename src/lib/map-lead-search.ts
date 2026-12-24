@@ -54,3 +54,10 @@ export function findMapLeadMatches(
     .slice(0, 12)
     .map(({ lead }) => lead);
 }
+
+export function recentCreatedLeads(leads: readonly MapLeadRow[], creator: string) {
+  return leads
+    .filter((lead) => lead.created_by === creator && !lead.deleted_at)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id))
+    .slice(0, 5);
+}

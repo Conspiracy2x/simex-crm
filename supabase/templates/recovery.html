@@ -14,7 +14,7 @@
               <td style="padding:24px 24px 20px;border-bottom:1px solid #dce4f1;">
                 <table role="presentation" cellspacing="0" cellpadding="0">
                   <tr>
-                    <td><img src="{{ if eq .RedirectTo "https://simex-crm.vercel.app/reset-password" }}https://simex-crm.vercel.app{{ else }}{{ .SiteURL }}{{ end }}/assets/simex-crm-email-logo.png" alt="" width="36" height="36" style="display:block;border:0;"></td>
+                    <td><img src="https://simex-crm.vercel.app/assets/simex-crm-email-logo.png" alt="" width="36" height="36" style="display:block;border:0;"></td>
                     <td style="padding-left:10px;font-size:17px;font-weight:bold;color:#15213a;">SIMEX CRM</td>
                   </tr>
                 </table>
@@ -27,7 +27,7 @@
                 <table role="presentation" cellspacing="0" cellpadding="0">
                   <tr>
                     <td bgcolor="#215dc8" style="border-radius:8px;">
-                      <a href="{{ if eq .RedirectTo "https://simex-crm.vercel.app/reset-password" }}https://simex-crm.vercel.app{{ else }}{{ .SiteURL }}{{ end }}/auth-callback#type=recovery&amp;token_hash={{ .TokenHash }}" style="display:inline-block;border:1px solid #215dc8;border-radius:8px;padding:14px 20px;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;">Reset Password</a>
+                      <a href="https://simex-crm.vercel.app/auth-callback#type=recovery&amp;token_hash={{ .TokenHash }}" style="display:inline-block;border:1px solid #215dc8;border-radius:8px;padding:14px 20px;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;">Reset Password</a>
                     </td>
                   </tr>
                 </table>

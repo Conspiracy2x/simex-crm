@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, History } from "lucide-react";
+import { History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sheet";
 import type { MapLeadRow } from "@/hooks/use-leads";
 import { useCustomerLogos } from "@/lib/customer-logos";
+import { formatDistanceToNowStrict } from "date-fns";
 import { dhakaTime } from "@/lib/customer-workflows";
 import { CustomerLogo } from "./customer-logo";
 import { MAP_CONTROL } from "./map-floating-controls";
@@ -35,7 +36,7 @@ export function MapRecentLeads({
   const recent = useMemo(() => recentCreatedLeads(leads ?? [], creator), [leads, creator]);
   const logos = useCustomerLogos(recent.map((lead) => lead.id));
   const viewAll = (
-    <Button asChild variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-xs">
+    <Button asChild variant="link" size="sm" className="h-8 shrink-0 px-1 text-xs font-medium">
       <Link to="/leads" search={{ created: "mine" }}>
         View All
       </Link>
@@ -50,7 +51,7 @@ export function MapRecentLeads({
       Loading recent leads…
     </p>
   ) : !recent.length ? (
-    <p className="px-2 py-2 text-xs text-muted-foreground">Leads you create will appear here.</p>
+    <p className="px-2 pb-2 text-xs text-muted-foreground">No leads you created are available.</p>
   ) : (
     <ul>
       {recent.map((lead) => {
@@ -59,7 +60,7 @@ export function MapRecentLeads({
           <li className="border-t first:border-t-0" key={lead.id}>
             <button
               type="button"
-              className="flex w-full min-w-0 items-center gap-2 rounded-md p-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => {
                 setOpen(false);
                 onSelect(lead.id);
@@ -67,22 +68,22 @@ export function MapRecentLeads({
             >
               <CustomerLogo name={title} path={logos.data?.[lead.id] ?? null} className="size-7" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold" title={title}>
+                <span className="block truncate text-xs font-medium leading-tight" title={title}>
                   {title}
                 </span>
                 {title !== lead.name && (
-                  <span className="block truncate text-[11px] text-muted-foreground">
+                  <span className="block truncate text-[11px] leading-tight text-muted-foreground">
                     {lead.name}
                   </span>
                 )}
-                <time
-                  dateTime={lead.created_at}
-                  className="block text-[10px] text-muted-foreground"
-                >
-                  {dhakaTime(lead.created_at, true)}
-                </time>
               </span>
-              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <time
+                dateTime={lead.created_at}
+                className="max-w-[5rem] shrink-0 truncate text-[10px] text-muted-foreground"
+                title={dhakaTime(lead.created_at, true)}
+              >
+                {formatDistanceToNowStrict(new Date(lead.created_at), { addSuffix: true })}
+              </time>
             </button>
           </li>
         );
@@ -93,10 +94,10 @@ export function MapRecentLeads({
     <Sheet open={open} onOpenChange={setOpen}>
       <section
         aria-label="Recently Added Leads"
-        className="pointer-events-auto hidden rounded-lg border bg-card p-1.5 shadow-sm map-wide:block"
+        className="map-dashboard-surface pointer-events-auto hidden px-2 py-1 map-wide:block"
       >
         <div className="flex items-center justify-between gap-2 px-1">
-          <h2 className="text-xs font-semibold">Recently Added Leads</h2>
+          <h2 className="text-sm font-medium">Recently Added Leads</h2>
           {viewAll}
         </div>
         {body}

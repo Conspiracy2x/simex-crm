@@ -21,6 +21,29 @@ export type DailyTaskProgress = DailyTaskCounts & {
   }[];
 };
 
+export type DailyTaskRow = DailyTaskProgress["rows"][number];
+
+const priorityRank = { urgent: 0, high: 1, normal: 2, low: 3 };
+
+export function orderDailyTaskRows(rows: readonly DailyTaskRow[]) {
+  return [...rows].sort(
+    (a, b) =>
+      Number(a.status === "completed") - Number(b.status === "completed") ||
+      Date.parse(a.due_at) - Date.parse(b.due_at) ||
+      priorityRank[a.task.priority] - priorityRank[b.task.priority] ||
+      a.task.id.localeCompare(b.task.id),
+  );
+}
+
+export function completedAfterTaskDay(row: DailyTaskRow, date: string) {
+  return (
+    row.status !== "completed" &&
+    row.task.status === "completed" &&
+    !!row.task.completed_at &&
+    dhakaDate(new Date(row.task.completed_at)) > date
+  );
+}
+
 export const DAILY_TASK_PAGE_SIZE = 30;
 
 export function taskCompletionPercentage({ completed, total }: DailyTaskCounts) {

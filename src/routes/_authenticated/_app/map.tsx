@@ -185,11 +185,43 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const isMobile = useIsMobile(1024);
   const sheetDetails = useIsMobile(1280);
   const mapRef = useRef<CrmMapHandle>(null);
+  const mapViewport = useRef<HTMLDivElement>(null);
   const [mapReady, setMapReady] = useState(false);
   const attachMap = useCallback((handle: CrmMapHandle | null) => {
     mapRef.current = handle;
     if (handle) setMapReady(true);
   }, []);
+  useEffect(() => {
+    const viewport = mapViewport.current;
+    const attribution = viewport?.querySelector(".leaflet-control-attribution");
+    const toolbar = viewport?.querySelector(".map-toolbar-dock");
+    if (!mapReady || !viewport || !attribution || !toolbar) return;
+    // Custom map credits and a scrolling toolbar can change the space the bottom overlays need.
+    const update = () => {
+      viewport.style.setProperty(
+        "--map-attribution-width",
+        `${Math.ceil(attribution.getBoundingClientRect().width)}px`,
+      );
+      viewport.style.setProperty(
+        "--map-attribution-height",
+        `${Math.ceil(attribution.getBoundingClientRect().height)}px`,
+      );
+      viewport.style.setProperty(
+        "--map-toolbar-height",
+        `${Math.ceil(toolbar.getBoundingClientRect().height)}px`,
+      );
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(attribution);
+    observer.observe(toolbar);
+    update();
+    return () => {
+      observer.disconnect();
+      viewport.style.removeProperty("--map-attribution-width");
+      viewport.style.removeProperty("--map-attribution-height");
+      viewport.style.removeProperty("--map-toolbar-height");
+    };
+  }, [mapReady]);
   const { data: org } = useOrgSettings();
   const peopleQ = usePeople();
   const teamsQ = useTeams();
@@ -1345,7 +1377,10 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       className={cn("isolate flex h-full min-h-0 bg-background", cssFull && "fixed inset-0 z-40")}
     >
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="relative min-h-0 flex-1 [container:crm-map/inline-size]">
+        <div
+          ref={mapViewport}
+          className="crm-map-viewport relative min-h-0 flex-1 [container:crm-map/inline-size]"
+        >
           <ClientOnly fallback={<Loading label="Loading map…" className="h-full" />}>
             <Suspense fallback={<Loading label="Loading map…" className="h-full" />}>
               <CrmMap
@@ -1475,7 +1510,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             </div>
 
             <div className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0">
-              <div className="grid grid-cols-[1fr_auto] items-start gap-1.5 p-0.5 map-wide:block map-wide:space-y-1.5">
+              <div className="grid grid-cols-[1fr_auto] items-start gap-2 p-0.5 map-wide:block map-wide:space-y-2">
                 {me.isAdmin && (
                   <div className="col-span-2">
                     <CompanySalesSummary />
@@ -1496,10 +1531,10 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               </div>
             </div>
           </div>
-          <div className="pointer-events-none absolute bottom-[max(4.25rem,calc(env(safe-area-inset-bottom)+3.5rem))] right-3 z-20 flex max-w-[calc(100%-4.25rem)] justify-end">
+          <div className="map-toolbar-dock pointer-events-none absolute z-20 flex">
             <div
-              className="map-right-toolbar pointer-events-auto flex min-w-0 items-center gap-2 rounded-xl border bg-card/95 p-1 shadow-sm"
-              data-testid="map-right-rail"
+              className="map-toolbar-surface pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-lg border bg-card p-1"
+              data-testid="map-bottom-toolbar"
             >
               <div
                 className="flex shrink-0 items-center gap-1.5"
@@ -1580,7 +1615,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               <div
                 aria-label="Additional map controls"
                 className={cn(
-                  "map-right-overflow items-center gap-2",
+                  "map-toolbar-overflow items-center gap-2",
                   mobileControlsOpen ? "flex" : "hidden map-wide:flex",
                 )}
               >
@@ -1726,7 +1761,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             />
           )}
           {mode === "browse" && (
-            <div className="pointer-events-none absolute inset-x-3 bottom-7 z-20 flex justify-center">
+            <div className="map-toolbar-status pointer-events-none absolute inset-x-3 z-20 flex justify-center">
               <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs shadow-sm">
                 <span role="status">
                   {leadsQ.isError
@@ -1755,7 +1790,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             </div>
           )}
           {mode === "pick" && (
-            <div className="absolute bottom-8 left-3 right-3 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">
+            <div className="map-toolbar-status absolute left-3 right-3 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-panel">
               <Crosshair className="size-4 shrink-0 text-primary" />
               <span className="min-w-0 text-xs sm:text-sm">Select a lead location</span>
               <Button

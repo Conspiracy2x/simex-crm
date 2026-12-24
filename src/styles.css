@@ -365,17 +365,109 @@ body {
   max-height: 100%;
 }
 
-.map-right-overflow {
+.map-dashboard-surface {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.map-sales-card:hover {
+  background: var(--accent);
+}
+
+.map-toolbar-surface {
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.07);
+}
+
+.map-toolbar-surface button {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--foreground);
+}
+
+.map-toolbar-surface button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.map-toolbar-surface button:hover {
+  background: var(--accent);
+}
+
+.map-toolbar-surface
+  button:is([data-map-active="true"], [aria-expanded="true"], [data-state="open"]) {
+  background: color-mix(in oklab, var(--primary) 16%, var(--card));
+  color: var(--primary);
+}
+
+.map-toolbar-surface [role="group"] ul {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.map-toolbar-surface [aria-label="Employees filters"] {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 0.375rem;
+}
+
+.crm-map-viewport {
+  --map-toolbar-margin: max(0.625rem, env(safe-area-inset-bottom));
+}
+
+.crm-map-viewport .leaflet-control-attribution {
+  max-width: min(45cqw, 34rem);
+  overflow-wrap: anywhere;
+}
+
+.map-toolbar-dock {
+  bottom: var(--map-toolbar-margin);
+  inset-inline-start: max(0.625rem, env(safe-area-inset-left));
+  inset-inline-end: max(
+    calc(var(--map-attribution-width, 0px) + 0.625rem),
+    env(safe-area-inset-right)
+  );
+}
+
+.map-toolbar-status {
+  bottom: calc(var(--map-toolbar-margin) + var(--map-toolbar-height, 3.5rem) + 0.375rem);
+}
+
+.map-toolbar-overflow {
   position: absolute;
-  inset-inline-end: 0;
-  bottom: calc(100% + 0.375rem);
-  max-width: min(28rem, calc(100vw - 4.25rem));
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  padding: 0.25rem;
-  border-radius: 0.625rem;
+  inset-inline-start: min(3.25rem, 12vw);
+  bottom: calc(100% + 4rem);
+  max-width: min(27rem, calc(100% - 3.25rem));
+  max-height: min(33dvh, 18rem);
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.375rem;
+  border-radius: 0.75rem;
   border: 1px solid var(--border);
   background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.09);
+}
+
+@container crm-map (width < 34rem) {
+  .map-toolbar-dock {
+    inset-inline-end: max(0.625rem, env(safe-area-inset-right));
+  }
+
+  .crm-map-viewport .leaflet-bottom.leaflet-right {
+    bottom: calc(var(--map-toolbar-margin) + var(--map-toolbar-height, 3rem) + 0.125rem);
+  }
+
+  .map-toolbar-status {
+    bottom: calc(
+      var(--map-toolbar-margin) + var(--map-toolbar-height, 3rem) +
+        var(--map-attribution-height, 1rem) + 0.5rem
+    );
+  }
 }
 
 @media (width >= 48rem) and ((height > 31.25rem) or (pointer: fine)) {
@@ -388,8 +480,14 @@ body {
     pointer-events: auto;
   }
 
-  .map-right-overflow {
+  .map-toolbar-overflow {
     position: static;
+    flex-direction: row;
+    align-items: center;
+    max-height: none;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
     min-width: 0;
     max-width: none;
     padding: 0 0 0 0.375rem;
@@ -397,6 +495,7 @@ body {
     border-inline-start: 1px solid var(--border);
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
   }
 
   @container crm-map (width < 44rem) {
@@ -405,5 +504,15 @@ body {
       margin-inline-start: 0.25rem;
       max-height: calc(100% - 3.125rem);
     }
+  }
+}
+
+@media (width < 48rem), (height <= 31.25rem) and (pointer: coarse) {
+  .map-toolbar-overflow > div,
+  .map-toolbar-overflow [role="group"],
+  .map-toolbar-overflow ul {
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: flex-start;
   }
 }

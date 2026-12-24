@@ -38,6 +38,7 @@ export function MapButton({
           variant="secondary"
           className={cn(MAP_CONTROL, active && MAP_CONTROL_ACTIVE)}
           aria-label={detail ? `${label}, ${detail}` : label}
+          data-map-active={active || undefined}
           aria-pressed={expanded === undefined ? active : undefined}
           aria-expanded={expanded}
           aria-controls={controls}
@@ -84,6 +85,7 @@ export function MapMenu({
               size="icon"
               variant="secondary"
               aria-label={label}
+              data-map-active={active || undefined}
               className={cn(
                 MAP_CONTROL,
                 active && MAP_CONTROL_ACTIVE,

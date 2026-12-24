@@ -35,7 +35,7 @@ export function CompanySalesSummary() {
     refetchInterval: 60000,
   });
   return (
-    <section aria-label="Company sales summary" className="grid w-full grid-cols-3 gap-1.5">
+    <section aria-label="Company sales summary" className="grid w-full grid-cols-3 gap-2">
       {keys.map((key) => {
         const start = key === "total" ? null : months[key];
         const label = periodLabel(start);
@@ -54,22 +54,22 @@ export function CompanySalesSummary() {
             onClick={() => (period ? setDetails(period) : void query.refetch())}
             disabled={!period && query.isFetching}
             aria-label={period ? `${label}, ${value}, View sales details` : `${label}, ${value}`}
-            className="pointer-events-auto min-w-0 rounded-lg border bg-card px-1.5 py-2 text-left shadow-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:px-2"
+            className="map-dashboard-surface map-sales-card pointer-events-auto grid min-w-0 grid-rows-[auto_1fr_auto] gap-1 px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring map-wide:px-2.5"
           >
-            <span className="block text-[10px] font-medium leading-tight text-muted-foreground sm:text-xs">
+            <span className="min-w-0 text-[10px] font-medium leading-tight text-muted-foreground [overflow-wrap:anywhere] map-wide:text-[11px]">
               {label}
             </span>
-            <strong className="mt-1 block break-words text-xs leading-tight tabular-nums sm:text-sm">
-              {value}
+            <strong
+              className={`min-w-0 self-start text-[clamp(.73rem,3.2vw,.9rem)] font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] map-wide:text-sm ${key === "total" ? "text-primary" : ""}`}
+            >
+              {period ? value.replace(" ", "\u202f") : value}
             </strong>
-            <span className="mt-1 hidden text-[10px] text-muted-foreground map-wide:block">
+            <span className="text-[10px] leading-tight text-muted-foreground">
               {period
-                ? period.orders
-                  ? `${period.orders} sales`
-                  : "No confirmed sales"
+                ? `${period.orders} ${period.orders === 1 ? "sale" : "sales"}`
                 : query.isError
                   ? "Retry"
-                  : ""}
+                  : " "}
             </span>
           </button>
         );

@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { fetchAuthWithRecoveryCooldown } from "@/lib/auth-email-redirect";
 import { passwordRecoveryDestination, shouldInitializeAppSession } from "@/lib/password-recovery";
 import { readSupabaseConfig } from "./public-config";
 import type { Database } from "./types";
@@ -16,6 +17,7 @@ if (typeof window !== "undefined") {
 }
 
 export const supabase = createClient<Database>(url, key, {
+  global: { fetch: fetchAuthWithRecoveryCooldown },
   auth: {
     storage: brokeredPreviewStorage(),
     persistSession: true,

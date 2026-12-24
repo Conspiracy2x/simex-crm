@@ -1,3 +1,4 @@
+import { authEmailRedirect } from "@/lib/auth-email-redirect";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
@@ -100,7 +101,7 @@ function AuthPage() {
       email: parsed.data.email,
       password: parsed.data.password,
       options: {
-        emailRedirectTo: `${window.location.origin}/pending`,
+        emailRedirectTo: authEmailRedirect("/pending"),
         data: { full_name: parsed.data.fullName },
       },
     });
@@ -122,7 +123,7 @@ function AuthPage() {
     const { error } = await supabase.auth.resend({
       type: "signup",
       email: sentTo,
-      options: { emailRedirectTo: `${window.location.origin}/pending` },
+      options: { emailRedirectTo: authEmailRedirect("/pending") },
     });
     setBusy(false);
     if (error) toast.error(error.message);

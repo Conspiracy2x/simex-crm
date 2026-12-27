@@ -29,7 +29,7 @@ function RecentTime({ value }: { value: string }) {
   return (
     <time
       dateTime={value}
-      className="block max-w-[5rem] shrink-0 truncate text-[10px] text-muted-foreground"
+      className="block min-w-0 max-w-[5rem] shrink-0 truncate text-[10px] text-muted-foreground"
       title={dhakaTime(value, true)}
     >
       {formatDistanceToNowStrict(new Date(value), { addSuffix: true })}
@@ -47,9 +47,12 @@ function RecentCard({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="map-dashboard-surface pointer-events-auto px-2 py-1">
+    <section
+      aria-label={title}
+      className="map-dashboard-surface pointer-events-auto min-w-0 px-2 py-1"
+    >
       <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-sm font-medium">{title}</h2>
+        <h2 className="min-w-0 text-sm font-medium">{title}</h2>
         {action}
       </div>
       {children}
@@ -124,7 +127,10 @@ export function MapRecentActivity({
                   {title}
                 </span>
                 {title !== lead.name && (
-                  <span className="block truncate text-[11px] leading-tight text-muted-foreground">
+                  <span
+                    className="block truncate text-[11px] leading-tight text-muted-foreground"
+                    title={lead.name}
+                  >
                     {lead.name}
                   </span>
                 )}
@@ -168,7 +174,7 @@ export function MapRecentActivity({
                 {sale.customer}
               </span>
               {sale.product_name && (
-                <span className="block text-[11px] leading-tight text-muted-foreground">
+                <span className="block text-[11px] leading-tight text-muted-foreground [overflow-wrap:anywhere]">
                   <span className="block truncate" title={sale.product_name}>
                     {sale.product_name}
                   </span>
@@ -177,7 +183,7 @@ export function MapRecentActivity({
                 </span>
               )}
             </span>
-            <span className="max-w-[42%] text-right">
+            <span className="min-w-0 max-w-[42%] text-right">
               <span className="block text-xs font-medium tabular-nums [overflow-wrap:anywhere]">
                 {securedMoney(sale.total)}
               </span>
@@ -191,7 +197,7 @@ export function MapRecentActivity({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <div className="hidden gap-2 map-wide:grid">
+      <div className="hidden min-w-0 grid-cols-1 gap-2 map-wide:grid">
         <RecentCard title="Recently Added Leads" action={viewAllLeads}>
           {leadsBody}
         </RecentCard>

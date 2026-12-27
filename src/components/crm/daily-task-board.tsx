@@ -216,7 +216,7 @@ export function DailyTaskBoard({
   return (
     <>
       <Sheet open={sheet !== null} onOpenChange={(open) => setSheet(open ? "overview" : null)}>
-        <div className="hidden space-y-2 map-wide:block">{wide && renderDays()}</div>
+        <div className="hidden min-w-0 space-y-2 map-wide:block">{wide && renderDays()}</div>
         <SheetTrigger asChild>
           <Button
             size="icon"
@@ -460,7 +460,7 @@ function CompactTaskRow({
           {task.title}
         </button>
         <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-tight text-muted-foreground">
-          {customer && <span>{customer}</span>}
+          {customer && <span className="min-w-0 [overflow-wrap:anywhere]">{customer}</span>}
           {due_at && <time dateTime={due_at}>{dhakaTime(due_at)}</time>}
           {status === "in_progress" && !later && <span>In progress</span>}
           {later && (

@@ -1539,13 +1539,13 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             </div>
 
             <div className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0">
-              <div className="map-dashboard-content grid grid-cols-[1fr_auto] items-start gap-2 p-0.5 map-wide:grid-cols-1">
+              <div className="map-dashboard-content grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 p-0.5 map-wide:grid-cols-1">
                 {me.isAdmin && (
-                  <div className="map-sales-row col-span-2 map-wide:col-span-1">
+                  <div className="map-sales-row col-span-2 min-w-0 map-wide:col-span-1">
                     <CompanySalesSummary />
                   </div>
                 )}
-                <div className="map-dashboard-shortcuts flex items-center justify-end gap-1.5 map-wide:contents">
+                <div className="map-dashboard-shortcuts flex min-w-0 items-center justify-end gap-1.5 map-wide:contents">
                   <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
                   <MapRecentActivity
                     leads={recentLeadsQ.data}

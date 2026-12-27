@@ -306,7 +306,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="grid h-14 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b bg-card px-3 md:hidden">
+          <header
+            className={cn(
+              "grid h-14 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b bg-card px-3 md:hidden",
+              compactRail && "crm-mobile-map-header",
+            )}
+          >
             <Button
               variant="ghost"
               size="icon"
@@ -316,7 +321,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu />
             </Button>
             <span className="min-w-0 truncate text-center text-sm font-bold">SIMEX CRM</span>
-            <div className="flex items-center gap-1">
+            <div className={cn("flex items-center gap-1", compactRail && "justify-self-end")}>
               {bell}
               {userMenu}
             </div>

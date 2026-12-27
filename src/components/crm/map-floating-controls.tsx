@@ -27,7 +27,7 @@ export function MapButton({
   badge?: number;
   detail?: string | undefined;
   expanded?: boolean;
-  controls?: string;
+  controls?: string | undefined;
   tooltipSide?: "left" | "right" | "bottom" | "top";
 }) {
   return (
@@ -185,5 +185,48 @@ export function MapIconRail({
         ))}
       </ul>
     </div>
+  );
+}
+
+export function MapFilterGrid({
+  label,
+  items,
+  selected,
+  onToggle,
+}: {
+  label: string;
+  items: MapIconOption[];
+  selected: readonly string[];
+  onToggle: (id: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <section aria-label={label}>
+      <h3 className="mb-2 text-sm font-medium">{label}</h3>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] gap-1.5">
+        {items.map(({ id, name, icon, count }) => {
+          const active = selected.includes(id);
+          return (
+            <Button
+              key={id}
+              variant="outline"
+              title={name}
+              aria-pressed={active}
+              aria-label={`${name}, ${count} matching ${count === 1 ? "lead" : "leads"}`}
+              onClick={() => onToggle(id)}
+              className={cn(
+                "h-auto min-h-14 min-w-0 flex-col gap-1 whitespace-normal px-1 py-1.5 text-center text-[11px] leading-tight [&_svg]:size-[18px]",
+                active && "border-primary/50 bg-primary/10 text-primary hover:bg-primary/15",
+              )}
+            >
+              <span className="grid min-h-6 place-items-center" aria-hidden="true">
+                {icon}
+              </span>
+              <span className="line-clamp-2 w-full [overflow-wrap:anywhere]">{name}</span>
+            </Button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

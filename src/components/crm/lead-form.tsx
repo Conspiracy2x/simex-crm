@@ -355,8 +355,8 @@ export function LeadFormDialog({
             ? "Project locked in successfully. Secured business value updated."
             : "Lead updated",
         );
+        void invalidate(lead.id);
         await finishLogo(lead.id);
-        invalidate(lead.id);
         onSaved?.(lead.id, point);
       } else {
         const { data, error } = await categoryDb
@@ -376,8 +376,8 @@ export function LeadFormDialog({
             onClick: () => navigate({ to: "/leads/$leadId", params: { leadId: data.id } }),
           },
         });
+        void invalidate(data.id);
         await finishLogo(data.id);
-        invalidate(data.id);
         onSaved?.(data.id, point);
       }
       onOpenChange(false);

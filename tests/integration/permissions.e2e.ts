@@ -172,15 +172,17 @@ try {
       organization_id: org,
       status: "won",
       owner_id: e1.id,
+      created_by: e2.id,
     } as never)
-    .select("id,status,owner_id,team_id")
+    .select("id,status,owner_id,created_by,team_id")
     .single();
   ok(
     !l1.error &&
       l1.data!.status === "new" &&
       l1.data!.owner_id === null &&
+      l1.data!.created_by === e1.id &&
       l1.data!.team_id === teamNorth,
-    "new lead forced to New/unassigned/creator's team",
+    "new lead forced to New, unassigned, and attributed to the signed-in creator and their team",
   );
   const lead = l1.data!.id;
   leadIds.push(lead);

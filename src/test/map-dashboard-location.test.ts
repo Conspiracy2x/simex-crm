@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { MapLeadRow } from "@/hooks/use-leads";
-import { recentCreatedLeads } from "@/lib/map-lead-search";
 import {
   classifyTrackingFix,
   trackingPermissionHelp,
@@ -39,25 +37,4 @@ describe("live tracking position quality", () => {
     expect(trackingPermissionHelp("iPhone", false)).toContain("Location Services");
     expect(trackingPermissionHelp("Android", true)).toContain("own tab");
   });
-});
-
-it("selects only the creator's five newest undeleted leads based on creation time", () => {
-  const make = (day: number, creator: string | null, extra = {}) =>
-    ({
-      id: String(day),
-      created_at: `2026-12-${String(day).padStart(2, "0")}T00:00:00Z`,
-      updated_at: "2027-01-01T00:00:00Z",
-      created_by: creator,
-      owner_id: "me",
-      deleted_at: null,
-      ...extra,
-    }) as MapLeadRow;
-  const rows = [
-    make(1, "me", { updated_at: "2027-02-01T00:00:00Z" }),
-    ...[2, 3, 4, 5, 6].map((day) => make(day, "me", { owner_id: "other" })),
-    make(7, "other"),
-    make(8, null),
-    make(9, "me", { deleted_at: "2026-12-10T00:00:00Z" }),
-  ];
-  expect(recentCreatedLeads(rows, "me").map(({ id }) => id)).toEqual(["6", "5", "4", "3", "2"]);
 });

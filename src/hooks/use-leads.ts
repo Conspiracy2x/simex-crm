@@ -124,17 +124,16 @@ export type RecentLead = Pick<
   "id" | "name" | "company_name" | "created_at" | "latitude" | "longitude"
 >;
 
-export function recentLeadsQueryOptions(organizationId: string, creatorId: string) {
+export function recentLeadsQueryOptions(organizationId: string, viewerId: string) {
   return queryOptions({
-    // Share the lead invalidation and Realtime paths, with a cache scoped to this account.
-    queryKey: ["leads", "recent-created", organizationId, creatorId],
+    // RLS determines visibility. Keep the cache scoped to the viewer because access can differ.
+    queryKey: ["leads", "recent-created", organizationId, viewerId],
     refetchOnWindowFocus: "always",
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("leads")
         .select(RECENT_LEAD_COLUMNS)
         .eq("organization_id", organizationId)
-        .eq("created_by", creatorId)
         .is("deleted_at", null)
         .order("created_at", { ascending: false })
         .order("id")

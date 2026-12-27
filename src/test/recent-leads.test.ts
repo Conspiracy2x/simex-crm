@@ -5,7 +5,7 @@ import { recentLeadsQueryOptions } from "@/hooks/use-leads";
 const { from } = vi.hoisted(() => ({ from: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from } }));
 
-it("fetches at most five live leads for the creator and organization in original creation order", async () => {
+it("fetches at most five live leads in the organization, regardless of creator, in original creation order", async () => {
   const result = { id: "new-lead", name: "New lead", latitude: null, longitude: null };
   const query = {
     select: vi.fn().mockReturnThis(),
@@ -20,10 +20,7 @@ it("fetches at most five live leads for the creator and organization in original
   const options = recentLeadsQueryOptions("org-a", "employee-a");
   expect(await client.fetchQuery(options)).toEqual([result]);
   expect(from).toHaveBeenCalledWith("leads");
-  expect(query.eq.mock.calls).toEqual([
-    ["organization_id", "org-a"],
-    ["created_by", "employee-a"],
-  ]);
+  expect(query.eq.mock.calls).toEqual([["organization_id", "org-a"]]);
   expect(query.is).toHaveBeenCalledWith("deleted_at", null);
   expect(query.order.mock.calls).toEqual([["created_at", { ascending: false }], ["id"]]);
   expect(query.limit).toHaveBeenCalledWith(5);

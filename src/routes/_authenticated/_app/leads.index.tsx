@@ -58,8 +58,10 @@ import { useMe } from "@/hooks/use-me";
 import { PRIORITIES, leadCode, statusMeta, type LeadPriority } from "@/lib/crm";
 
 export const Route = createFileRoute("/_authenticated/_app/leads/")({
-  validateSearch: (search: Record<string, unknown>): { created?: "mine" } =>
-    search["created"] === "mine" ? { created: "mine" } : {},
+  validateSearch: (search: Record<string, unknown>): { created?: "mine" | "recent" } => {
+    const created = search["created"];
+    return created === "mine" || created === "recent" ? { created } : {};
+  },
   head: () => ({
     meta: [
       { title: "Leads · SIMEX CRM" },
@@ -104,7 +106,7 @@ function LeadsPage() {
       scopedFilters,
       page,
       PAGE,
-      created === "mine" && sort.col === "updated_at" ? { col: "created_at", asc: false } : sort,
+      created && sort.col === "updated_at" ? { col: "created_at", asc: false } : sort,
     ),
   );
   const logos = useCustomerLogos(q.data?.rows.map((lead) => lead.id) ?? []);

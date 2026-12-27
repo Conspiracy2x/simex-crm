@@ -6,16 +6,28 @@ export function useSecuredProjectsRealtime(orgId: string) {
   const qc = useQueryClient();
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
+    let salesTimer: ReturnType<typeof setTimeout>;
+    const recentSalesKey = ["crm-sales", "recent"];
     const keys = ["leads", "lead", "lead-detail", "secured-projects"];
     const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         for (const key of keys) void qc.invalidateQueries({ queryKey: [key] });
+        void qc.invalidateQueries({ queryKey: recentSalesKey });
+      }, 250);
+    };
+    const refreshSales = () => {
+      clearTimeout(salesTimer);
+      salesTimer = setTimeout(() => {
+        for (const key of ["crm-sales", "crm-company-sales"]) {
+          void qc.invalidateQueries({ queryKey: [key] });
+        }
       }, 250);
     };
     const reset = () => {
       clearTimeout(timer);
       for (const key of keys) void qc.resetQueries({ queryKey: [key] });
+      void qc.resetQueries({ queryKey: recentSalesKey });
       void qc.resetQueries({ queryKey: ["leads-log"] });
       void qc.resetQueries({ queryKey: ["locations", "latest"] });
       for (const key of ["me", "people", "teams", "company-categories", "map-tasks"]) {
@@ -27,6 +39,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
       .channel(`secured-projects:${orgId}`, { config: { private: true } })
       .on("broadcast", { event: "changed" }, refresh)
       .on("broadcast", { event: "access_changed" }, reset)
+      .on("broadcast", { event: "sales_changed" }, refreshSales)
       .on("broadcast", { event: "categories_changed" }, () => {
         void qc.invalidateQueries({ queryKey: ["company-categories"] });
       })
@@ -43,6 +56,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
       });
     return () => {
       clearTimeout(timer);
+      clearTimeout(salesTimer);
       void supabase.removeChannel(channel);
     };
   }, [orgId, qc]);

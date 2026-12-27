@@ -104,7 +104,7 @@ import {
 import type { CrmMapHandle, MapEmployee, MapLayers, MapMode } from "@/components/map/types";
 import { DailyTaskBoard } from "@/components/crm/daily-task-board";
 import type { DailyTaskScope } from "@/lib/daily-task-progress";
-import { MapRecentLeads } from "@/components/crm/map-recent-leads";
+import { MapRecentActivity } from "@/components/crm/map-recent-activity";
 import { CompanySalesSummary } from "@/components/crm/company-sales-summary";
 import { TravelHistory, type MapTravel } from "@/components/crm/travel-history";
 import {
@@ -1547,7 +1547,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                 )}
                 <div className="map-dashboard-shortcuts flex items-center justify-end gap-1.5 map-wide:contents">
                   <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
-                  <MapRecentLeads
+                  <MapRecentActivity
                     leads={recentLeadsQ.data}
                     loading={recentLeadsQ.isPending}
                     error={recentLeadsQ.isError}

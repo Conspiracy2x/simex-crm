@@ -540,6 +540,19 @@ try {
   const oldData = await snapshot();
   await db.exec(await sql("../../supabase/migrations/20261223063859_simplify_sales_recording.sql"));
   assert.deepEqual(await snapshot(), oldData);
+  await db.exec(`
+    ALTER TABLE public.leads ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON public.leads TO authenticated;
+    CREATE POLICY fixture_customer_visibility ON public.leads FOR SELECT TO authenticated
+      USING (private.can_view_lead(id));
+    CREATE TABLE realtime.sales_fixture_events(payload jsonb, event text, topic text, private boolean);
+    CREATE OR REPLACE FUNCTION realtime.send(jsonb, text, text, boolean) RETURNS void
+      LANGUAGE sql AS $$ INSERT INTO realtime.sales_fixture_events VALUES ($1, $2, $3, $4) $$;
+  `);
+  await db.exec(await sql("../../supabase/migrations/20261227103303_recent_confirmed_sales.sql"));
+  assert.deepEqual(await snapshot(), oldData);
+  const recent = async () =>
+    (await db.query("SELECT * FROM public.crm_recent_confirmed_sales()")).rows;
   console.log("Simplification migration reconciliation:", JSON.stringify(oldData.result));
   await actor(employee);
   const normal = { lead_id: lead, sales_date: "2026-10-15", request_id: id(98) };
@@ -593,6 +606,7 @@ try {
   await assert.rejects(call("crm_save_delivery", [sale, null, {}, []]), { code: "42501" });
   await assert.rejects(call("crm_transition_sale", [simple, "confirm"]), { code: "42501" });
   await call("crm_transition_sale", [simple, "submit"]);
+  assert(!(await recent()).some((row) => row.id === simple));
   await actor(manager);
   await call("crm_transition_sale", [simple, "return", "Check value"]);
   await actor(employee);
@@ -617,6 +631,12 @@ try {
   await call("crm_transition_sale", [simple, "confirm"]);
   await assert.rejects(call("crm_transition_sale", [simple, "confirm"]), { code: "42501" });
   assert.equal((await call("crm_sales_feed", [{ id: simple }])).rows[0].approved_by, manager);
+  const recentSimple = (await recent()).find((row) => row.id === simple);
+  const firstItem = (await call("crm_sales_feed", [{ id: simple }])).rows[0].items[0];
+  assert.equal(recentSimple.item_count, 2);
+  assert.equal(recentSimple.product_name, firstItem.product_name);
+  assert.equal(recentSimple.quantity, firstItem.quantity);
+  assert.equal(recentSimple.total, "512.65");
   await actor(dev);
   const totalsWithSimple = await call("crm_company_sales_periods", []);
   assert.equal(
@@ -639,6 +659,7 @@ try {
   ]);
   const unknownRow = (await call("crm_sales_feed", [{ id: unknowns }])).rows[0];
   assert.equal(unknownRow.total, null);
+  assert(!(await recent()).some((row) => row.id === unknowns));
   assert.equal(unknownRow.items[0].value, null);
   assert.deepEqual(await call("crm_company_sales_periods", []), totalsWithSimple);
   const products = await call("crm_customer_products_sold", [lead]);
@@ -656,6 +677,65 @@ try {
   await actor(dev);
   await call("crm_transition_sale", [simple, "cancel", "Incorrect entry"]);
   assert.equal((await call("crm_company_sales_periods", []))[0].total, oldData.result.approved);
+  assert(!(await recent()).some((row) => row.id === simple));
+  await actor(outside);
+  assert.deepEqual(await recent(), []);
+  await actor("", "anon");
+  await assert.rejects(recent(), { code: "42501" });
+  await db.exec("RESET ROLE");
+  assert.deepEqual((await db.query("SELECT DISTINCT * FROM realtime.sales_fixture_events")).rows, [
+    { payload: {}, event: "sales_changed", topic: `secured-projects:${org}`, private: true },
+  ]);
+  const restrictedLead = id(200);
+  await db.query("INSERT INTO leads(id,organization_id,owner_id) VALUES ($1,$2,$3)", [
+    restrictedLead,
+    org,
+    dev,
+  ]);
+  const latest = Array.from({ length: 6 }, (_, i) => id(211 + i));
+  for (const [index, saleId] of latest.entries()) {
+    await db.query(
+      `
+      INSERT INTO crm_sales_orders(id,organization_id,lead_id,employee_id,created_by,ordered_on,
+        created_at,updated_at,status,total)
+      VALUES ($1,$2,$3,$4,$5,DATE '2000-01-01' - $6::int,
+        TIMESTAMPTZ '2099-01-01 UTC' + $6::int * INTERVAL '1 day',now(),'confirmed',25)
+      `,
+      [saleId, org, index === 5 ? restrictedLead : lead, employee, dev, index],
+    );
+  }
+  await actor(employee);
+  const employeeRecent = latest.slice(0, 5).reverse();
+  assert.deepEqual(
+    (await recent()).map((row) => row.id),
+    employeeRecent,
+  );
+  await actor(dev);
+  assert.deepEqual(
+    (await recent()).map((row) => row.id),
+    latest.slice(1).reverse(),
+  );
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE crm_sales_orders SET updated_at = now(), total = 99 WHERE id = $1", [
+    latest[1],
+  ]);
+  await actor(employee);
+  assert.deepEqual(
+    (await recent()).map((row) => row.id),
+    employeeRecent,
+  );
+  assert.equal((await recent()).find((row) => row.id === latest[1]).total, "99.00");
+  await db.exec("RESET ROLE");
+  await db.query("DELETE FROM crm_sales_orders WHERE id = $1", [latest[4]]);
+  await actor(employee);
+  assert(!(await recent()).some((row) => row.id === latest[4]));
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE leads SET deleted_at = now() WHERE id = $1", [restrictedLead]);
+  await actor(dev);
+  assert(!(await recent()).some((row) => row.id === latest[5]));
+  console.log(
+    "Recent confirmed sales passed: creation order, five-record cap, visibility, status transitions, edits, deletion and private invalidation.",
+  );
   console.log(
     "Simplified sales passed: additive reconciliation, manual items, workflow, historical nulls, scoped permissions and BDT aggregation.",
   );

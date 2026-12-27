@@ -59,6 +59,25 @@ export function salesFeedOptions(filters: Record<string, string | boolean>, page
   });
 }
 
+export type RecentSale = {
+  id: string;
+  lead_id: string;
+  customer: string;
+  created_at: string;
+  total: string;
+  product_name: string | null;
+  quantity: string | null;
+  unit: string | null;
+  item_count: number;
+};
+
+export function recentSalesOptions(organizationId: string, viewerId: string) {
+  return queryOptions({
+    queryKey: ["crm-sales", "recent", organizationId, viewerId],
+    queryFn: ({ signal }) => crmRpc<RecentSale[]>("crm_recent_confirmed_sales", {}, signal),
+  });
+}
+
 export const salesCustomersOptions = queryOptions({
   queryKey: ["crm-sales", "customers"],
   queryFn: async () => {

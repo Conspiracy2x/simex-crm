@@ -221,14 +221,18 @@ export function DailyTaskBoard({
           <Button
             size="icon"
             variant="secondary"
-            className={cn(MAP_CONTROL, "pointer-events-auto justify-self-end map-wide:hidden")}
+            className={cn(
+              MAP_CONTROL,
+              "map-mobile-shortcut pointer-events-auto justify-self-end map-wide:hidden",
+              percent != null && "map-task-shortcut",
+            )}
             aria-label={percent != null ? `Daily Tasks, today ${percent}% complete` : "Daily Tasks"}
           >
             <ListChecks aria-hidden="true" />
             {percent != null && (
               <span
                 aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 rounded-full bg-primary px-1 text-[9px] font-medium leading-4 text-primary-foreground ring-1 ring-card"
+                className="text-[11px] font-medium tabular-nums text-primary"
               >
                 {percent}%
               </span>

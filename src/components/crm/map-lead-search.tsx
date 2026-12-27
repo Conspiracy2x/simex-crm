@@ -78,23 +78,48 @@ export function MapLeadSearch({
       document.getElementById(`${id}-${active.id}`)?.scrollIntoView({ block: "nearest" });
   }, [shown, active, id]);
 
+  useEffect(() => {
+    const element = root.current;
+    const viewport = window.visualViewport;
+    if (!shown || !element || !viewport) return;
+    // The software keyboard can reduce the visible viewport without changing the CSS viewport.
+    function fitResults() {
+      if (!element || !viewport) return;
+      const available =
+        viewport.offsetTop + viewport.height - element.getBoundingClientRect().bottom;
+      element.style.setProperty(
+        "--map-search-space",
+        `${Math.max(0, Math.floor(available - 8))}px`,
+      );
+    }
+    fitResults();
+    viewport.addEventListener("resize", fitResults);
+    viewport.addEventListener("scroll", fitResults);
+    return () => {
+      viewport.removeEventListener("resize", fitResults);
+      viewport.removeEventListener("scroll", fitResults);
+      element.style.removeProperty("--map-search-space");
+    };
+  }, [shown]);
+
   function select(lead: MapLeadRow) {
     setOpen(false);
     setIndex(-1);
+    input.current?.blur();
     onSelect(lead.id);
   }
 
   return (
     <div
       ref={root}
-      className="relative min-w-0 flex-1"
+      className="map-lead-search relative min-w-0 flex-1"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+        className="map-search-icon pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
       />
       <Input
         ref={input}
@@ -142,7 +167,7 @@ export function MapLeadSearch({
           size="icon"
           variant="ghost"
           aria-label="Clear lead search"
-          className="absolute right-1 top-1 size-8"
+          className="map-search-clear absolute right-1 top-1 size-8"
           onClick={() => {
             onChange("");
             setSettled("");
@@ -154,7 +179,7 @@ export function MapLeadSearch({
         </Button>
       )}
       {shown && (
-        <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-[min(50dvh,22rem)] overflow-auto overscroll-contain rounded-lg border bg-card shadow-lg">
+        <div className="map-search-results absolute inset-x-0 top-full z-10 mt-1 max-h-[min(50dvh,22rem)] overflow-auto overscroll-contain rounded-lg border bg-card shadow-lg">
           {isError ? (
             <div role="status" className="p-2 text-sm">
               <Button variant="ghost" onClick={onRetry}>

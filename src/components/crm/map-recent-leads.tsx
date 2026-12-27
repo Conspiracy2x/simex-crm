@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { History } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,31 +9,28 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import type { MapLeadRow } from "@/hooks/use-leads";
+import type { RecentLead } from "@/hooks/use-leads";
 import { useCustomerLogos } from "@/lib/customer-logos";
 import { formatDistanceToNowStrict } from "date-fns";
 import { dhakaTime } from "@/lib/customer-workflows";
 import { CustomerLogo } from "./customer-logo";
 import { MAP_CONTROL } from "./map-floating-controls";
-import { recentCreatedLeads } from "@/lib/map-lead-search";
 
 export function MapRecentLeads({
   leads,
-  creator,
   onSelect,
   loading,
   error,
   retry,
 }: {
-  leads: readonly MapLeadRow[] | undefined;
-  creator: string;
+  leads: readonly RecentLead[] | undefined;
   onSelect: (id: string) => void;
   loading: boolean;
   error: boolean;
   retry: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const recent = useMemo(() => recentCreatedLeads(leads ?? [], creator), [leads, creator]);
+  const recent = leads ?? [];
   const logos = useCustomerLogos(recent.map((lead) => lead.id));
   const viewAll = (
     <Button asChild variant="link" size="sm" className="h-8 shrink-0 px-1 text-xs font-medium">
@@ -107,7 +104,7 @@ export function MapRecentLeads({
           size="icon"
           variant="secondary"
           aria-label="Recently Added Leads"
-          className={`${MAP_CONTROL} pointer-events-auto justify-self-end map-wide:hidden`}
+          className={`${MAP_CONTROL} map-mobile-shortcut pointer-events-auto justify-self-end map-wide:hidden`}
         >
           <History aria-hidden="true" />
         </Button>

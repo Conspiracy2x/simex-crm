@@ -118,6 +118,34 @@ export const allMapLeadsOptions = queryOptions({
   },
 });
 
+const RECENT_LEAD_COLUMNS = "id, name, company_name, created_at, latitude, longitude" as const;
+export type RecentLead = Pick<
+  Tables<"leads">,
+  "id" | "name" | "company_name" | "created_at" | "latitude" | "longitude"
+>;
+
+export function recentLeadsQueryOptions(organizationId: string, creatorId: string) {
+  return queryOptions({
+    // Share the lead invalidation and Realtime paths, with a cache scoped to this account.
+    queryKey: ["leads", "recent-created", organizationId, creatorId],
+    refetchOnWindowFocus: "always",
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase
+        .from("leads")
+        .select(RECENT_LEAD_COLUMNS)
+        .eq("organization_id", organizationId)
+        .eq("created_by", creatorId)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .limit(5)
+        .abortSignal(signal);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+
 export function leadsPageQueryOptions(
   f: LeadFilters,
   page: number,

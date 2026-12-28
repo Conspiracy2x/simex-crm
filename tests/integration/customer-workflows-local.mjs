@@ -940,6 +940,151 @@ try {
   assert(!(await db.query("SELECT * FROM crm_map_members()")).rows.some((p) => p.id === employee));
   await actor("", "anon");
   await assert.rejects(call("crm_pipeline", []), { code: "42501" });
+  await db.exec(`
+    RESET ROLE;
+    ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY "Users read own profile" ON public.profiles FOR SELECT TO authenticated USING (id=auth.uid());
+    CREATE POLICY "Active members read organization profiles" ON public.profiles FOR SELECT TO authenticated USING (organization_id=private.current_org());
+    ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON public.user_roles TO authenticated;
+    CREATE POLICY "Users read own role" ON public.user_roles FOR SELECT TO authenticated USING (user_id=auth.uid());
+    CREATE POLICY "Active members read organization roles" ON public.user_roles FOR SELECT TO authenticated USING (organization_id=private.current_org());
+    CREATE TABLE public.team_memberships(organization_id uuid,user_id uuid,team_id uuid,role text);
+    ALTER TABLE public.team_memberships ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY "Members read team memberships" ON public.team_memberships FOR SELECT TO authenticated USING (true);
+    CREATE TABLE public.lead_transfer_requests (id uuid, organization_id uuid, lead_id uuid, requested_by uuid, to_owner_id uuid, from_owner_id uuid);
+    ALTER TABLE public.lead_transfer_requests ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY "Involved users read transfer requests" ON public.lead_transfer_requests FOR SELECT TO authenticated USING (true);
+    CREATE TYPE public.collaborator_role AS ENUM ('viewer','contributor','editor');
+    CREATE TYPE public.lead_status AS ENUM ('new','won','lost','on_hold');
+    CREATE TYPE public.lost_reason AS ENUM ('other');
+    CREATE TYPE public.transfer_reason AS ENUM ('workload');
+    CREATE TABLE public.lead_collaborators (organization_id uuid, lead_id uuid, user_id uuid, role public.collaborator_role);
+    CREATE FUNCTION private.lead_access(_lead uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT NULL::text $$;
+    CREATE OR REPLACE FUNCTION private.can_view_lead(_lead uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+      SELECT private.lead_access(_lead) IS NOT NULL
+    $$;
+    ALTER POLICY fixture_customer_visibility ON public.leads RENAME TO "Scoped lead access";
+  `);
+  const releaseCounts = await snapshot();
+  await db.exec(
+    await sql("../../supabase/migrations/20261228061014_workspace_release_hardening.sql"),
+  );
+  assert.deepEqual(await snapshot(), releaseCounts);
+  await actor(dev);
+  await call("crm_set_reporting_manager", [employee, secondManager]);
+  const label = (
+    await db.query(
+      "SELECT * FROM crm_dropdown_options WHERE organization_id=$1 AND kind='visit_purpose'",
+      [org],
+    )
+  ).rows[0];
+  const renamedOption = await call("crm_save_dropdown_option", [
+    label.id,
+    "visit_purpose",
+    "Technical site review",
+    3,
+    true,
+  ]);
+  assert.equal(renamedOption, label.id);
+  await call("crm_save_dropdown_option", [
+    label.id,
+    "visit_purpose",
+    "Technical site review",
+    3,
+    false,
+  ]);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE leads SET owner_id=$2,created_by=$2,team_id=$3 WHERE id=$1", [
+    lead,
+    employee,
+    team,
+  ]);
+  await actor(manager);
+  assert.equal((await one("SELECT count(*)::int AS n FROM profiles WHERE id=$1", [employee])).n, 0);
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM user_roles WHERE user_id=$1", [employee])).n,
+    0,
+  );
+  assert.equal((await one("SELECT count(*)::int AS n FROM leads WHERE id=$1", [lead])).n, 0);
+  assert.deepEqual(
+    (await db.query("SELECT * FROM crm_collaboration_candidates($1)", [lead])).rows,
+    [],
+  );
+  await assert.rejects(call("soft_delete_lead", [lead]), { code: "42501" });
+  assert.deepEqual(
+    (await db.query("SELECT * FROM crm_sale_product_suggestions('Ma',NULL)")).rows,
+    [],
+  );
+  assert.equal((await call("crm_pipeline", [])).count, 0);
+  await assert.rejects(
+    call("crm_save_dropdown_option", [null, "task_type", "Unauthorized", 10, true]),
+    { code: "42501" },
+  );
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM crm_dropdown_options WHERE id=$1", [label.id])).n,
+    0,
+  );
+  await db.exec("RESET ROLE");
+  await db.query("INSERT INTO lead_collaborators VALUES ($1,$2,$3,'viewer')", [org, lead, manager]);
+  await actor(manager);
+  assert.equal((await one("SELECT count(*)::int AS n FROM leads WHERE id=$1", [lead])).n, 1);
+  assert.equal((await one("SELECT count(*)::int AS n FROM profiles WHERE id=$1", [employee])).n, 0);
+  await actor(secondManager);
+  assert.equal((await one("SELECT count(*)::int AS n FROM leads WHERE id=$1", [lead])).n, 1);
+  assert.equal((await one("SELECT count(*)::int AS n FROM profiles WHERE id=$1", [employee])).n, 1);
+  await db.exec("RESET ROLE");
+  await db.exec("TRUNCATE realtime.sales_fixture_events");
+  await db.query("UPDATE crm_latest_locations SET accuracy_m=accuracy_m+1 WHERE user_id=$1", [
+    employee,
+  ]);
+  const recipients = (
+    await db.query("SELECT * FROM realtime.sales_fixture_events WHERE event='location_changed'")
+  ).rows;
+  assert(recipients.some((msg) => msg.topic === `crm-location-consent:${secondManager}`));
+  assert(!recipients.some((msg) => msg.topic === `crm-location-consent:${manager}`));
+  assert(recipients.every((msg) => msg.private && Object.keys(msg.payload).length === 0));
+  await actor(employee);
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM profiles WHERE id=$1", [secondManager])).n,
+    0,
+  );
+  await actor(dev);
+  const suggestionSale = await call("crm_save_simple_sale", [
+    null,
+    { ...normal, request_id: id(265) },
+    [
+      { ...manualItem, product_name: "Copper Tube 20%", value: "150.00" },
+      { ...manualItem, product_name: "copper tube 20%", value: "25.00" },
+    ],
+    "confirm",
+  ]);
+  assert(suggestionSale);
+  const productsFromHistory = await db.query(
+    "SELECT * FROM crm_sale_product_suggestions('Copper Tube 20%',NULL)",
+  );
+  assert.equal(productsFromHistory.rows.length, 1);
+  assert.equal(productsFromHistory.rows[0].category_id, newCategory);
+  await actor(outside);
+  assert.deepEqual(
+    (await db.query("SELECT * FROM crm_sale_product_suggestions('Copper',NULL)")).rows,
+    [],
+  );
+  await actor("", "anon");
+  await assert.rejects(db.query("SELECT * FROM crm_sale_product_suggestions('Copper',NULL)"), {
+    code: "42501",
+  });
+  await db.exec(`
+    RESET ROLE;
+    CREATE SCHEMA supabase_migrations;
+    CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);
+    INSERT INTO supabase_migrations.schema_migrations VALUES ('20261228054438'),('20261228061014');
+  `);
+  await db.exec(await sql("../../docs/sql/map-workspace-preflight.sql"));
+  await db.exec(await sql("../../docs/sql/map-workspace-postflight.sql"));
+  console.log(
+    "Release hardening passed: direct directory and lead RLS, explicit shares, manager handoff, scoped product suggestions and archived option visibility.",
+  );
   console.log(
     "Map workspace SQL passed: history preservation, reporting overrides, opportunity scope, sale conversion, visit scheduling, task linkage and marker rollup.",
   );

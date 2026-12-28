@@ -252,9 +252,7 @@ function LeadDetailInner({
   const territory = territories.find((t) => t.id === lead.territory_id);
   const owner = lead.owner_id ? people.get(lead.owner_id) : null;
   const pending = detail.data?.transfers.find((t) => t.status === "pending");
-  const canReview =
-    pending &&
-    (me.isAdmin || (!pending.is_cross_team && me.managedTeamIds.includes(lead.team_id ?? "")));
+  const canReview = pending && (me.isAdmin || (!pending.is_cross_team && access === "manager"));
 
   async function review(approve: boolean) {
     if (!pending) return;

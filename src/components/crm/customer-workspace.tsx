@@ -1,4 +1,4 @@
-import { visitPurposes, visitOutcomes, visitActions } from "@/lib/map-workspace";
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { AddressAutocomplete } from "./address-autocomplete";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -281,6 +281,10 @@ export function CustomerVisits({
   startRecording?: boolean;
   onRecordClosed?: () => void;
 }) {
+  const { data: workflowOptions } = useWorkflowOptions();
+  const visitPurposes = workflowLabels(workflowOptions, "visit_purpose");
+  const visitOutcomes = workflowLabels(workflowOptions, "visit_outcome");
+  const visitActions = workflowLabels(workflowOptions, "follow_up_action");
   const qc = useQueryClient();
   const people = usePeopleMap();
   const [editing, setEditing] = useState<CustomerVisit | "new" | null>(
@@ -573,6 +577,7 @@ export function CustomerVisits({
             </FormField>
             <FormField label="Next action">
               <select name="next_action" className={compactSelect}>
+                <option value="">No follow-up selected</option>
                 {visitActions.map((action) => (
                   <option key={action}>{action}</option>
                 ))}

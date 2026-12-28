@@ -1,3 +1,4 @@
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { categoryDb, useCompanyCategories } from "@/hooks/use-company-categories";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ import {
 import { fromLocalInput, toLocalInput } from "./common";
 
 type Dup = {
-  id: string;
+  id: string | null;
   name: string;
   company_name: string | null;
   accessible: boolean;
@@ -123,6 +124,7 @@ export function LeadFormDialog({
   }
   const categories = useCompanyCategories();
   const [busy, setBusy] = useState(false);
+  const { data: workflowOptions } = useWorkflowOptions();
   const [dups, setDups] = useState<Dup[] | null>(null);
   const [confirmDup, setConfirmDup] = useState(false);
   const [f, setF] = useState(() => blank());
@@ -618,15 +620,7 @@ export function LeadFormDialog({
                 placeholder="Select or enter a source"
               />
               <datalist id="lead-source-suggestions">
-                {[
-                  "Referral",
-                  "Website",
-                  "Walk-in",
-                  "Inbound email",
-                  "Phone inquiry",
-                  "Trade event",
-                  "Site visit",
-                ].map((value) => (
+                {workflowLabels(workflowOptions, "lead_source").map((value) => (
                   <option key={value} value={value} />
                 ))}
               </datalist>
@@ -725,8 +719,8 @@ export function LeadFormDialog({
                 <AlertTriangle className="size-4 text-warning" /> Possible duplicate
               </p>
               <ul className="mt-2 space-y-1">
-                {dups.map((d) => (
-                  <li key={d.id}>
+                {dups.map((d, index) => (
+                  <li key={d.id ?? `restricted-${index}`}>
                     {d.name}
                     {d.company_name ? ` · ${d.company_name}` : ""}{" "}
                     <span className="text-muted-foreground">(same {d.match})</span>

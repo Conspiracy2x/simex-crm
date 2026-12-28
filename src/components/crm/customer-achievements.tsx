@@ -1,4 +1,4 @@
-import { visitOutcomes, visitPurposes } from "@/lib/map-workspace";
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { VisitSchedule } from "./visit-schedule";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -440,6 +440,9 @@ function MeetingEditor({
   const qc = useQueryClient();
   const me = useMe();
   const people = usePeopleMap();
+  const { data: workflowOptions } = useWorkflowOptions();
+  const visitPurposes = workflowLabels(workflowOptions, "meeting_purpose");
+  const visitOutcomes = workflowLabels(workflowOptions, "meeting_outcome");
   const [participants, setParticipants] = useState(meeting?.participants ?? [me.id]);
   const { busy, run } = useWorkflowMutation();
   const visits = useQuery({

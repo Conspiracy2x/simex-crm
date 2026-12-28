@@ -1,3 +1,4 @@
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { useMapReporting } from "@/hooks/use-map-reporting";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,9 +17,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FormField, compactSelect } from "./customer-workspace";
-import { visitPurposes } from "@/lib/map-workspace";
 
 export function VisitSchedule({ lead, close }: { lead: string; close: () => void }) {
+  const { data: workflowOptions } = useWorkflowOptions();
+  const visitPurposes = workflowLabels(workflowOptions, "visit_purpose");
   const me = useMe();
   const { data: people = [] } = usePeople();
   const client = useQueryClient();

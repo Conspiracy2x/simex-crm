@@ -1,3 +1,4 @@
+import { SalesProductInput } from "./sales-product-input";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -250,7 +251,7 @@ export function AddSale({
                     ))}
                   </select>
                 </FormField>
-                {(me.isOwner || me.isManager) && (
+                {(me.isAdmin || me.isManager) && (
                   <Button
                     type="button"
                     variant="link"
@@ -260,15 +261,29 @@ export function AddSale({
                     + Create Category
                   </Button>
                 )}
-                <FormField label="Product name or description">
-                  <Input
-                    value={item.product_name}
-                    maxLength={160}
-                    required
-                    pattern=".*\S.*"
-                    onChange={(event) => patch(item.key, { product_name: event.target.value })}
-                  />
-                </FormField>
+                <SalesProductInput
+                  value={item.product_name}
+                  category={item.category_id}
+                  onChange={(product_name) => patch(item.key, { product_name })}
+                  onSelect={(suggestion) => {
+                    const category = availableCategories.find(
+                      (option) => option.id === suggestion.category_id,
+                    );
+                    const allowedUnits = category?.units.length
+                      ? category.units
+                      : (defaults.data ?? []);
+                    patch(item.key, {
+                      product_name: suggestion.name,
+                      category_id: category?.id ?? item.category_id,
+                      unit:
+                        suggestion.unit && allowedUnits.includes(suggestion.unit)
+                          ? suggestion.unit
+                          : allowedUnits.includes(item.unit)
+                            ? item.unit
+                            : "",
+                    });
+                  }}
+                />
                 <div className="grid grid-cols-2 gap-3">
                   <FormField label="Quantity">
                     <Input

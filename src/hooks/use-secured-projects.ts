@@ -45,6 +45,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
         "crm-reporting",
         "crm-last-visits",
         "crm-member-activity",
+        "crm-workflow-options",
       ]) {
         void qc.resetQueries({ queryKey: [key] });
       }
@@ -55,6 +56,9 @@ export function useSecuredProjectsRealtime(orgId: string) {
       .on("broadcast", { event: "changed" }, refresh)
       .on("broadcast", { event: "access_changed" }, reset)
       .on("broadcast", { event: "sales_changed" }, refreshSales)
+      .on("broadcast", { event: "workflow_options_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["crm-workflow-options"] });
+      })
       .on("broadcast", { event: "pipeline_changed" }, () => {
         void qc.invalidateQueries({ queryKey: ["crm-pipeline"] });
       })

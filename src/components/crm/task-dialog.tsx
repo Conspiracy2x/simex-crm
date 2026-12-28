@@ -1,3 +1,5 @@
+import { useMapReporting } from "@/hooks/use-map-reporting";
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -56,7 +58,9 @@ export function TaskDialog({
   useDhakaSchedule?: boolean;
 }) {
   const me = useMe();
+  const { data: workflowOptions } = useWorkflowOptions();
   const qc = useQueryClient();
+  const roster = useMapReporting();
   const { data: people = [] } = usePeople();
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
@@ -90,7 +94,7 @@ export function TaskDialog({
       p.status === "active" &&
       (p.id === me.id ||
         me.isAdmin ||
-        (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id))),
+        (me.isManager && roster.data?.some((member) => member.id === p.id))),
   );
 
   async function submit() {
@@ -149,17 +153,7 @@ export function TaskDialog({
                 className="h-10 w-full rounded-md border bg-background px-2 text-sm"
               >
                 <option value="">Choose a common task</option>
-                {[
-                  "Customer visit",
-                  "Customer follow-up",
-                  "Send quotation",
-                  "Prepare quotation",
-                  "Submit documents",
-                  "Client meeting",
-                  "Site inspection",
-                  "Tender follow-up",
-                  "Phone call",
-                ].map((label) => (
+                {workflowLabels(workflowOptions, "task_type").map((label) => (
                   <option key={label}>{label}</option>
                 ))}
               </select>

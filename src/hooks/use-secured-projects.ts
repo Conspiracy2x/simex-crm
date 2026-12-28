@@ -8,7 +8,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
     let timer: ReturnType<typeof setTimeout>;
     let salesTimer: ReturnType<typeof setTimeout>;
     const recentSalesKey = ["crm-sales", "recent"];
-    const keys = ["leads", "lead", "lead-detail", "secured-projects"];
+    const keys = ["leads", "lead", "lead-detail", "crm-pipeline"];
     const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {

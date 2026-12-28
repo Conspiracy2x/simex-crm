@@ -4,7 +4,6 @@ import { ProductsSold } from "./customer-supplies";
 import { useCustomerLogos } from "@/lib/customer-logos";
 import { CustomerLocations } from "./customer-workspace";
 import { LeadHeading } from "./lead-heading";
-import { LeadLockIn } from "./lead-lock-in";
 import { LeadActionsMenu, type LeadAction } from "./lead-actions-menu";
 import { LeadProgress } from "./lead-progress";
 import { AssetWorkspace } from "./asset-workspace";
@@ -55,14 +54,12 @@ import {
   COLLAB_ROLES,
   LOST_REASONS,
   TRANSFER_REASONS,
-  formatMoney,
   isTaskOverdue,
   leadCode,
   statusMeta,
   errMsg,
 } from "@/lib/crm";
 import { cn } from "@/lib/utils";
-import { securedMoney } from "@/lib/secured-money";
 import {
   ErrorState,
   KV,
@@ -123,12 +120,14 @@ export function LeadDetail({
   compact,
   onClose,
   onShowOnMap,
+  visitLabel,
   onLocateCustomer,
 }: {
   leadId: string;
   compact?: boolean;
   onClose?: () => void;
   onShowOnMap?: (l: Lead) => void;
+  visitLabel?: string | undefined;
   onLocateCustomer?: (lat: number, lng: number) => void;
 }) {
   const { data, isLoading, error } = useLead(leadId);
@@ -152,6 +151,7 @@ export function LeadDetail({
       compact={compact}
       onClose={onClose}
       onShowOnMap={onShowOnMap}
+      visitLabel={visitLabel}
       onLocateCustomer={onLocateCustomer}
     />
   );
@@ -163,6 +163,7 @@ function LeadDetailInner({
   compact,
   onClose,
   onShowOnMap,
+  visitLabel,
   onLocateCustomer,
 }: {
   lead: Lead;
@@ -170,6 +171,7 @@ function LeadDetailInner({
   compact?: boolean | undefined;
   onClose?: (() => void) | undefined;
   onShowOnMap?: ((l: Lead) => void) | undefined;
+  visitLabel?: string | undefined;
   onLocateCustomer?: ((lat: number, lng: number) => void) | undefined;
 }) {
   const me = useMe();
@@ -318,6 +320,9 @@ function LeadDetailInner({
               )}
             </div>
             <div className="mt-1">
+              {visitLabel && (
+                <p className="text-xs text-muted-foreground">Last confirmed visit · {visitLabel}</p>
+              )}
               <LeadHeading
                 showCategory
                 lead={lead}
@@ -447,9 +452,7 @@ function LeadDetailInner({
             canContribute={canContribute}
           />
         </section>
-        <section className="min-w-0 border-b pb-5">
-          <CustomerPipeline lead={lead.id} editable={canContribute} />
-        </section>
+        <section className="min-w-0 border-b pb-5"></section>
         <section
           data-customer-section
           id="visits"
@@ -629,15 +632,16 @@ function LeadDetailInner({
         >
           <h2 id="project-title" className="text-base font-semibold">
             Project information
-          </h2>{" "}
-          {(lead.project_type ||
-            lead.estimated_value != null ||
-            lead.boq_status ||
-            lead.boq_notes) && (
+          </h2>
+          <CustomerPipeline
+            lead={lead.id}
+            editable={canContribute}
+            customer={lead.company_name || lead.name}
+            canEditLead={canEdit}
+          />
+          {(lead.boq_status || lead.boq_notes) && (
             <Section title="Project">
               <dl>
-                <KV label="Project type">{lead.project_type || "—"}</KV>
-                <KV label="Estimated value">{formatMoney(lead.estimated_value)}</KV>
                 <KV label="BOQ status">{lead.boq_status || "—"}</KV>
                 {lead.boq_notes && <KV label="BOQ notes">{lead.boq_notes}</KV>}
               </dl>
@@ -645,18 +649,12 @@ function LeadDetailInner({
           )}
           <details className="group mb-3 rounded-md border px-2.5">
             <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
-              Project progress and lock-in
-              <span className="ml-auto text-muted-foreground">
-                {lead.progress}%
-                {lead.locked_in_value != null
-                  ? ` · ${securedMoney(lead.secured_value_text)} locked in`
-                  : ""}
-              </span>
+              Project progress
+              <span className="ml-auto text-muted-foreground">{lead.progress}%</span>
               <ChevronDown className="size-4 shrink-0 group-open:rotate-180" />
             </summary>
             <div className="pb-2">
               <LeadProgress lead={lead} editable={canEdit} details />
-              <LeadLockIn lead={lead} editable={canEdit} manager={isMgr} />
             </div>
           </details>
         </section>
@@ -989,8 +987,6 @@ function LeadDetailInner({
             <AlertDialogDescription>
               The lead is hidden from everyone and its open tasks are cancelled. History stays in
               the audit log.
-              {lead.locked_in_value != null &&
-                " Deleting this lead removes its locked-in value from the secured business total."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

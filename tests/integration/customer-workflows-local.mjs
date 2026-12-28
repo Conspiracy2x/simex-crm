@@ -1082,6 +1082,99 @@ try {
   `);
   await db.exec(await sql("../../docs/sql/map-workspace-preflight.sql"));
   await db.exec(await sql("../../docs/sql/map-workspace-postflight.sql"));
+  // Add the legacy columns absent from the small workflow test schema.
+  await db.exec(`
+   ALTER TABLE teams ADD COLUMN organization_id uuid DEFAULT '${org}', ADD COLUMN is_active boolean DEFAULT true;
+   ALTER TABLE team_memberships ADD COLUMN is_primary boolean DEFAULT false;
+   ALTER TABLE leads ADD COLUMN estimated_value numeric(16,2), ADD COLUMN project_type text, ADD COLUMN progress integer;
+   ${(await sql("../../supabase/migrations/20261206092157_project_lock_in.sql")).split("ALTER TABLE public.leads")[1].split("CREATE INDEX")[0].replace("  ADD COLUMN locked_in_value", "ALTER TABLE public.leads ADD COLUMN locked_in_value")}
+   CREATE FUNCTION public.change_lead_lock_in(uuid,text,timestamptz,text,text) RETURNS void LANGUAGE sql AS $$SELECT$$;
+   CREATE FUNCTION public.secured_projects(uuid,uuid,uuid,text,date,date,text,integer,boolean,boolean) RETURNS void LANGUAGE sql AS $$SELECT$$;
+   UPDATE leads SET project_type='Legacy',estimated_value=500000,locked_in_value=100,locked_in_at=now(),lock_in_method='manual' WHERE id='${lead}';
+   INSERT INTO team_memberships VALUES ('${org}','${employee}','${team}','member',true),('${org}','${manager}','${team}','manager',false);
+   BEGIN;
+   ${await sql("../../supabase/migrations/20261228092733_unified_customer_projects.sql")}
+   CREATE TRIGGER leads_secure_project_before_write BEFORE INSERT OR UPDATE ON public.leads FOR EACH ROW EXECUTE FUNCTION private.guard_lead_lock_in();
+   COMMIT;
+  `);
+  await actor(dev);
+  assert.equal(
+    (await one("SELECT manager_id FROM crm_map_members() WHERE id=$1", [employee])).manager_id,
+    secondManager,
+  );
+  const migrated = (await call("crm_pipeline", [])).rows[0];
+  assert.equal(migrated.name, "Legacy");
+  const original = migrated.id;
+  const project = {
+    name: "Factory expansion",
+    category_id: "",
+    employee_id: dev,
+    estimated_value: "600000.25",
+    stage: "discussion",
+  };
+  await call("crm_save_opportunity", [original, lead, project]);
+  assert.equal(
+    (await one("SELECT estimated_value FROM leads WHERE id=$1", [lead])).estimated_value,
+    "600000.25",
+  );
+  await assert.rejects(call("crm_save_opportunity", [null, lead, project]), /already exists/);
+  const low = await call("crm_save_opportunity", [
+    null,
+    lead,
+    { ...project, name: "Other work", estimated_value: "500" },
+  ]);
+  const emptyProject = await call("crm_save_opportunity", [
+    null,
+    lead,
+    { ...project, name: "Unpriced", estimated_value: "0" },
+  ]);
+  assert.equal((await call("crm_pipeline", [])).rows[0].id, original);
+  assert(!(await call("crm_pipeline", [])).rows.some((row) => row.id === emptyProject));
+  assert((await call("crm_pipeline", [lead])).rows.some((row) => row.id === emptyProject));
+  assert((await call("crm_pipeline", [])).rows.some((row) => row.id === low));
+  const beforeLink = Number((await call("crm_pipeline", [])).total);
+  await call("crm_link_opportunity_sale", [original, suggestionSale]);
+  await call("crm_link_opportunity_sale", [original, suggestionSale]);
+  assert.equal(Number((await call("crm_pipeline", [])).total), beforeLink - 175);
+  await assert.rejects(call("change_lead_lock_in", [lead, "lock", null, null, null]), {
+    code: "42501",
+  });
+  await call("crm_save_opportunity", [original, lead, { ...project, stage: "cancelled" }]);
+  assert(!(await call("crm_pipeline", [])).rows.some((row) => row.id === original));
+  await actor(outside);
+  assert.equal((await call("crm_pipeline", [lead])).matches, 0);
+  await db.exec(`RESET ROLE; DELETE FROM crm_reporting_managers WHERE employee_id='${employee}';
+    UPDATE leads SET status='lost' WHERE id='${lead}';
+    UPDATE leads SET estimated_value=400,progress=100 WHERE id='${foreign}';`);
+  assert.equal(
+    (await one("SELECT locked_in_value FROM leads WHERE id=$1", [lead])).locked_in_value,
+    "100.00",
+  );
+  assert.equal(
+    (await one("SELECT locked_in_value FROM leads WHERE id=$1", [foreign])).locked_in_value,
+    null,
+  );
+  await actor(dev);
+  assert.equal(
+    (await one("SELECT manager_id FROM crm_map_members() WHERE id=$1", [employee])).manager_id,
+    manager,
+  );
+  await call("crm_set_reporting_manager", [employee, null]);
+  assert.equal(
+    (await one("SELECT manager_id FROM crm_map_members() WHERE id=$1", [employee])).manager_id,
+    null,
+  );
+  await db.exec(
+    `RESET ROLE; DELETE FROM crm_reporting_managers WHERE employee_id='${employee}'; INSERT INTO team_memberships VALUES ('${org}','${secondManager}','${team}','manager',false);`,
+  );
+  await actor(dev);
+  assert.equal(
+    (await one("SELECT manager_id FROM crm_map_members() WHERE id=$1", [employee])).manager_id,
+    null,
+  );
+  console.log(
+    "Unified projects, confirmed conversions, historical locks and reporting precedence passed.",
+  );
   console.log(
     "Release hardening passed: direct directory and lead RLS, explicit shares, manager handoff, scoped product suggestions and archived option visibility.",
   );

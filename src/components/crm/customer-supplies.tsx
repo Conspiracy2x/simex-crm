@@ -183,7 +183,8 @@ export function SalesRecords({
                 .map((item) => (
                   <p key={item.id} className="break-words text-sm">
                     <span className="font-medium">{item.product_name}</span> · {item.category_name}{" "}
-                    · {formatQuantity(item.quantity, item.unit)} · {salesValue(item.value)}
+                    · {formatQuantity(item.quantity, item.unit)} ·{" "}
+                    <span title={securedMoney(item.value, true)}>{salesValue(item.value)}</span>
                   </p>
                 ))}
             </div>
@@ -310,14 +311,21 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <p className="text-lg font-semibold">{salesValue(record.total)}</p>
+          <p className="text-lg font-semibold">
+            {salesValue(record.total)}
+            {record.total && securedMoney(record.total, true) !== salesValue(record.total) && (
+              <small className="block text-sm font-normal">
+                {securedMoney(record.total, true)}
+              </small>
+            )}
+          </p>
           <ul className="divide-y rounded-md border">
             {record.items.map((item) => (
               <li key={item.id} className="min-w-0 break-words p-2 text-sm">
                 <p className="font-medium">{item.product_name}</p>
                 <p>
                   {item.category_name} · {formatQuantity(item.quantity, item.unit)} ·{" "}
-                  {salesValue(item.value)}
+                  <span title={securedMoney(item.value, true)}>{salesValue(item.value)}</span>
                 </p>
                 {itemNotes(item) && <p className="text-muted-foreground">{itemNotes(item)}</p>}
               </li>

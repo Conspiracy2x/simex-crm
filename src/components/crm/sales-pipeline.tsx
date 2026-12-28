@@ -28,9 +28,10 @@ type Opportunity = {
   lead_id: string;
   name: string;
   customer: string;
-  category_id: string;
+  lead_project?: boolean;
+  category_id: string | null;
   additional_categories?: string[];
-  employee_id: string;
+  employee_id: string | null;
   estimated_value: string;
   remaining: string | null;
   task_id?: string | null;
@@ -85,7 +86,10 @@ function OpportunityRow({ row, action }: { row: Opportunity; action: () => void 
           {row.customer} · {stages[row.stage]}
         </span>
       </span>
-      <span className={`${wrap} max-w-[44%] text-right tabular-nums`}>
+      <span
+        title={securedMoney(row.remaining, true)}
+        className={`${wrap} max-w-[44%] text-right tabular-nums`}
+      >
         {row.remaining === null ? "Restricted" : securedMoney(row.remaining)}
       </span>
     </button>
@@ -252,7 +256,17 @@ function PageControls({
   );
 }
 
-export function CustomerPipeline({ lead, editable }: { lead: string; editable: boolean }) {
+export function CustomerPipeline({
+  lead,
+  editable,
+  customer,
+  canEditLead,
+}: {
+  lead: string;
+  editable: boolean;
+  customer: string;
+  canEditLead: boolean;
+}) {
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const data = usePipeline(lead, "", "", page, 25, expanded);
@@ -266,7 +280,7 @@ export function CustomerPipeline({ lead, editable }: { lead: string; editable: b
         if (!event.currentTarget.open) setSelected(null);
       }}
     >
-      <summary className="cursor-pointer text-base font-semibold">Sales Pipeline</summary>
+      <summary className="cursor-pointer text-base font-semibold">Customer projects</summary>
       <div className="mt-2 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {data.isSuccess && (
@@ -276,18 +290,18 @@ export function CustomerPipeline({ lead, editable }: { lead: string; editable: b
           )}
           {editable && (
             <Button variant="outline" size="sm" onClick={() => setSelected("new")}>
-              Add Project Opportunity
+              Add Project
             </Button>
           )}
         </div>
-        {data.isPending && <p className="text-sm text-muted-foreground">Loading opportunities…</p>}
+        {data.isPending && <p className="text-sm text-muted-foreground">Loading projects…</p>}
         {data.isError && (
           <Button variant="ghost" onClick={() => void data.refetch()}>
-            Couldn’t load opportunities · Retry
+            Couldn’t load projects · Retry
           </Button>
         )}
         {data.isSuccess && !data.data.rows.length && (
-          <p className="text-sm text-muted-foreground">No opportunities recorded.</p>
+          <p className="text-sm text-muted-foreground">No projects recorded.</p>
         )}
         <ul className="divide-y">
           {data.data?.rows.map((row) => (
@@ -306,7 +320,8 @@ export function CustomerPipeline({ lead, editable }: { lead: string; editable: b
         <OpportunityEditor
           lead={lead}
           row={selected === "new" ? null : selected}
-          editable={editable}
+          customer={customer}
+          editable={editable && (selected === "new" || !selected.lead_project || canEditLead)}
           close={() => setSelected(null)}
         />
       )}
@@ -315,12 +330,14 @@ export function CustomerPipeline({ lead, editable }: { lead: string; editable: b
 }
 
 function OpportunityEditor({
+  customer,
   lead,
   row,
   editable,
   close,
 }: {
   lead: string;
+  customer: string;
   row: Opportunity | null;
   editable: boolean;
   close: () => void;
@@ -355,11 +372,19 @@ function OpportunityEditor({
       crmRpc("crm_save_opportunity", {
         _id: row?.id ?? null,
         _lead: lead,
-        _data: { ...payload, request_id: requestId },
+        _data: {
+          ...payload,
+          request_id: requestId,
+          estimated_value: payload["estimated_value"] || "0",
+        },
       }),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["crm-pipeline"] });
-      toast.success("Opportunity saved");
+      await Promise.all(
+        ["crm-pipeline", "crm-member-activity", "lead", "leads", "lead-detail"].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
+      toast.success("Project saved");
       close();
     },
     onError: (error) => toast.error(error.message),
@@ -368,7 +393,11 @@ function OpportunityEditor({
     mutationFn: (sale: string) =>
       crmRpc("crm_link_opportunity_sale", { _opportunity: row!.id, _sale: sale }),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["crm-pipeline"] });
+      await Promise.all(
+        ["crm-pipeline", "crm-member-activity", "lead", "leads", "lead-detail"].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
       toast.success("Confirmed sale linked");
       setLinking(false);
     },
@@ -393,9 +422,9 @@ function OpportunityEditor({
   return (
     <Sheet open onOpenChange={(open) => !open && close()}>
       <SheetContent className="overflow-y-auto sm:max-w-md">
-        <SheetTitle>{row ? row.name : "Add Project Opportunity"}</SheetTitle>
+        <SheetTitle>{row ? row.name : "Add Project"}</SheetTitle>
         <SheetDescription>
-          Estimated values are tracked separately from confirmed sales.
+          {customer} · Linked confirmed sales reduce the outstanding estimate.
         </SheetDescription>
         <form onSubmit={save} className="mt-4 grid min-w-0 gap-3 text-sm">
           <fieldset disabled={!editable || mutation.isPending} className="grid min-w-0 gap-3">
@@ -409,11 +438,11 @@ function OpportunityEditor({
                 className={selectClass}
                 name="category_id"
                 defaultValue={row?.category_id ?? ""}
-                required
               >
-                <option value="" disabled>
-                  Select a category
-                </option>
+                <option value="">No category</option>
+                {row?.category_id && !categories.data?.some((c) => c.id === row.category_id) && (
+                  <option value={row.category_id}>Existing category</option>
+                )}
                 {categories.data
                   ?.filter((c) => c.active || c.id === row?.category_id)
                   .map((c) => (
@@ -429,8 +458,10 @@ function OpportunityEditor({
                 name="estimated_value"
                 defaultValue={row?.estimated_value}
                 inputMode="decimal"
-                pattern="[0-9]{1,22}(\.[0-9]{1,2})?"
-                required
+                pattern={
+                  row?.lead_project ? "[0-9]{1,14}(\\.[0-9]{1,2})?" : "[0-9]{1,22}(\\.[0-9]{1,2})?"
+                }
+                placeholder="Optional"
               />
             </label>
             <label className="grid gap-1">
@@ -452,9 +483,15 @@ function OpportunityEditor({
               <select
                 className={selectClass}
                 name="employee_id"
-                defaultValue={row?.employee_id ?? me.id}
+                defaultValue={row ? (row.employee_id ?? "") : me.id}
                 required
               >
+                <option value="" disabled>
+                  Select an employee
+                </option>
+                {row?.employee_id && !eligible.some((p) => p.id === row.employee_id) && (
+                  <option value={row.employee_id}>Existing assignment</option>
+                )}
                 {eligible.map((p) => (
                   <option key={p.id} value={p.id}>
                     {personName(p)}
@@ -531,7 +568,7 @@ function OpportunityEditor({
           </fieldset>
           {editable && (
             <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? "Saving…" : "Save Opportunity"}
+              {mutation.isPending ? "Saving…" : "Save Project"}
             </Button>
           )}
         </form>

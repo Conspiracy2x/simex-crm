@@ -65,7 +65,7 @@ export function MemberMapActivity({
   });
   const counts = summary.data;
   return (
-    <div className="space-y-3 border-t pt-2 text-xs">
+    <div className="space-y-4 border-t pt-4 text-sm">
       <label className="grid gap-1 font-medium">
         Performance period
         <select
@@ -96,7 +96,7 @@ export function MemberMapActivity({
         </div>
       )}
       {counts && (
-        <dl className="grid grid-cols-2 gap-2">
+        <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
           {[
             ["Created leads", counts.created],
             ["Assigned leads", counts.assigned],
@@ -111,7 +111,7 @@ export function MemberMapActivity({
           ].map(([label, value]) => (
             <div key={label} className="min-w-0 [overflow-wrap:anywhere]">
               <dt className="text-muted-foreground">{label}</dt>
-              <dd className="font-medium">{value}</dd>
+              <dd className="text-base font-medium tabular-nums">{value}</dd>
             </div>
           ))}
         </dl>

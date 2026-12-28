@@ -22,7 +22,6 @@ import { CompanyCategoryManager } from "@/components/crm/company-category-manage
 import { useCompanyCategories } from "@/hooks/use-company-categories";
 import { categoryIcon, categoryKey, UNCATEGORIZED } from "@/lib/company-categories";
 import {
-  activeLock,
   hasMapPosition,
   mapLeadPredicate,
   toggleChoice,
@@ -66,7 +65,6 @@ import {
   Crosshair,
   Expand,
   SlidersHorizontal,
-  LockKeyhole,
   ListFilter,
   List,
   Settings2,
@@ -121,7 +119,6 @@ import {
   type CustomerLocation,
 } from "@/lib/customer-workflows";
 import { useTrackingSettings } from "@/hooks/use-location-sharing";
-import { LockedInIndicator } from "@/components/crm/lead-lock-in";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadFormDialog } from "@/components/crm/lead-form";
@@ -168,7 +165,7 @@ const TILE_STYLES = [
 ] as const;
 
 type Panel =
-  | { kind: "lead"; id: string; source?: "search" | "recent" }
+  | { kind: "lead"; id: string; source?: "search" | "recent"; markerId?: string }
   | { kind: "employee"; id: string }
   | { kind: "territory"; id: string }
   | null;
@@ -207,10 +204,15 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   useEffect(() => {
     const viewport = mapViewport.current;
     const attribution = viewport?.querySelector(".leaflet-control-attribution");
+    const searchBar = viewport?.querySelector(".map-search-row");
     const toolbar = viewport?.querySelector(".map-toolbar-surface");
     if (!mapReady || !viewport || !attribution || !toolbar) return;
     // Custom map credits and a scrolling toolbar can change the space the bottom overlays need.
     const update = () => {
+      viewport.style.setProperty(
+        "--map-search-height",
+        (searchBar?.getBoundingClientRect().height ?? 40) + "px",
+      );
       viewport.style.setProperty(
         "--map-attribution-width",
         `${Math.ceil(attribution.getBoundingClientRect().width)}px`,
@@ -231,6 +233,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     const observer = new ResizeObserver(update);
     observer.observe(attribution);
     observer.observe(toolbar);
+    if (searchBar) observer.observe(searchBar);
     update();
     return () => {
       observer.disconnect();
@@ -256,7 +259,8 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const bottomProfiles = scopedProfiles.filter(
     (person) =>
       (person.role === "admin" || person.role === "employee") &&
-      (!managerFilter || reporting.get(person.id) === managerFilter),
+      (!managerFilter ||
+        (person.role === "employee" && reporting.get(person.id) === managerFilter)),
   );
 
   const teamsById = useMemo(
@@ -628,10 +632,10 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const mapLeads = useMemo(() => {
     const base = (lead: (typeof leads)[number]) => ({
       name: lead.company_name?.trim() || lead.name,
+      visitAt: visitTimes.get(lead.id),
       lastVisit: lastVisits.data ? visitRecency(visitTimes.get(lead.id), visitDay) : undefined,
       status: lead.status,
       priority: lead.priority,
-      lockedIn: activeLock(lead),
       category: lead.company_category_id
         ? categoryMetadata.get(lead.company_category_id)?.name
         : "Uncategorized",
@@ -649,6 +653,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             ...base(lead),
             id: location.id,
             customerId: lead.id,
+            visitAt: visitTimes.get(location.id),
             lastVisit: lastVisits.data
               ? visitRecency(visitTimes.get(location.id), visitDay)
               : undefined,
@@ -813,6 +818,9 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   }, [employeeToLocate]);
 
   function openEmployee(id: string) {
+    if (me.isAdmin && managers.some((p) => p.id === id)) setManagerFilter(id);
+    setMobileControlsOpen(false);
+    setSelectedRecord(null);
     setOpenCategory(null);
     if (search.lead) void navigate({ search: {}, replace: true });
     setPanel({ kind: "employee", id });
@@ -898,7 +906,10 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     const already = selectedRecord?.kind === openCategory && selectedRecord.id === id;
     setSelectedRecord(already ? null : { kind: openCategory, id });
     if (already) return;
-    if (openCategory === "employees" || openCategory === "managers") return;
+    if (openCategory === "managers" || openCategory === "employees") {
+      openEmployee(id);
+      return;
+    }
     if (openCategory === "territories") {
       const t = terrQ.data?.find((x) => x.id === id);
       if (t) {
@@ -955,10 +966,10 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     org?.settings?.map_center_lng ?? 90.4125,
   ];
 
-  function openLead(id: string, source?: "search" | "recent") {
+  function openLead(id: string, source?: "search" | "recent", markerId = id) {
     closeTravelHistory();
     setWorkspaceOpen(false);
-    setPanel({ kind: "lead", id, ...(source ? { source } : {}) });
+    setPanel({ kind: "lead", id, markerId, ...(source ? { source } : {}) });
     if (source === "search") updateFilters({ q: "" });
     void navigate({ search: { lead: id }, replace: true });
   }
@@ -970,7 +981,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     void qc.invalidateQueries({ queryKey: ["leads"] });
     void qc.invalidateQueries({ queryKey: ["people"] });
     void qc.invalidateQueries({ queryKey: ["teams"] });
-    void qc.invalidateQueries({ queryKey: ["secured-projects"] });
+    void qc.invalidateQueries({ queryKey: ["crm-pipeline"] });
     void qc.invalidateQueries({ queryKey: ["territories"] });
     void qc.invalidateQueries({ queryKey: ["locations"] });
     void qc.invalidateQueries({ queryKey: ["map-activities"] });
@@ -1097,6 +1108,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   }
   function openWorkspace(next: string) {
     setMobileControlsOpen(false);
+    setSelectedRecord(null);
     setOpenCategory(null);
     setTab(next);
     setWorkspaceOpen(true);
@@ -1111,9 +1123,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   function toggleCompanyCategory(id: string) {
     updateFilters({ categories: toggleChoice(filters.categories, id) });
   }
-  function toggleLockedProjects() {
-    updateFilters({ lockIn: filters.lockIn === "locked" ? undefined : "locked" });
-  }
+
   const teamOptions = activeTeams.map((team) => {
     const color = /^#[0-9a-f]{6}$/i.test(team.color) ? team.color : undefined;
     return {
@@ -1207,7 +1217,6 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                     <div>
                       <LeadHeading showCategory lead={l} logo={logos.data?.[l.id] ?? null} />
-                      <LockedInIndicator lead={l} showValue={false} />
                     </div>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                       {leadCode(l.lead_number)}
@@ -1421,6 +1430,18 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       <LeadDetail
         key={panel.id}
         leadId={panel.id}
+        visitLabel={
+          lastVisits.data
+            ? [
+                visitRecency(visitTimes.get(panel.markerId ?? panel.id), locationNow),
+                visitTimes.has(panel.markerId ?? panel.id)
+                  ? dhakaTime(visitTimes.get(panel.markerId ?? panel.id)!, true)
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : undefined
+        }
         compact
         onClose={closePanel}
         onLocateCustomer={(lat, lng) => {
@@ -1488,7 +1509,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                 activities={activities}
                 layers={layers}
                 mode={mode}
-                onLeadClick={openLead}
+                onLeadClick={(id, marker) => openLead(id, undefined, marker)}
                 onTerritoryClick={(id) => setPanel({ kind: "territory", id })}
                 onEmployeeClick={(id) => {
                   closeTravelHistory();
@@ -1544,25 +1565,15 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   aria-label="Managers"
                   className="map-manager-profiles hidden min-w-0 items-center gap-1 map-wide:flex"
                 >
-                  {managers.slice(0, 3).map((person) => (
+                  {managers.map((person) => (
                     <MapProfileButton
                       key={person.id}
                       person={person}
                       active={employees.some((member) => member.id === person.id && !member.stale)}
-                      size="size-12"
+                      size="size-10"
                       onClick={() => openEmployee(person.id)}
                     />
                   ))}
-                  {managers.length > 3 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label="View all managers"
-                      onClick={() => setOpenCategory("managers")}
-                    >
-                      +{managers.length - 3}
-                    </Button>
-                  )}
                 </div>
               )}
             </div>
@@ -1744,16 +1755,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                     active={onlyMyLeads}
                     onClick={() => selectAssignments("ownerIds", onlyMyLeads ? [] : [me.id])}
                   />
-                  <MapButton
-                    label="Locked-in projects"
-                    icon={<LockKeyhole />}
-                    active={filters.lockIn === "locked"}
-                    onClick={() =>
-                      updateFilters({
-                        lockIn: filters.lockIn === "locked" ? undefined : "locked",
-                      })
-                    }
-                  />
+
                   <MapMenu
                     side="top"
                     label="Business filters"
@@ -1777,54 +1779,34 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                     </div>
                   </MapMenu>
                 </div>
-                <div
-                  className={cn("shrink-0 items-center gap-2", openCategory ? "hidden" : "flex")}
-                >
+                <div className="map-people-wrap flex min-w-0 flex-wrap items-center gap-2">
                   <MapIconRail
                     label="Teams"
                     tooltipSide="top"
                     horizontal
-                    items={teamOptions.slice(0, 3)}
+                    items={teamOptions}
                     selected={filters.teamIds ?? []}
                     onToggle={(id) =>
                       selectAssignments("teamIds", toggleChoice(filters.teamIds, id))
                     }
                   />
-                  {teamOptions.length > 3 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openWorkspace("filters")}
-                      aria-label="View all teams"
-                    >
-                      +{teamOptions.length - 3}
-                    </Button>
-                  )}
+
                   <div
                     aria-label="Employee profiles"
                     className="map-bottom-profiles hidden items-center gap-1 border-l pl-2 map-wide:flex"
                   >
-                    {bottomProfiles.slice(0, 3).map((person) => (
+                    {bottomProfiles.map((person) => (
                       <MapProfileButton
                         key={person.id}
                         person={person}
                         active={employees.some(
                           (member) => member.id === person.id && !member.stale,
                         )}
-                        size="size-11"
+                        size="size-10"
                         onClick={() => openEmployee(person.id)}
                       />
                     ))}
-                    {bottomProfiles.length > 3 && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label="View all employees"
-                        onClick={() => setOpenCategory("employees")}
-                      >
-                        +{bottomProfiles.length - 3}
-                      </Button>
-                    )}
+
                     {managerFilter && (
                       <Button size="sm" variant="ghost" onClick={() => setManagerFilter(null)}>
                         All employees
@@ -1846,7 +1828,10 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               onOpenHistory={() => openTravelHistory(panel.id)}
               onLocate={() => locateEmployee(panel.id, true)}
               reportingManager={peopleById.get(reporting.get(panel.id) ?? "")}
-              reports={scopedProfiles.filter((person) => reporting.get(person.id) === panel.id)}
+              liveMembers={new Set(employees.filter((p) => !p.stale).map((p) => p.id))}
+              reports={scopedProfiles.filter(
+                (person) => person.role === "employee" && reporting.get(person.id) === panel.id,
+              )}
               onProfile={openEmployee}
               onLead={(id) => openLead(id, "recent")}
               onFilterReports={
@@ -2036,7 +2021,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                     variant="outline"
                     onClick={() => {
                       setMobileControlsOpen(false);
-                      setOpenCategory("managers");
+                      browseMembers("managers");
                     }}
                   >
                     Managers
@@ -2047,11 +2032,16 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   variant="outline"
                   onClick={() => {
                     setMobileControlsOpen(false);
-                    setOpenCategory("employees");
+                    browseMembers("employees");
                   }}
                 >
                   Employee directory
                 </Button>
+                {managerFilter && (
+                  <Button variant="outline" onClick={() => setManagerFilter(null)}>
+                    All employees
+                  </Button>
+                )}
                 <Button
                   variant={onlyMyLeads ? "secondary" : "outline"}
                   aria-pressed={onlyMyLeads}
@@ -2060,14 +2050,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                 >
                   <UserCheck /> My leads
                 </Button>
-                <Button
-                  variant={filters.lockIn === "locked" ? "secondary" : "outline"}
-                  aria-pressed={filters.lockIn === "locked"}
-                  className="min-h-11 min-w-0 justify-start px-2 text-xs"
-                  onClick={toggleLockedProjects}
-                >
-                  <LockKeyhole /> Locked-in projects
-                </Button>
+
                 <Button
                   variant="outline"
                   className="min-h-11 min-w-0 justify-start px-2 text-xs"
@@ -2175,7 +2158,7 @@ function MapProfileButton({
       title={name}
       aria-label={name}
       onClick={onClick}
-      className="grid w-14 shrink-0 justify-items-center gap-0.5 rounded-md px-0.5 py-1 text-center hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      className="map-person grid min-w-0 justify-items-center gap-0.5 rounded-md px-1 py-0.5 text-center hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="relative">
         <PersonAvatar person={person} className={size} />
@@ -2186,7 +2169,9 @@ function MapProfileButton({
           />
         )}
       </span>
-      <span className="block w-full truncate text-[10px] leading-tight">{name}</span>
+      <span className="block max-w-full truncate rounded bg-card px-1 text-xs leading-4 text-card-foreground">
+        {name}
+      </span>
     </button>
   );
 }
@@ -2199,6 +2184,7 @@ function EmployeePanel({
   canViewHistory,
   onOpenHistory,
   onLocate,
+  liveMembers,
   reportingManager,
   reports,
   onProfile,
@@ -2212,6 +2198,7 @@ function EmployeePanel({
   canViewHistory: boolean;
   onOpenHistory: () => void;
   onLocate: () => void;
+  liveMembers: Set<string>;
   reportingManager: Person | undefined;
   reports: Person[];
   onProfile: (id: string) => void;
@@ -2219,8 +2206,9 @@ function EmployeePanel({
   onFilterReports: (() => void) | undefined;
 }) {
   const { data: schedule } = useTrackingSettings();
+  const me = useMe();
   const today = useQuery({
-    queryKey: ["locations", "today", person.id],
+    queryKey: ["locations", "today", me.id, person.id],
     enabled: person.location_sharing && !!schedule && inTrackingHours(schedule),
     queryFn: () =>
       crmRpc<{ motion: string | null; diagnostic: string | null }>("crm_employee_location_today", {
@@ -2249,12 +2237,12 @@ function EmployeePanel({
   return (
     <section
       aria-label="Employee location details"
-      className="absolute bottom-14 left-14 right-14 z-30 max-h-[60%] space-y-2 overflow-auto rounded-xl border bg-card p-3 shadow-panel md:right-auto md:w-96"
+      className="map-person-panel absolute z-30 space-y-4 overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 shadow-panel [overflow-wrap:anywhere]"
     >
       <div className="flex items-start gap-2">
-        <PersonAvatar person={person} className="size-9 shrink-0" />
+        <PersonAvatar person={person} className="size-14 shrink-0" />
         <div className="min-w-0 flex-1">
-          <h2 className="break-words text-sm font-semibold">{personName(person)}</h2>
+          <h2 className="break-words text-lg font-medium">{personName(person)}</h2>
           <p className="break-words text-xs text-muted-foreground">
             {person.role ?? "Member"} · {teamName ?? "No team"}
           </p>
@@ -2299,27 +2287,44 @@ function EmployeePanel({
           {motion === "possibly_moving" && <KV label="Movement">Possibly moving</KV>}
         </dl>
       )}
+      {(me.isAdmin || me.isManager) && (
+        <Button asChild variant="link" size="sm">
+          <Link to="/employees/$userId" params={{ userId: person.id }}>
+            Open full profile
+          </Link>
+        </Button>
+      )}
       {person.role === "employee" && <ReportingManager employee={person.id} />}
       {loc && (
         <Button variant="outline" size="sm" onClick={onLocate}>
           View on Map
         </Button>
       )}
-      {person.role === "manager" && (
+      {person.role === "manager" && reports.length > 0 && (
         <div className="space-y-1 border-t pt-2">
           <h3 className="text-sm font-medium">Team Members</h3>
-          {reports.length === 0 && (
-            <p className="text-xs text-muted-foreground">No explicit reports assigned.</p>
-          )}
+
           <div className="flex flex-wrap">
             {reports.map((report) => (
-              <MapProfileButton
+              <button
+                type="button"
                 key={report.id}
-                person={report}
-                active={false}
-                size="size-9"
+                className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-accent"
                 onClick={() => onProfile(report.id)}
-              />
+              >
+                <PersonAvatar person={report} className="size-10 shrink-0" />
+                <span className="min-w-0 text-sm">
+                  {personName(report)}
+                  <span className="block text-xs text-muted-foreground">
+                    Employee ·{" "}
+                    {liveMembers.has(report.id)
+                      ? "Live"
+                      : report.location_sharing
+                        ? "No live location"
+                        : "Sharing disabled"}
+                  </span>
+                </span>
+              </button>
             ))}
           </div>
           {reports.length > 0 && onFilterReports && (

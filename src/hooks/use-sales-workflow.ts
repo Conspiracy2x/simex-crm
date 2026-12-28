@@ -12,9 +12,13 @@ export function useWorkflowMutation() {
     try {
       const data = await crmRpc<T>(name, args);
       await Promise.all(
-        ["crm-sales", "crm-company-sales", "crm-categories"].map((key) =>
-          qc.invalidateQueries({ queryKey: [key] }),
-        ),
+        [
+          "crm-sales",
+          "crm-company-sales",
+          "crm-pipeline",
+          "crm-member-activity",
+          "crm-categories",
+        ].map((key) => qc.invalidateQueries({ queryKey: [key] })),
       );
       done?.(data);
       toast.success("Saved");

@@ -204,7 +204,6 @@ function LeadsLog() {
     ["New Leads", data?.created, CirclePlus],
     ["Updated Leads", data?.updated, ClipboardPenLine],
     ["Deleted Leads", data?.deleted, Trash2],
-    ["Currently Locked-In Projects", data?.locked, Lock],
   ] as const;
   const categoryLabel = (key: string) => leadsLogCategories[key as keyof typeof leadsLogCategories];
   const chips: [keyof Filters, string][] = [
@@ -249,10 +248,7 @@ function LeadsLog() {
         }
       />
       <PageBody className="space-y-4">
-        <dl
-          aria-label="Activity summary"
-          className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5"
-        >
+        <dl aria-label="Activity summary" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {counters.map(([name, count, Icon]) => (
             <div key={name} className="min-w-0 rounded-xl border bg-card p-3 sm:p-4">
               <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground">

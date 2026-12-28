@@ -19,9 +19,14 @@ export function ReportingManager({ employee }: { employee: string }) {
       }),
     onSuccess: async () => {
       await Promise.all(
-        ["crm-reporting", "map-tasks", "locations", "crm-visits", "crm-last-visits"].map((key) =>
-          client.invalidateQueries({ queryKey: [key] }),
-        ),
+        [
+          "crm-reporting",
+          "crm-member-activity",
+          "map-tasks",
+          "locations",
+          "crm-visits",
+          "crm-last-visits",
+        ].map((key) => client.invalidateQueries({ queryKey: [key] })),
       );
       toast.success("Reporting manager saved");
     },
@@ -49,6 +54,9 @@ export function ReportingManager({ employee }: { employee: string }) {
             </option>
           ))}
       </select>
+      {!assignment.has_assignment && assignment.manager_id && (
+        <span className="text-muted-foreground">From primary team membership</span>
+      )}
     </label>
   );
 }

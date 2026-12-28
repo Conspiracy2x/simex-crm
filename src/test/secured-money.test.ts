@@ -4,12 +4,12 @@ import { bdtMinorUnits, formatSecuredBdt, securedMoney } from "@/lib/secured-mon
 describe("secured business value formatting", () => {
   it("preserves exact minor units beyond floating point precision", () => {
     expect(bdtMinorUnits("1000000000000000.01")).toBe(100000000000000001n);
-    expect(securedMoney("1000000000000000.01")).toMatch(/\.01$/);
+    expect(securedMoney("1000000000000000.01", true)).toMatch(/\.01$/);
   });
 
   it("uses South Asian grouping on BDT totals", () => {
-    expect(securedMoney("24500000.00")).toBe("৳ 2,45,00,000");
-    expect(formatSecuredBdt(-1205n)).toBe("−৳ 12.05");
+    expect(securedMoney("24500000.00")).toBe("৳2.45 Cr");
+    expect(formatSecuredBdt(-1205n)).toBe("−৳12.05");
   });
 
   it("rejects invalid monetary formats", () => {

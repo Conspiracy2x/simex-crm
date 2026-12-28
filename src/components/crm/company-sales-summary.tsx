@@ -52,17 +52,18 @@ export function CompanySalesSummary() {
             key={key}
             type="button"
             onClick={() => (period ? setDetails(period) : void query.refetch())}
+            title={securedMoney(period?.total, true)}
             disabled={!period && query.isFetching}
             aria-label={period ? `${label}, ${value}, View sales details` : `${label}, ${value}`}
-            className="map-dashboard-surface map-sales-card pointer-events-auto grid min-w-0 grid-cols-1 grid-rows-[auto_1fr_auto] gap-1 px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring map-wide:px-2.5"
+            className="map-dashboard-surface map-sales-card pointer-events-auto grid min-w-0 grid-cols-1 grid-rows-[auto_1fr_auto] gap-1 px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring map-wide:px-1.5"
           >
             <span className="min-w-0 text-[10px] font-medium leading-tight text-muted-foreground [overflow-wrap:anywhere] map-wide:text-[11px]">
               {label}
             </span>
             <strong
-              className={`min-w-0 self-start text-[clamp(.73rem,3.2vw,.9rem)] font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] map-wide:text-sm ${key === "total" ? "text-primary" : ""}`}
+              className={`min-w-0 self-start text-[clamp(.73rem,3.2vw,.9rem)] font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] map-wide:text-[13px] ${key === "total" ? "text-primary" : ""}`}
             >
-              {period ? value.replace(" ", "\u202f") : value}
+              {value}
             </strong>
             <span className="min-w-0 text-[10px] leading-tight text-muted-foreground [overflow-wrap:anywhere]">
               {period

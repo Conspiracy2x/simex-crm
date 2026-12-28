@@ -1,6 +1,7 @@
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMeMaybe } from "@/hooks/use-me";
+import { profileAvatarOptions, visibleProfileAvatar } from "@/hooks/use-profile-avatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { initials } from "@/lib/crm";
@@ -20,30 +21,27 @@ export function PersonAvatar({
   className?: string;
   fallbackClassName?: string;
 }) {
+  const me = useMeMaybe();
+  const client = useQueryClient();
   const path = person?.avatar_path;
-  const q = useQuery({
-    queryKey: ["avatar", path],
-    enabled: !!path,
-    staleTime: 10 * 60000,
-    queryFn: async () => {
-      if (!path) return null;
-      // Download with the signed-in session (checked by storage rules each time)
-      // instead of issuing a reusable signed link.
-      const { data, error } = await supabase.storage.from("profile-pictures").download(path);
-      if (error) throw error;
-      return URL.createObjectURL(data);
-    },
-  });
-  useEffect(() => {
-    const u = q.data;
-    return () => {
-      if (u) setTimeout(() => URL.revokeObjectURL(u), 60000);
-    };
-  }, [q.data]);
-  const url = q.data ?? person?.avatar_url;
+  const q = useQuery(profileAvatarOptions(me?.id ?? null, path));
+  const url = visibleProfileAvatar(path, person?.avatar_url, q);
+  const failed = useRef<string | undefined>(undefined);
+  function recover(status: string) {
+    if (status === "loaded") failed.current = undefined;
+    if (status !== "error" || !url || failed.current === url) return;
+    failed.current = url;
+    if (path) void q.refetch();
+    else {
+      // Legacy URLs have no stored path to refresh; ask the authorized directory
+      // for any replacement and leave the initials visible if none exists.
+      void client.invalidateQueries({ queryKey: ["people"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
+    }
+  }
   return (
     <Avatar className={`shrink-0 ${className}`}>
-      {url && <AvatarImage src={url} alt={personName(person)} />}
+      {url && <AvatarImage src={url} alt={personName(person)} onLoadingStatusChange={recover} />}
       <AvatarFallback className={cn("text-xs", fallbackClassName)}>
         {initials(person?.full_name, "U")}
       </AvatarFallback>

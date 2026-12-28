@@ -1132,6 +1132,49 @@ try {
   assert(!(await call("crm_pipeline", [])).rows.some((row) => row.id === emptyProject));
   assert((await call("crm_pipeline", [lead])).rows.some((row) => row.id === emptyProject));
   assert((await call("crm_pipeline", [])).rows.some((row) => row.id === low));
+  // The map requests three rows, but its summary must include every active project.
+  const initial = await call("crm_pipeline", [null, "", null, 0, 3]);
+  assert(initial.count >= 2);
+  assert.equal(initial.rows[0].id, original);
+  const extraProjects = [];
+  for (const value of [3000, 2000, 1000]) {
+    extraProjects.push(
+      await call("crm_save_opportunity", [
+        null,
+        lead,
+        { ...project, name: `Ranked project ${value}`, estimated_value: String(value) },
+      ]),
+    );
+    const all = await call("crm_pipeline", []);
+    const top = await call("crm_pipeline", [null, "", null, 0, 3]);
+    assert.equal(top.count, all.count);
+    assert.equal(top.total, all.total);
+    assert.deepEqual(
+      top.rows.map((row) => row.id),
+      all.rows.slice(0, 3).map((row) => row.id),
+    );
+  }
+  const top = await call("crm_pipeline", [null, "", null, 0, 3]);
+  assert.equal(top.rows.length, 3);
+  assert.equal(top.count, initial.count + extraProjects.length);
+  assert.equal(top.rows[0].id, original);
+  assert(
+    top.rows.every(
+      (row, index) => !index || Number(top.rows[index - 1].remaining) >= Number(row.remaining),
+    ),
+  );
+  assert.equal(Number(top.total), Number(initial.total) + 6000);
+  for (const id of extraProjects) {
+    await call("crm_save_opportunity", [
+      id,
+      lead,
+      {
+        ...project,
+        name: `Closed project ${id}`,
+        stage: "cancelled",
+      },
+    ]);
+  }
   const beforeLink = Number((await call("crm_pipeline", [])).total);
   await call("crm_link_opportunity_sale", [original, suggestionSale]);
   await call("crm_link_opportunity_sale", [original, suggestionSale]);

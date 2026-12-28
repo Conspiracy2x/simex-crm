@@ -1,3 +1,6 @@
+import { CustomerLogo } from "@/components/crm/customer-logo";
+import { useCustomerLogos } from "@/lib/customer-logos";
+import { useLead } from "@/hooks/use-leads";
 import { useMapReporting } from "@/hooks/use-map-reporting";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -73,14 +76,25 @@ function usePipeline(
   });
 }
 
-function OpportunityRow({ row, action }: { row: Opportunity; action: () => void }) {
+function OpportunityRow({
+  row,
+  action,
+  logoPath,
+  showLogo = false,
+}: {
+  row: Opportunity;
+  action: () => void;
+  logoPath?: string | null;
+  showLogo?: boolean;
+}) {
   return (
     <button
       type="button"
       onClick={action}
       className="flex w-full min-w-0 items-start justify-between gap-2 rounded-md px-1.5 py-2 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className={wrap}>
+      {showLogo && <CustomerLogo name={row.customer} path={logoPath ?? null} className="size-7" />}
+      <span className={`${wrap} flex-1`}>
         <span className="block font-medium">{row.name}</span>
         <span className="block text-muted-foreground">
           {row.customer} · {stages[row.stage]}
@@ -97,9 +111,11 @@ function OpportunityRow({ row, action }: { row: Opportunity; action: () => void 
 }
 
 export function MapPipeline({ onLead }: { onLead: (lead: string) => void }) {
-  const summary = usePipeline(null, "", "", 0, 1);
+  const summary = usePipeline(null, "", "", 0, 3);
   const [open, setOpen] = useState(false);
-  const top = summary.data?.rows[0];
+  const [selected, setSelected] = useState<Opportunity | null>(null);
+  const top = summary.data?.rows ?? [];
+  const logos = useCustomerLogos(top.map((row) => row.lead_id));
   return (
     <>
       <section
@@ -131,16 +147,41 @@ export function MapPipeline({ onLead }: { onLead: (lead: string) => void }) {
             <p className="text-xs text-muted-foreground">
               {summary.data.count} active {summary.data.count === 1 ? "project" : "projects"}
             </p>
-            {top && <OpportunityRow row={top} action={() => onLead(top.lead_id)} />}
+            {top.length ? (
+              <ul className="min-w-0 divide-y">
+                {top.map((row) => (
+                  <li key={row.id} className="min-w-0">
+                    <OpportunityRow
+                      row={row}
+                      logoPath={logos.data?.[row.lead_id] ?? null}
+                      showLogo
+                      action={() => setSelected(row)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-1 text-xs text-muted-foreground">No active projects.</p>
+            )}
           </>
         )}
       </section>
       {open && (
         <PipelineList
           onClose={() => setOpen(false)}
-          onLead={(id) => {
+          onProject={(row) => {
             setOpen(false);
-            onLead(id);
+            setSelected(row);
+          }}
+        />
+      )}
+      {selected && (
+        <MapProjectDetails
+          row={selected}
+          close={() => setSelected(null)}
+          onLead={() => {
+            setSelected(null);
+            onLead(selected.lead_id);
           }}
         />
       )}
@@ -148,12 +189,48 @@ export function MapPipeline({ onLead }: { onLead: (lead: string) => void }) {
   );
 }
 
-function PipelineList({
-  onClose,
+function MapProjectDetails({
+  row,
+  close,
   onLead,
 }: {
+  row: Opportunity;
+  close: () => void;
+  onLead: () => void;
+}) {
+  const lead = useLead(row.lead_id);
+  const access = lead.data?.access;
+  if (lead.isError || !lead.data?.lead || !access) {
+    return (
+      <Sheet open onOpenChange={(open) => !open && close()}>
+        <SheetContent>
+          <SheetTitle>Project details</SheetTitle>
+          <SheetDescription>
+            {lead.isPending ? "Loading project…" : "Customer unavailable or access restricted."}
+          </SheetDescription>
+        </SheetContent>
+      </Sheet>
+    );
+  }
+  const canEdit = ["admin", "manager", "owner", "creator", "editor"].includes(access);
+  return (
+    <OpportunityEditor
+      lead={row.lead_id}
+      row={row}
+      customer={row.customer}
+      editable={canEdit || (!row.lead_project && access === "contributor")}
+      close={close}
+      onLead={onLead}
+    />
+  );
+}
+
+function PipelineList({
+  onClose,
+  onProject,
+}: {
   onClose: () => void;
-  onLead: (lead: string) => void;
+  onProject: (row: Opportunity) => void;
 }) {
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
@@ -219,7 +296,7 @@ function PipelineList({
         <ul className="mt-2 divide-y">
           {query.data?.rows.map((row) => (
             <li key={row.id}>
-              <OpportunityRow row={row} action={() => onLead(row.lead_id)} />
+              <OpportunityRow row={row} action={() => onProject(row)} />
             </li>
           ))}
         </ul>
@@ -335,12 +412,14 @@ function OpportunityEditor({
   row,
   editable,
   close,
+  onLead,
 }: {
   lead: string;
   customer: string;
   row: Opportunity | null;
   editable: boolean;
   close: () => void;
+  onLead?: () => void;
 }) {
   const me = useMe();
   const { data: people = [] } = usePeople();
@@ -426,6 +505,11 @@ function OpportunityEditor({
         <SheetDescription>
           {customer} · Linked confirmed sales reduce the outstanding estimate.
         </SheetDescription>
+        {onLead && (
+          <Button variant="link" className="mt-2 px-0" onClick={onLead}>
+            View Customer
+          </Button>
+        )}
         <form onSubmit={save} className="mt-4 grid min-w-0 gap-3 text-sm">
           <fieldset disabled={!editable || mutation.isPending} className="grid min-w-0 gap-3">
             <label className="grid gap-1">

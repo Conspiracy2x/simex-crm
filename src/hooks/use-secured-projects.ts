@@ -38,6 +38,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
       for (const key of [
         "me",
         "people",
+        "profile-avatar",
         "teams",
         "company-categories",
         "map-tasks",

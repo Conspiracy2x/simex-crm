@@ -1,3 +1,4 @@
+import { profileAvatarOptions, visibleProfileAvatar } from "@/hooks/use-profile-avatar";
 import { MemberMapActivity, ReportingTeamActivity } from "@/components/crm/member-map-activity";
 import { CustomerVisits } from "@/components/crm/customer-workspace";
 import { ReportingManager } from "@/components/crm/reporting-manager";
@@ -717,22 +718,14 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     ),
   ];
   const markerAvatars = useQueries({
-    queries: avatarPaths.map((path) => ({
-      queryKey: ["map-employee-avatar", path],
-      staleTime: 10 * 60_000,
-      queryFn: async () => {
-        const { data, error } = await supabase.storage.from("profile-pictures").download(path);
-        if (error) throw error;
-        return new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(data);
-        });
-      },
-    })),
+    queries: avatarPaths.map((path) => profileAvatarOptions(me.id, path)),
     combine: (results) =>
-      Object.fromEntries(avatarPaths.map((path, index) => [path, results[index]?.data])),
+      Object.fromEntries(
+        avatarPaths.map((path, index) => [
+          path,
+          visibleProfileAvatar(path, undefined, results[index]),
+        ]),
+      ),
   });
   const employees = useMemo(
     () =>
@@ -743,7 +736,9 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
           id: l.user_id,
           name: personName(p),
           initials: initials(p?.full_name),
-          avatarUrl: markerAvatars[p?.avatar_path ?? ""] ?? p?.avatar_url ?? null,
+          avatarUrl: p?.avatar_path
+            ? (markerAvatars[p.avatar_path] ?? null)
+            : (p?.avatar_url ?? null),
           lat: l.latitude,
           lng: l.longitude,
           stale: locationNow - new Date(l.recorded_at).getTime() > staleMin * 60_000,

@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { crmRpc } from "@/lib/customer-workflows";
 import { getPosition as getPos } from "@/lib/geolocation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -356,7 +358,17 @@ export function CollaboratorDialog({
   onOpenChange: (o: boolean) => void;
   existing: string[];
 }) {
-  const { data: people = [] } = usePeople();
+  const me = useMe();
+  const candidates = useQuery({
+    queryKey: ["lead", lead.id, "collaboration-candidates", me.id],
+    enabled: open,
+    queryFn: ({ signal }) =>
+      crmRpc<{ id: string; full_name: string }[]>(
+        "crm_collaboration_candidates",
+        { _lead: lead.id },
+        signal,
+      ),
+  });
   const invalidate = useInvalidateLead();
   const [user, setUser] = useState<string | null>(null);
   const [role, setRole] = useState<CollaboratorRole>("viewer");
@@ -367,13 +379,7 @@ export function CollaboratorDialog({
       setRole("viewer");
     }
   }, [open]);
-  const eligible = people.filter(
-    (p) =>
-      p.status === "active" &&
-      p.primary_team_id === lead.team_id &&
-      p.id !== lead.owner_id &&
-      !existing.includes(p.id),
-  );
+  const eligible = candidates.data?.filter((person) => !existing.includes(person.id)) ?? [];
 
   async function submit() {
     if (!user) return void toast.error("Choose a team member");
@@ -401,7 +407,21 @@ export function CollaboratorDialog({
         </DialogHeader>
         <div className="space-y-4">
           <Row label="Team member">
-            <PersonSelect people={eligible} value={user} onChange={setUser} />
+            <select
+              aria-label="Team member"
+              className="h-10 w-full min-w-0 rounded-md border bg-background px-2"
+              value={user ?? ""}
+              onChange={(event) => setUser(event.target.value || null)}
+            >
+              <option value="">
+                {candidates.isError ? "Couldn’t load team members" : "Choose a team member"}
+              </option>
+              {eligible.map((person) => (
+                <option value={person.id} key={person.id}>
+                  {person.full_name}
+                </option>
+              ))}
+            </select>
           </Row>
           <Row label="Access">
             <Select value={role} onValueChange={(v) => setRole(v as CollaboratorRole)}>

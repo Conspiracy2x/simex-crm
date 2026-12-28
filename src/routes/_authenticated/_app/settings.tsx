@@ -14,6 +14,7 @@ import { locationStatusKey, useTrackingSettings } from "@/hooks/use-location-sha
 import { crmRpc, crmTable, dhakaTime } from "@/lib/customer-workflows";
 import { TravelHistory } from "@/components/crm/travel-history";
 import { CustomerVisits, FormField } from "@/components/crm/customer-workspace";
+import { WorkflowSettings } from "@/components/crm/workflow-settings";
 import { Input } from "@/components/ui/input";
 import {
   LOCATION_RETRY_EVENT,
@@ -103,6 +104,7 @@ function Settings() {
     <div>
       <PageHeader title="Settings" />
       <PageBody className="max-w-3xl space-y-6">
+        {me.isAdmin && <WorkflowSettings />}
         <div className="rounded-xl border bg-card p-5">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
             <div>

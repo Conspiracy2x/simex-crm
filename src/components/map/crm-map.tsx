@@ -193,14 +193,18 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     if (!c) return;
     c.clearLayers();
     leadMarkers.current.clear();
+    const m = map.current;
+    const labelUpdates: (() => void)[] = [];
     const markers = props.leads.map((l) => {
       const mk = L.marker([l.lat, l.lng], {
         icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId, l.lockedIn),
-        title: l.lockedIn ? `${l.name} · Locked In` : l.name,
+        title: [l.name, l.lastVisit, l.lockedIn && "Locked In"].filter(Boolean).join(" · "),
         keyboard: true,
       });
       mk.bindTooltip(
-        textTip([l.name, l.category, l.lockedIn && "Locked In"].filter(Boolean).join(" · ")),
+        textTip(
+          [l.name, l.category, l.lastVisit, l.lockedIn && "Locked In"].filter(Boolean).join(" · "),
+        ),
         {
           direction: "top",
           offset: [0, -24],
@@ -210,10 +214,31 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
         if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.customerId ?? l.id);
       });
+      if (l.lastVisit) {
+        const label = L.tooltip({
+          permanent: true,
+          direction: "bottom",
+          offset: [0, 3],
+          className: "map-visit-label",
+        }).setContent(textTip(l.lastVisit));
+        const updateLabel = () => {
+          if (m?.hasLayer(mk) && m.getZoom() >= 15) label.setLatLng(mk.getLatLng()).addTo(m);
+          else label.remove();
+        };
+        labelUpdates.push(updateLabel);
+        mk.on("add", updateLabel);
+        mk.on("remove", () => label.remove());
+      }
       leadMarkers.current.set(l.id, mk);
       return mk;
     });
     c.addLayers(markers);
+    const updateLabels = () => labelUpdates.forEach((update) => update());
+    m?.on("zoomend", updateLabels);
+    return () => {
+      m?.off("zoomend", updateLabels);
+      c.clearLayers();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.leads]);
 

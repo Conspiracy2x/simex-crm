@@ -62,12 +62,16 @@ function RecentCard({
 
 export function MapRecentActivity({
   leads,
+  count,
+  mobilePipeline,
   onSelect,
   loading,
   error,
   retry,
 }: {
   leads: readonly RecentLead[] | undefined;
+  count: number | undefined;
+  mobilePipeline: (close: () => void) => ReactNode;
   onSelect: (id: string) => void;
   loading: boolean;
   error: boolean;
@@ -142,18 +146,22 @@ export function MapRecentActivity({
       })}
     </ul>
   );
+  const leadCount =
+    count == null ? null : (
+      <p className="px-1.5 text-xs text-muted-foreground">
+        {count.toLocaleString()} accessible {count === 1 ? "lead" : "leads"}
+      </p>
+    );
   const salesBody = sales.isError ? (
     <Button size="sm" variant="ghost" onClick={() => void sales.refetch()}>
       Couldn’t load sales · Retry
     </Button>
   ) : sales.isPending ? (
     <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
-      Loading recent sales…
+      Loading confirmed sale…
     </p>
   ) : !sales.data.length ? (
-    <p className="px-2 pb-2 text-xs text-muted-foreground">
-      Recently confirmed sales will appear here.
-    </p>
+    <p className="px-2 pb-2 text-xs text-muted-foreground">Confirmed sales will appear here.</p>
   ) : (
     <ul>
       {sales.data.map((sale) => (
@@ -199,9 +207,10 @@ export function MapRecentActivity({
     <Sheet open={open} onOpenChange={setOpen}>
       <div className="hidden min-w-0 grid-cols-1 gap-2 map-wide:grid">
         <RecentCard title="Recently Added Leads" action={viewAllLeads}>
+          {leadCount}
           {leadsBody}
         </RecentCard>
-        <RecentCard title="Recently Added Sales" action={viewAllSales}>
+        <RecentCard title="Latest Sale" action={viewAllSales}>
           {salesBody}
         </RecentCard>
       </div>
@@ -222,11 +231,13 @@ export function MapRecentActivity({
         <SheetTitle>Recent Activity</SheetTitle>
         <SheetDescription>Newly created leads and confirmed sales you can access.</SheetDescription>
         <Tabs defaultValue="leads" className="mt-3">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="leads">Recent Leads</TabsTrigger>
-            <TabsTrigger value="sales">Recent Sales</TabsTrigger>
+            <TabsTrigger value="sales">Latest Sale</TabsTrigger>
+            <TabsTrigger value="pipeline">Pipeline</TabsTrigger>
           </TabsList>
           <TabsContent value="leads">
+            {leadCount}
             {leadsBody}
             {viewAllLeads}
           </TabsContent>
@@ -234,6 +245,7 @@ export function MapRecentActivity({
             {salesBody}
             {viewAllSales}
           </TabsContent>
+          <TabsContent value="pipeline">{mobilePipeline(() => setOpen(false))}</TabsContent>
         </Tabs>
       </SheetContent>
     </Sheet>

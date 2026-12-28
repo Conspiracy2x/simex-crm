@@ -1,3 +1,5 @@
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
+import { VisitSchedule } from "./visit-schedule";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/hooks/use-me";
@@ -66,6 +68,7 @@ export function CustomerAchievements({
   const people = usePeopleMap();
   const [visitHistory, setVisitHistory] = useState(false);
   const [recordVisit, setRecordVisit] = useState(false);
+  const [scheduleVisit, setScheduleVisit] = useState(false);
   const [meetings, setMeetings] = useState(false);
   const [editing, setEditing] = useState<Meeting | "new" | null>(null);
   const [preview, setPreview] = useState(false);
@@ -141,6 +144,7 @@ export function CustomerAchievements({
   }
   return (
     <>
+      {scheduleVisit && <VisitSchedule lead={leadId} close={() => setScheduleVisit(false)} />}
       <div className="grid gap-2 sm:grid-cols-3">
         <article className="min-w-0 space-y-2 rounded-md border p-2.5 text-sm">
           <h3 className="font-semibold">Last Visit</h3>
@@ -156,6 +160,8 @@ export function CustomerAchievements({
                   ? ` · ${Math.round((Date.parse(visit.departed_at) - Date.parse(visit.arrived_at)) / 60000)} min`
                   : ""}
               </p>
+              {visit.outcome && <p className="text-xs">{visit.outcome}</p>}
+              {visit.next_action && <p className="text-xs">Next action · {visit.next_action}</p>}
               {(visit.purpose || visit.meeting_notes) && (
                 <p className="line-clamp-2 break-words">{visit.purpose || visit.meeting_notes}</p>
               )}
@@ -185,6 +191,16 @@ export function CustomerAchievements({
                 onClick={() => setRecordVisit(true)}
               >
                 Record Visit
+              </Button>
+            )}
+            {canContribute && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-auto whitespace-normal px-1.5 py-1"
+                onClick={() => setScheduleVisit(true)}
+              >
+                Schedule Visit
               </Button>
             )}
           </div>
@@ -424,6 +440,9 @@ function MeetingEditor({
   const qc = useQueryClient();
   const me = useMe();
   const people = usePeopleMap();
+  const { data: workflowOptions } = useWorkflowOptions();
+  const visitPurposes = workflowLabels(workflowOptions, "meeting_purpose");
+  const visitOutcomes = workflowLabels(workflowOptions, "meeting_outcome");
   const [participants, setParticipants] = useState(meeting?.participants ?? [me.id]);
   const { busy, run } = useWorkflowMutation();
   const visits = useQuery({
@@ -554,7 +573,28 @@ function MeetingEditor({
           </FormField>
           {meetingFields.map(([key, label]) => (
             <FormField label={label} key={key}>
-              <Textarea name={key} rows={2} maxLength={3000} defaultValue={meeting?.[key] ?? ""} />
+              {key === "purpose" || key === "outcome" ? (
+                <>
+                  <Input
+                    name={key}
+                    list={`meeting-${key}-suggestions`}
+                    maxLength={3000}
+                    defaultValue={meeting?.[key] ?? ""}
+                  />
+                  <datalist id={`meeting-${key}-suggestions`}>
+                    {(key === "purpose" ? visitPurposes : visitOutcomes).map((value) => (
+                      <option key={value} value={value} />
+                    ))}
+                  </datalist>
+                </>
+              ) : (
+                <Textarea
+                  name={key}
+                  rows={2}
+                  maxLength={3000}
+                  defaultValue={meeting?.[key] ?? ""}
+                />
+              )}
             </FormField>
           ))}
           <Button disabled={busy || (Boolean(meeting?.visit_id) && !visits.isSuccess)}>

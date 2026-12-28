@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -41,15 +42,13 @@ export function useLocationSharing() {
   const me = useMe();
   const { data: settings } = useTrackingSettings();
   const qc = useQueryClient();
-  const org = me.profile.organization_id;
   const sharing = me.profile.location_sharing && me.isActive;
 
   useEffect(() => {
-    if (typeof window === "undefined" || (!me.isAdmin && !me.isManager)) return;
     let refresh: number | undefined;
     const channel = supabase
-      .channel(`crm-locations:${org}`, { config: { private: true } })
-      .on("broadcast", { event: "changed" }, () => {
+      .channel(`crm-location-consent:${me.id}`, { config: { private: true } })
+      .on("broadcast", { event: "location_changed" }, () => {
         if (refresh !== undefined) return;
         refresh = window.setTimeout(() => {
           refresh = undefined;
@@ -57,26 +56,23 @@ export function useLocationSharing() {
           void qc.invalidateQueries({ queryKey: ["locations", "today"] });
         }, 900);
       })
+      .on("broadcast", { event: "visit_suggested" }, () => {
+        void qc.invalidateQueries({ queryKey: ["crm-visits"] });
+        toast.info("Possible customer visit", {
+          description: "Review the detection in Map tools.",
+        });
+      })
       .on("broadcast", { event: "consent_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["me"] });
         void qc.invalidateQueries({ queryKey: ["people"] });
         void qc.invalidateQueries({ queryKey: ["locations"] });
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED")
+          void qc.invalidateQueries({ queryKey: ["locations", "latest"] });
+      });
     return () => {
       window.clearTimeout(refresh);
-      void supabase.removeChannel(channel);
-    };
-  }, [org, qc, me.isAdmin, me.isManager]);
-
-  useEffect(() => {
-    const channel = supabase
-      .channel(`crm-location-consent:${me.id}`, { config: { private: true } })
-      .on("broadcast", { event: "consent_changed" }, () => {
-        void qc.invalidateQueries({ queryKey: ["me"] });
-        void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
-      })
-      .subscribe();
-    return () => {
       void supabase.removeChannel(channel);
     };
   }, [me.id, qc]);
@@ -146,6 +142,7 @@ export function useLocationSharing() {
     let uploading = false;
     let uploadRequest: AbortController | undefined;
     let userRetry = false;
+    let leaseToken: string | undefined;
 
     function clear() {
       if (timer !== undefined) window.clearTimeout(timer);
@@ -187,6 +184,16 @@ export function useLocationSharing() {
         status("Offline");
         return;
       }
+      if (!userRetry && (denied || permission?.state === "denied")) {
+        pause();
+        status("Location permission denied");
+        return;
+      }
+      if (!userRetry && permission?.state === "prompt") {
+        pause();
+        status("Allow location access using Retry Location");
+        return;
+      }
       if (browserLocksAvailable && !release) {
         running = true;
         void navigator.locks
@@ -222,20 +229,22 @@ export function useLocationSharing() {
           }
           const token = `${now + (settings!.idle_seconds + 30) * 1000}:${crypto.randomUUID()}`;
           localStorage.setItem(key, token);
+          if (localStorage.getItem(key) !== token) {
+            schedule(15000);
+            return;
+          }
+          leaseToken = token;
           release = () => {
-            if (localStorage.getItem(key) === token) localStorage.removeItem(key);
+            leaseToken = undefined;
+            try {
+              if (localStorage.getItem(key) === token) localStorage.removeItem(key);
+            } catch {
+              // Storage availability can change while the app is open.
+            }
           };
         } catch {
           /* The server still rejects duplicate writes when storage is unavailable. */
         }
-      }
-      if (!userRetry && (denied || permission?.state === "denied")) {
-        status("Location permission denied");
-        return;
-      }
-      if (!userRetry && permission?.state === "prompt") {
-        status("Allow location access using Retry Location");
-        return;
       }
       if (watch !== undefined) return;
       const explicit = userRetry;
@@ -398,6 +407,19 @@ export function useLocationSharing() {
       }
       wake();
     }
+    function leaseChanged(event: StorageEvent) {
+      if (event.key !== key || !leaseToken || event.newValue === leaseToken) return;
+      try {
+        if (localStorage.getItem(key) === leaseToken) return;
+      } catch {
+        // If lease ownership cannot be checked, stop the current watch.
+      }
+      pause();
+      status("Sharing in another tab");
+      schedule(15000);
+    }
+    window.addEventListener("storage", leaseChanged);
+    window.addEventListener("pagehide", pause);
     window.addEventListener(LOCATION_RETRY_EVENT, manualRetry);
     const resume = () => {
       if (timer === undefined && watch === undefined) tick();
@@ -437,6 +459,8 @@ export function useLocationSharing() {
       window.removeEventListener(LOCATION_RETRY_EVENT, manualRetry);
       window.removeEventListener("focus", resume);
       window.removeEventListener("pageshow", resume);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("storage", leaseChanged);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
       window.removeEventListener("offline", wake);

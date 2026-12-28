@@ -462,6 +462,7 @@ function CompactTaskRow({
         <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-tight text-muted-foreground">
           {customer && <span className="min-w-0 [overflow-wrap:anywhere]">{customer}</span>}
           {due_at && <time dateTime={due_at}>{dhakaTime(due_at)}</time>}
+          {task.kind === "site_visit" && <span>Visit task</span>}
           {status === "in_progress" && !later && <span>In progress</span>}
           {later && (
             <span title="Unfinished at the end of this day" className="text-success">

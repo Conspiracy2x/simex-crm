@@ -686,3 +686,29 @@ body {
     box-shadow: none;
   }
 }
+
+@container crm-map (width < 55rem) {
+  .map-manager-profiles {
+    display: none;
+  }
+}
+
+.crm-map-viewport .leaflet-tooltip.map-visit-label {
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 2px 4px;
+  box-shadow: none;
+}
+
+@media (width >= 48rem) and ((height > 31.25rem) or (pointer: fine)) {
+  .map-toolbar-overflow {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  @container crm-map (width < 58rem) {
+    .map-bottom-profiles {
+      display: none;
+    }
+  }
+}

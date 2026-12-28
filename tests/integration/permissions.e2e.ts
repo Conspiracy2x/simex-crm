@@ -208,8 +208,21 @@ try {
   );
   const dup = await E2.rpc("find_lead_duplicates", { _phone: "8801711000001", _email: "" });
   ok(
-    (dup.data ?? []).length === 1 && dup.data![0]!.accessible === false,
+    (dup.data ?? []).length === 1 &&
+      dup.data![0]!.accessible === false &&
+      dup.data![0]!.id === null,
     "duplicate phone detected without revealing details",
+  );
+
+  const peerProfile = await E1.from("profiles").select("id").eq("id", e2.id);
+  ok(
+    !peerProfile.error && peerProfile.data.length === 0,
+    "employee cannot read peer profile metadata",
+  );
+  const managedProfiles = await M.from("profiles").select("id").eq("id", e2.id);
+  ok(
+    !managedProfiles.error && managedProfiles.data.length === 1,
+    "manager can read a report's profile",
   );
 
   // Assignment

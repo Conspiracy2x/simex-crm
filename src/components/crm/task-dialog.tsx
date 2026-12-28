@@ -1,3 +1,5 @@
+import { useMapReporting } from "@/hooks/use-map-reporting";
+import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -56,7 +58,9 @@ export function TaskDialog({
   useDhakaSchedule?: boolean;
 }) {
   const me = useMe();
+  const { data: workflowOptions } = useWorkflowOptions();
   const qc = useQueryClient();
+  const roster = useMapReporting();
   const { data: people = [] } = usePeople();
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
@@ -90,7 +94,7 @@ export function TaskDialog({
       p.status === "active" &&
       (p.id === me.id ||
         me.isAdmin ||
-        (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id))),
+        (me.isManager && roster.data?.some((member) => member.id === p.id))),
   );
 
   async function submit() {
@@ -139,6 +143,22 @@ export function TaskDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {!task && (
+            <div className="space-y-1.5">
+              <Label htmlFor="task-quick-type">Quick task title</Label>
+              <select
+                id="task-quick-type"
+                value=""
+                onChange={(event) => setTitle(event.target.value)}
+                className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">Choose a common task</option>
+                {workflowLabels(workflowOptions, "task_type").map((label) => (
+                  <option key={label}>{label}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="task-title">Title *</Label>
             <Input id="task-title" value={title} onChange={(e) => setTitle(e.target.value)} />

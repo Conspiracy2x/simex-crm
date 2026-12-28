@@ -1,3 +1,4 @@
+import { visitPurposes, visitOutcomes, visitActions } from "@/lib/map-workspace";
 import { AddressAutocomplete } from "./address-autocomplete";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -234,6 +235,31 @@ export function CustomerLocations({
                 <input type="checkbox" name="active" defaultChecked={row?.active ?? true} /> Active
               </label>
             </div>
+            <details className="rounded-md border p-2">
+              <summary className="cursor-pointer text-sm">Visit detection settings</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <FormField label="Radius (metres)">
+                  <Input
+                    name="visit_radius_m"
+                    type="number"
+                    min={25}
+                    max={500}
+                    placeholder="Organization default"
+                    defaultValue={row?.visit_radius_m ?? ""}
+                  />
+                </FormField>
+                <FormField label="Minimum dwell (minutes)">
+                  <Input
+                    name="visit_dwell_minutes"
+                    type="number"
+                    min={2}
+                    max={60}
+                    placeholder="Organization default"
+                    defaultValue={row?.visit_dwell_minutes ?? ""}
+                  />
+                </FormField>
+              </div>
+            </details>
             <Button type="submit" disabled={busy}>
               Save location
             </Button>
@@ -288,6 +314,16 @@ export function CustomerVisits({
     enabled: !!editing && !!target,
     queryFn: () => listLocations(target!),
   });
+  const alternatives = useQuery({
+    queryKey: ["crm-visits", "choices", suggestion?.id],
+    enabled: !!suggestion?.id && (suggestion.possible_location_count ?? 0) > 1,
+    queryFn: ({ signal }) =>
+      crmRpc<{ location_id: string; location: string; customer: string }[]>(
+        "crm_visit_choices",
+        { _visit: suggestion!.id },
+        signal,
+      ),
+  });
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!target || busy) return;
@@ -300,6 +336,8 @@ export function CustomerVisits({
         request_id: suggestion ? null : visitRequest,
         ...Object.fromEntries(form),
         historical,
+        create_follow_up_task: form.has("create_follow_up_task"),
+        add_completed_task: form.has("add_completed_task"),
         ...Object.fromEntries(
           ["arrived_at", "departed_at", "follow_up_at"].map((key) => [
             key,
@@ -323,7 +361,11 @@ export function CustomerVisits({
         _suggestion: suggestionId,
         _data: data,
       });
-      await qc.invalidateQueries({ queryKey: ["crm-visits"] });
+      await Promise.all(
+        ["crm-visits", "crm-last-visits", "tasks", "map-tasks"].map((key) =>
+          qc.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
       setEditing(null);
       onRecordClosed?.();
       toast.success(data["action"] === "dismiss" ? "Suggestion dismissed" : "Visit recorded");
@@ -450,24 +492,41 @@ export function CustomerVisits({
                 confirming.
               </p>
             )}
-            <FormField label="Location">
-              <select
-                key={locations.data?.length ?? 0}
-                name="location_id"
-                disabled={!!suggestion}
-                className={compactSelect}
-                defaultValue={suggestion?.location_id ?? ""}
-              >
-                <option value="">Unspecified</option>
-                {locations.data
-                  ?.filter((l) => l.active)
-                  .map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
+            {suggestion && !!alternatives.data?.length ? (
+              <FormField label="Customer location">
+                <select
+                  name="candidate_location_id"
+                  className={compactSelect}
+                  defaultValue={suggestion.location_id ?? ""}
+                  required
+                >
+                  {alternatives.data.map((choice) => (
+                    <option key={choice.location_id} value={choice.location_id}>
+                      {choice.customer} · {choice.location}
                     </option>
                   ))}
-              </select>
-            </FormField>
+                </select>
+              </FormField>
+            ) : (
+              <FormField label="Location">
+                <select
+                  key={locations.data?.length ?? 0}
+                  name="location_id"
+                  disabled={!!suggestion}
+                  className={compactSelect}
+                  defaultValue={suggestion?.location_id ?? ""}
+                >
+                  <option value="">Unspecified</option>
+                  {locations.data
+                    ?.filter((l) => l.active)
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                </select>
+              </FormField>
+            )}
             {!suggestion && (
               <label className="text-sm">
                 <input
@@ -494,17 +553,41 @@ export function CustomerVisits({
               </FormField>
             )}
             <FormField label="Purpose">
-              <Input name="purpose" />
+              <select name="purpose" className={compactSelect} required>
+                <option value="">Select a purpose</option>
+                {visitPurposes.map((purpose) => (
+                  <option key={purpose}>{purpose}</option>
+                ))}
+              </select>
             </FormField>
             <FormField label="Meeting notes">
               <Textarea name="meeting_notes" rows={2} />
             </FormField>
             <FormField label="Outcome">
-              <Input name="outcome" />
+              <select name="outcome" className={compactSelect} required>
+                <option value="">Select an outcome</option>
+                {visitOutcomes.map((outcome) => (
+                  <option key={outcome}>{outcome}</option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Next action">
+              <select name="next_action" className={compactSelect}>
+                {visitActions.map((action) => (
+                  <option key={action}>{action}</option>
+                ))}
+              </select>
             </FormField>
             <FormField label="Next follow-up">
               <Input name="follow_up_at" type="datetime-local" />
             </FormField>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="create_follow_up_task" /> Create a linked follow-up task
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="add_completed_task" /> Add a completed task if no
+              scheduled visit matches
+            </label>
             <Button disabled={busy} type="submit">
               {suggestion ? "Confirm visit" : "Save visit"}
             </Button>

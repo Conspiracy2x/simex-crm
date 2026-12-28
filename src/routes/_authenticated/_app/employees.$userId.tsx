@@ -1,3 +1,6 @@
+import { useMe } from "@/hooks/use-me";
+import { ReportingManager } from "@/components/crm/reporting-manager";
+import { useMapReporting } from "@/hooks/use-map-reporting";
 import { LeadHeading } from "@/components/crm/lead-heading";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -39,6 +42,10 @@ export const Route = createFileRoute("/_authenticated/_app/employees/$userId")({
 
 function EmployeePage() {
   const { userId } = Route.useParams();
+  const roster = useMapReporting();
+  const me = useMe();
+  const allowed = me.isAdmin || (roster.data?.some((member) => member.id === userId) ?? false);
+
   const { data: people = [], isLoading } = usePeople();
   const { data: memberships = [] } = useMemberships();
   const teams = useTeamsMap();
@@ -49,6 +56,7 @@ function EmployeePage() {
   const p = people.find((x) => x.id === userId);
   const leads = useQuery({
     queryKey: ["leads", "owner", userId],
+    enabled: allowed,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("leads")
@@ -63,6 +71,7 @@ function EmployeePage() {
   });
   const acts = useQuery({
     queryKey: ["activities", "user", userId],
+    enabled: allowed,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("lead_activities")
@@ -74,8 +83,8 @@ function EmployeePage() {
       return data ?? [];
     },
   });
-  if (isLoading) return <Loading />;
-  if (!p)
+  if (isLoading || (!me.isAdmin && roster.isPending)) return <Loading />;
+  if (!p || !allowed)
     return (
       <PageBody>
         <ErrorState error={{ message: "Employee not found or not visible to you" }} />
@@ -97,6 +106,7 @@ function EmployeePage() {
 
   return (
     <PageBody className="mx-auto max-w-5xl space-y-6">
+      {p.role === "employee" && <ReportingManager employee={userId} />}
       <Link
         to="/employees"
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"

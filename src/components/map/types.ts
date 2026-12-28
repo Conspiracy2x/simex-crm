@@ -12,6 +12,7 @@ export type MapLead = {
   priority: LeadPriority;
   lockedIn?: boolean;
   category?: string | undefined;
+  lastVisit?: string | undefined;
 };
 export type MapTerritory = {
   id: string;

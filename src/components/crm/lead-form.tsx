@@ -614,8 +614,22 @@ export function LeadFormDialog({
               <Input
                 value={f.source}
                 onChange={set("source")}
-                placeholder="Referral, website, walk-in…"
+                list="lead-source-suggestions"
+                placeholder="Select or enter a source"
               />
+              <datalist id="lead-source-suggestions">
+                {[
+                  "Referral",
+                  "Website",
+                  "Walk-in",
+                  "Inbound email",
+                  "Phone inquiry",
+                  "Trade event",
+                  "Site visit",
+                ].map((value) => (
+                  <option key={value} value={value} />
+                ))}
+              </datalist>
             </F>
             <F label="Priority">
               <Select

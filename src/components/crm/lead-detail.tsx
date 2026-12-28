@@ -1,3 +1,4 @@
+import { CustomerPipeline } from "./sales-pipeline";
 import { CustomerAchievements } from "./customer-achievements";
 import { ProductsSold } from "./customer-supplies";
 import { useCustomerLogos } from "@/lib/customer-logos";
@@ -447,6 +448,9 @@ function LeadDetailInner({
             name={lead.company_name?.trim() || lead.name}
             canContribute={canContribute}
           />
+        </section>
+        <section className="min-w-0 border-b pb-5">
+          <CustomerPipeline lead={lead.id} editable={canContribute} />
         </section>
         <section
           data-customer-section

@@ -139,6 +139,32 @@ export function TaskDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {!task && (
+            <div className="space-y-1.5">
+              <Label htmlFor="task-quick-type">Quick task title</Label>
+              <select
+                id="task-quick-type"
+                value=""
+                onChange={(event) => setTitle(event.target.value)}
+                className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">Choose a common task</option>
+                {[
+                  "Customer visit",
+                  "Customer follow-up",
+                  "Send quotation",
+                  "Prepare quotation",
+                  "Submit documents",
+                  "Client meeting",
+                  "Site inspection",
+                  "Tender follow-up",
+                  "Phone call",
+                ].map((label) => (
+                  <option key={label}>{label}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="task-title">Title *</Label>
             <Input id="task-title" value={title} onChange={(e) => setTitle(e.target.value)} />

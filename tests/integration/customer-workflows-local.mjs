@@ -733,6 +733,216 @@ try {
   await db.query("UPDATE leads SET deleted_at = now() WHERE id = $1", [restrictedLead]);
   await actor(dev);
   assert(!(await recent()).some((row) => row.id === latest[5]));
+  await db.exec(`
+    RESET ROLE;
+    ALTER TABLE public.leads ADD COLUMN created_by uuid;
+    CREATE TABLE public.lead_activities (id uuid, organization_id uuid,lead_id uuid,user_id uuid,type text,occurred_at timestamptz);
+    GRANT SELECT ON public.lead_activities TO authenticated;
+    CREATE TABLE public.tasks (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+      lead_id uuid, title text, description text, assigned_to uuid, created_by uuid,
+      kind text DEFAULT 'manual', status text DEFAULT 'pending', due_at timestamptz,
+      created_at timestamptz DEFAULT now(), completed_at timestamptz
+    );
+    ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON public.tasks TO authenticated;
+    CREATE POLICY "Scoped task access" ON public.tasks FOR SELECT TO authenticated USING (true);
+    CREATE POLICY "Members update permitted tasks" ON public.tasks FOR UPDATE TO authenticated USING (true);
+  `);
+  const beforeWorkspace = await snapshot();
+  await db.exec(await sql("../../supabase/migrations/20261228054438_map_workspace_pipeline.sql"));
+  assert.deepEqual(await snapshot(), beforeWorkspace);
+  await actor(dev);
+  assert.equal((await recent()).length, 1);
+  await call("crm_set_reporting_manager", [employee, manager]);
+  await assert.rejects(call("crm_set_reporting_manager", [manager, employee]), { code: "42501" });
+  await actor(manager);
+  assert.equal(
+    (await db.query("SELECT * FROM crm_map_members()")).rows.find((x) => x.id === employee)
+      .manager_id,
+    manager,
+  );
+  await assert.rejects(call("crm_set_reporting_manager", [employee, null]), { code: "42501" });
+  await actor(employee);
+  const opportunity = await call("crm_save_opportunity", [
+    null,
+    lead,
+    {
+      name: "Fixture opportunity",
+      category_id: newCategory,
+      employee_id: employee,
+      estimated_value: "125.75",
+      stage: "quotation",
+    },
+  ]);
+  await call("crm_save_opportunity", [
+    null,
+    lead,
+    {
+      name: "Closed estimate",
+      category_id: newCategory,
+      employee_id: employee,
+      estimated_value: "900",
+      stage: "lost",
+    },
+  ]);
+  assert.equal((await call("crm_pipeline", [])).total, "125.75");
+  await assert.rejects(call("crm_link_opportunity_sale", [opportunity, latest[1]]), {
+    code: "42501",
+  });
+  await actor(dev);
+  await call("crm_link_opportunity_sale", [opportunity, latest[1]]);
+  assert.equal((await call("crm_pipeline", [])).total, "26.75");
+  assert.equal(
+    (await call("crm_pipeline", [null, "Fixture", "quotation", 0, 1])).rows[0].id,
+    opportunity,
+  );
+  await call("crm_link_opportunity_sale", [opportunity, latest[0]]);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE crm_sales_orders SET employee_id=$2 WHERE id=$1", [latest[0], dev]);
+  await actor(manager);
+  const restrictedEstimate = await call("crm_pipeline", [lead]);
+  assert.equal(restrictedEstimate.rows.find((row) => row.id === opportunity).remaining, null);
+  assert.equal(restrictedEstimate.count, 0);
+  assert.equal(
+    (await db.query("SELECT * FROM crm_reporting_team_today($1)", [manager])).rows[0].id,
+    employee,
+  );
+  await actor(outside);
+  assert.deepEqual((await call("crm_pipeline", [])).rows, []);
+  assert.deepEqual((await db.query("SELECT * FROM crm_map_last_visits()")).rows, []);
+  await actor(employee);
+  const input = {
+    employee_id: employee,
+    location_id: secondary,
+    purpose: "Site inspection",
+    due_at: new Date(Date.now() + 120000).toISOString(),
+    request_id: id(252),
+  };
+  const visitTask = await call("crm_schedule_customer_visit", [lead, input]);
+  assert.equal(await call("crm_schedule_customer_visit", [lead, input]), visitTask);
+  const confirmedVisit = await call("crm_save_visit", [
+    lead,
+    secondary,
+    null,
+    {
+      request_id: id(254),
+      purpose: "Site inspection",
+      outcome: "Follow-up required",
+      next_action: "Follow up",
+      follow_up_at: new Date(Date.now() + 86400000).toISOString(),
+      create_follow_up_task: true,
+    },
+  ]);
+  assert.equal(
+    await call("crm_save_visit", [lead, secondary, null, { request_id: id(254) }]),
+    confirmedVisit,
+  );
+  const visitWithTask = await one(
+    "SELECT task_id,follow_up_task_id FROM crm_customer_visits WHERE id=$1",
+    [confirmedVisit],
+  );
+  assert.equal(visitWithTask.task_id, visitTask);
+  assert(visitWithTask.follow_up_task_id);
+  assert(
+    (await db.query("SELECT * FROM crm_map_last_visits()")).rows.some(
+      (x) => x.lead_id === lead && x.location_id === secondary,
+    ),
+  );
+  await db.exec("RESET ROLE");
+  assert.equal(
+    (await one("SELECT status FROM public.tasks WHERE id=$1", [visitTask])).status,
+    "completed",
+  );
+  const nearby = await call("crm_save_customer_location", [
+    lead,
+    null,
+    {
+      name: "Shared entrance",
+      kind: "warehouse",
+      latitude: 23.7501,
+      longitude: 90.42,
+      visit_radius_m: 140,
+      visit_dwell_minutes: 2,
+    },
+  ]);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE profiles SET location_sharing=true WHERE id=$1", [employee]);
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [23.75, 90.42, 12, new Date().toISOString()]),
+    "recorded",
+  );
+  await db.exec("RESET ROLE");
+  await db.query(
+    `UPDATE crm_latest_locations SET recorded_at=now()-interval '25 seconds',
+    device_observed_at=now()-interval '25 seconds', stop_started_at=now()-interval '6 minutes',
+    latitude=23.75,longitude=90.42,stop_latitude=23.75,stop_longitude=90.42 WHERE user_id=$1`,
+    [employee],
+  );
+  await actor(employee);
+  assert.equal(
+    await call("crm_record_location", [23.75, 90.42, 12, new Date().toISOString()]),
+    "recorded",
+  );
+  const overlap = await one(
+    "SELECT id FROM crm_customer_visits WHERE status='suggested' ORDER BY arrived_at DESC LIMIT 1",
+  );
+  const overlapping = (await db.query("SELECT * FROM crm_visit_choices($1)", [overlap.id])).rows;
+  assert(overlapping.some((row) => row.location_id === nearby));
+  assert(overlapping.some((row) => row.location_id === secondary));
+  await actor(manager);
+  assert.deepEqual((await db.query("SELECT * FROM crm_visit_choices($1)", [overlap.id])).rows, []);
+  await actor(employee);
+  await assert.rejects(
+    call("crm_save_visit", [lead, secondary, overlap.id, { candidate_location_id: primary.id }]),
+    { code: "42501" },
+  );
+  await call("crm_save_visit", [
+    lead,
+    secondary,
+    overlap.id,
+    { candidate_location_id: nearby, purpose: "Product presentation", add_completed_task: true },
+  ]);
+  assert.equal(
+    (await one("SELECT location_id FROM crm_customer_visits WHERE id=$1", [overlap.id]))
+      .location_id,
+    nearby,
+  );
+  await db.exec("RESET ROLE");
+  const secondManager = id(260);
+  await db.query(
+    "INSERT INTO profiles(id,organization_id,full_name,status,primary_team_id) VALUES ($1,$2,'Second manager','active',$3)",
+    [secondManager, org, team],
+  );
+  await db.query("INSERT INTO user_roles VALUES ($1,$2,'manager')", [org, secondManager]);
+  await actor(secondManager);
+  assert.deepEqual(
+    (await db.query("SELECT * FROM crm_reporting_team_today($1)", [manager])).rows,
+    [],
+  );
+  assert(
+    !(await db.query("SELECT * FROM crm_map_members()")).rows.some((row) => row.id === employee),
+  );
+  await actor(dev);
+  await call("crm_set_reporting_manager", [employee, secondManager]);
+  await actor(secondManager);
+  assert.equal(
+    (await db.query("SELECT * FROM crm_reporting_team_today($1)", [secondManager])).rows[0].id,
+    employee,
+  );
+  await actor(dev);
+  await call("crm_set_reporting_manager", [employee, null]);
+  await actor(manager);
+  await assert.rejects(call("crm_member_activity", [employee, "2026-12-01", "2026-12-28"]), {
+    code: "42501",
+  });
+  assert(!(await db.query("SELECT * FROM crm_map_members()")).rows.some((p) => p.id === employee));
+  await actor("", "anon");
+  await assert.rejects(call("crm_pipeline", []), { code: "42501" });
+  console.log(
+    "Map workspace SQL passed: history preservation, reporting overrides, opportunity scope, sale conversion, visit scheduling, task linkage and marker rollup.",
+  );
   console.log(
     "Recent confirmed sales passed: creation order, five-record cap, visibility, status transitions, edits, deletion and private invalidation.",
   );

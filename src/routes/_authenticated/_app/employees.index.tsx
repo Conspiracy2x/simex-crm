@@ -1,3 +1,4 @@
+import { useMapReporting } from "@/hooks/use-map-reporting";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Search } from "lucide-react";
@@ -49,6 +50,8 @@ function Employees() {
   const { data: teams = [] } = useTeams();
   const teamsMap = useTeamsMap();
   const stats = useMemberStats();
+  const roster = useMapReporting();
+  const [manager, setManager] = useState(NONE);
   const [q, setQ] = useState("");
   const [team, setTeam] = useState(NONE);
   const [role, setRole] = useState(NONE);
@@ -56,16 +59,20 @@ function Employees() {
   if (!me.isAdmin && !me.isManager) return <NoAccess />;
   const rows = people
     .filter((p) => ["active", "suspended", "deactivated"].includes(p.status))
-    .filter(
-      (p) =>
-        me.isAdmin ||
-        (p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id)) ||
-        p.id === me.id,
-    )
+    .filter((p) => me.isAdmin || roster.data?.some((member) => member.id === p.id))
     .filter((p) => !q || `${p.full_name} ${p.email}`.toLowerCase().includes(q.toLowerCase()))
     .filter((p) => team === NONE || p.primary_team_id === team)
     .filter((p) => role === NONE || p.role === role)
-    .filter((p) => status === NONE || p.status === status);
+    .filter((p) => status === NONE || p.status === status)
+    .filter(
+      (p) =>
+        manager === NONE ||
+        (p.role === "employee" &&
+          (manager === "unassigned"
+            ? !roster.data?.find((member) => member.id === p.id)?.manager_id
+            : roster.data?.some((member) => member.id === p.id && member.manager_id === manager))),
+    );
+
   return (
     <div>
       <PageHeader
@@ -123,6 +130,24 @@ function Employees() {
               <SelectItem value="deactivated">Deactivated</SelectItem>
             </SelectContent>
           </Select>
+          {me.isAdmin && (
+            <select
+              aria-label="Reporting manager"
+              value={manager}
+              onChange={(e) => setManager(e.target.value)}
+              className="h-10 min-w-0 rounded-md border bg-background px-2 text-sm"
+            >
+              <option value={NONE}>All reporting managers</option>
+              <option value="unassigned">Unassigned employees</option>
+              {people
+                .filter((p) => p.role === "manager" && p.status === "active")
+                .map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {personName(p)}
+                  </option>
+                ))}
+            </select>
+          )}
         </div>
         <div className="space-y-2 md:hidden">
           {isLoading && <Loading />}

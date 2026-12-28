@@ -43,6 +43,8 @@ export type CustomerLocation = {
   longitude: number | null;
   notes: string | null;
   is_primary: boolean;
+  visit_radius_m?: number | null;
+  visit_dwell_minutes?: number | null;
   active: boolean;
 };
 export type CustomerVisit = {
@@ -60,6 +62,8 @@ export type CustomerVisit = {
   status: "suggested" | "confirmed" | "dismissed";
   possible_location_count: number | null;
   historical_reason: string | null;
+  next_action?: string | null;
+  task_id?: string | null;
 };
 export type ProductCategory = {
   id: string;

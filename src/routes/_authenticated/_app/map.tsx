@@ -1,3 +1,7 @@
+import { MemberMapActivity, ReportingTeamActivity } from "@/components/crm/member-map-activity";
+import { CustomerVisits } from "@/components/crm/customer-workspace";
+import { ReportingManager } from "@/components/crm/reporting-manager";
+import { useMapReporting } from "@/hooks/use-map-reporting";
 import { useCustomerLogos } from "@/lib/customer-logos";
 import {
   isMemberLayerVisible,
@@ -104,6 +108,8 @@ import {
 import type { CrmMapHandle, MapEmployee, MapLayers, MapMode } from "@/components/map/types";
 import { DailyTaskBoard } from "@/components/crm/daily-task-board";
 import type { DailyTaskScope } from "@/lib/daily-task-progress";
+import { visitRecency } from "@/lib/map-workspace";
+import { MapPipeline } from "@/components/crm/sales-pipeline";
 import { MapRecentActivity } from "@/components/crm/map-recent-activity";
 import { CompanySalesSummary } from "@/components/crm/company-sales-summary";
 import { TravelHistory, type MapTravel } from "@/components/crm/travel-history";
@@ -238,6 +244,21 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const peopleQ = usePeople();
   const teamsQ = useTeams();
   const people = peopleQ.data ?? EMPTY_PEOPLE;
+  const reportingQ = useMapReporting();
+  const [visitReview, setVisitReview] = useState(false);
+  const [managerFilter, setManagerFilter] = useState<string | null>(null);
+  const reporting = useMemo(
+    () => new Map(reportingQ.data?.map((row) => [row.id, row.manager_id])),
+    [reportingQ.data],
+  );
+  const scopedProfiles = people.filter((person) => reporting.has(person.id));
+  const managers = scopedProfiles.filter((person) => person.role === "manager");
+  const bottomProfiles = scopedProfiles.filter(
+    (person) =>
+      (person.role === "admin" || person.role === "employee") &&
+      (!managerFilter || reporting.get(person.id) === managerFilter),
+  );
+
   const teamsById = useMemo(
     () => new Map(teamsQ.data?.map((team) => [team.id, team])),
     [teamsQ.data],
@@ -556,16 +577,8 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const [travel, setTravel] = useState<MapTravel | null>(null);
   const [historyEmployee, setHistoryEmployee] = useState<string | null>(null);
   const historyPeople = useMemo(
-    () =>
-      people.filter(
-        (person) =>
-          person.status === "active" &&
-          (person.id === me.id ||
-            (person.location_sharing &&
-              (me.isAdmin ||
-                (!!person.primary_team_id && me.managedTeamIds.includes(person.primary_team_id))))),
-      ),
-    [people, me.id, me.isAdmin, me.managedTeamIds],
+    () => people.filter((person) => reporting.has(person.id) && person.location_sharing),
+    [people, reporting],
   );
   const historyAllowed = historyPeople.some((person) => person.id === historyEmployee);
   useEffect(() => {
@@ -597,9 +610,25 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const logos = useCustomerLogos(
     [...unmapped, ...mapped].slice(0, resultLimit).map((lead) => lead.id),
   );
+  const lastVisits = useQuery({
+    queryKey: ["crm-last-visits", me.profile.organization_id, me.id],
+    queryFn: ({ signal }) =>
+      crmRpc<{ lead_id: string; location_id: string | null; latest: string }[]>(
+        "crm_map_last_visits",
+        {},
+        signal,
+      ),
+  });
+  const visitTimes = useMemo(
+    () => new Map(lastVisits.data?.map((row) => [row.location_id ?? row.lead_id, row.latest])),
+    [lastVisits.data],
+  );
+  const locationNow = useLocationClock(locQ.data ?? EMPTY_LOCATIONS);
+  const visitDay = Math.floor((locationNow + 6 * 3600000) / 86400000) * 86400000;
   const mapLeads = useMemo(() => {
     const base = (lead: (typeof leads)[number]) => ({
       name: lead.company_name?.trim() || lead.name,
+      lastVisit: lastVisits.data ? visitRecency(visitTimes.get(lead.id), visitDay) : undefined,
       status: lead.status,
       priority: lead.priority,
       lockedIn: activeLock(lead),
@@ -620,6 +649,9 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             ...base(lead),
             id: location.id,
             customerId: lead.id,
+            lastVisit: lastVisits.data
+              ? visitRecency(visitTimes.get(location.id), visitDay)
+              : undefined,
             name: `${base(lead).name} · ${location.name}`,
             lat: location.latitude,
             lng: location.longitude,
@@ -627,7 +659,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
         ];
       }),
     ];
-  }, [mapped, categoryMetadata, locationsQ.data]);
+  }, [mapped, categoryMetadata, locationsQ.data, lastVisits.data, visitTimes, visitDay]);
   const territories = useMemo(
     () =>
       (terrQ.data ?? [])
@@ -642,7 +674,6 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     [terrQ.data, hiddenTerritories],
   );
   const staleMin = org?.settings?.location_stale_minutes ?? 15;
-  const locationNow = useLocationClock(locQ.data ?? EMPTY_LOCATIONS);
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const livePositions = useMemo(
     () =>
@@ -733,9 +764,14 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     () =>
       employees.filter(
         (employee) =>
-          employee.id !== historyEmployee && isMemberLayerVisible(employee.role, layers),
+          reporting.has(employee.id) &&
+          employee.id !== historyEmployee &&
+          (!managerFilter ||
+            employee.id === managerFilter ||
+            reporting.get(employee.id) === managerFilter) &&
+          isMemberLayerVisible(employee.role, layers),
       ),
-    [employees, historyEmployee, layers],
+    [employees, historyEmployee, layers, managerFilter, reporting],
   );
   const freshEmployees = employees.filter((employee) => !employee.stale).length;
   const employeeLayerSummary = locQ.isError
@@ -790,18 +826,14 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     if (openCategory !== "employees" && openCategory !== "managers") return [];
     const wantManagers = openCategory === "managers";
     const located = new Map(employees.map((e) => [e.id, e]));
-    const inScope = (p: (typeof people)[number]) =>
-      located.has(p.id) ||
-      p.id === me.id ||
-      me.isAdmin ||
-      (me.isManager && !!p.primary_team_id && me.managedTeamIds.includes(p.primary_team_id));
     return people
       .filter(
         (p) =>
           p.status === "active" &&
           (p.role === "manager") === wantManagers &&
-          (wantManagers || p.role === "employee" || located.has(p.id)) &&
-          inScope(p),
+          (wantManagers || p.role === "employee" || p.role === "admin") &&
+          reporting.has(p.id) &&
+          (wantManagers || !managerFilter || reporting.get(p.id) === managerFilter),
       )
       .map((p) => ({
         person: p,
@@ -813,7 +845,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
           Number(!!b.location) - Number(!!a.location) ||
           personName(a.person).localeCompare(personName(b.person)),
       );
-  }, [openCategory, employees, people, me, teamsById]);
+  }, [openCategory, employees, people, reporting, teamsById, managerFilter]);
   const taskRows = useMemo((): TaskRow[] => {
     if (openCategory !== "tasks" && openCategory !== "siteVisits") return [];
     return (taskQ.data ?? [])
@@ -984,7 +1016,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     panel?.kind === "lead"
       ? ((panel.source ? mapLeadRows : mapped)?.find((lead) => lead.id === panel.id) ??
         (panel.source === "recent"
-          ? recentLeadsQ.data?.find((lead) => lead.id === panel.id)
+          ? recentLeadsQ.data?.rows.find((lead) => lead.id === panel.id)
           : undefined))
       : undefined;
   const alternatePosition =
@@ -1099,26 +1131,28 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       ),
     };
   });
-  const employeeOptions = activePeople.map((person) => ({
-    id: person.id,
-    name: personName(person),
-    count: optionCounts.owners.get(person.id) ?? 0,
-    icon: (
-      <span aria-hidden="true">
-        <PersonAvatar
-          person={person}
-          className="size-7"
-          fallbackClassName={cn(
-            "font-semibold text-white",
-            AVATAR_COLORS[
-              Array.from(person.id).reduce((sum, value) => sum + value.charCodeAt(0), 0) %
-                AVATAR_COLORS.length
-            ],
-          )}
-        />
-      </span>
-    ),
-  }));
+  const employeeOptions = activePeople
+    .filter((person) => person.role === "admin" || person.role === "employee")
+    .map((person) => ({
+      id: person.id,
+      name: personName(person),
+      count: optionCounts.owners.get(person.id) ?? 0,
+      icon: (
+        <span aria-hidden="true">
+          <PersonAvatar
+            person={person}
+            className="size-7"
+            fallbackClassName={cn(
+              "font-semibold text-white",
+              AVATAR_COLORS[
+                Array.from(person.id).reduce((sum, value) => sum + value.charCodeAt(0), 0) %
+                  AVATAR_COLORS.length
+              ],
+            )}
+          />
+        </span>
+      ),
+    }));
   const onlyMyLeads = filters.ownerIds?.length === 1 && filters.ownerIds[0] === me.id;
   const followUpUnavailable = !!filters.followUps?.length && taskQ.isError;
 
@@ -1472,37 +1506,65 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
           </ClientOnly>
 
           <div className="map-top-layout pointer-events-none absolute inset-x-3 bottom-20 top-3 z-20 grid grid-cols-[minmax(3.125rem,1fr)_minmax(0,20rem)] grid-rows-[auto_minmax(0,1fr)] gap-2">
-            <div className="map-search-row pointer-events-auto relative z-10 col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-1.5 sm:col-span-1 sm:max-w-sm">
-              <MapButton
-                label="Map results"
-                icon={<List />}
-                onClick={() => openWorkspace("results")}
-              />
-              <MapLeadSearch
-                value={filters.q ?? ""}
-                onChange={(q) => updateFilters({ q })}
-                onSelect={(id) => {
-                  focusedSearch.current = null;
-                  openLead(id, "search");
-                }}
-                leads={mapLeadRows}
-                categories={categoryMetadata}
-                locations={additionalLocations}
-                isPending={leadsQ.isPending || categoriesQ.isPending}
-                isError={leadsQ.isError || categoriesQ.isError}
-                onRetry={() => {
-                  void leadsQ.refetch();
-                  void categoriesQ.refetch();
-                }}
-              />
-              <MapButton
-                label="Add lead"
-                icon={<Plus />}
-                onClick={() => {
-                  setCoords(null);
-                  setAddOpen(true);
-                }}
-              />
+            <div className="map-search-row pointer-events-auto relative z-10 col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-1.5 sm:col-span-1">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-sm">
+                <MapButton
+                  label="Map results"
+                  icon={<List />}
+                  onClick={() => openWorkspace("results")}
+                />
+                <MapLeadSearch
+                  value={filters.q ?? ""}
+                  onChange={(q) => updateFilters({ q })}
+                  onSelect={(id) => {
+                    focusedSearch.current = null;
+                    openLead(id, "search");
+                  }}
+                  leads={mapLeadRows}
+                  categories={categoryMetadata}
+                  locations={additionalLocations}
+                  isPending={leadsQ.isPending || categoriesQ.isPending}
+                  isError={leadsQ.isError || categoriesQ.isError}
+                  onRetry={() => {
+                    void leadsQ.refetch();
+                    void categoriesQ.refetch();
+                  }}
+                />
+                <MapButton
+                  label="Add lead"
+                  icon={<Plus />}
+                  onClick={() => {
+                    setCoords(null);
+                    setAddOpen(true);
+                  }}
+                />
+              </div>
+              {managers.length > 0 && (
+                <div
+                  aria-label="Managers"
+                  className="map-manager-profiles hidden min-w-0 items-center gap-1 map-wide:flex"
+                >
+                  {managers.slice(0, 3).map((person) => (
+                    <MapProfileButton
+                      key={person.id}
+                      person={person}
+                      active={employees.some((member) => member.id === person.id && !member.stale)}
+                      size="size-12"
+                      onClick={() => openEmployee(person.id)}
+                    />
+                  ))}
+                  {managers.length > 3 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="View all managers"
+                      onClick={() => setOpenCategory("managers")}
+                    >
+                      +{managers.length - 3}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="map-zoom-rail col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col items-start gap-2">
               <div
@@ -1548,7 +1610,16 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                 <div className="map-dashboard-shortcuts flex min-w-0 items-center justify-end gap-1.5 map-wide:contents">
                   <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
                   <MapRecentActivity
-                    leads={recentLeadsQ.data}
+                    leads={recentLeadsQ.data?.rows}
+                    count={recentLeadsQ.data?.count}
+                    mobilePipeline={(close) => (
+                      <MapPipeline
+                        onLead={(id) => {
+                          close();
+                          openLead(id, "recent");
+                        }}
+                      />
+                    )}
                     loading={recentLeadsQ.isPending}
                     error={recentLeadsQ.isError}
                     retry={() => void recentLeadsQ.refetch()}
@@ -1557,6 +1628,9 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                       openLead(id, "recent");
                     }}
                   />
+                  <div className="hidden min-w-0 map-wide:block">
+                    <MapPipeline onLead={(id) => openLead(id, "recent")} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1602,6 +1676,23 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   active={mode === "pick" || cssFull}
                 >
                   <div className="grid gap-1 [&>button]:justify-start [&>button]:px-2">
+                    <Button variant="ghost" size="sm" onClick={() => setVisitReview(true)}>
+                      Review detected visits
+                    </Button>
+                    {!!managers.length && (
+                      <Button variant="ghost" size="sm" onClick={() => setOpenCategory("managers")}>
+                        Managers
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => setOpenCategory("employees")}>
+                      Employee directory
+                    </Button>
+                    {managerFilter && (
+                      <Button variant="ghost" size="sm" onClick={() => setManagerFilter(null)}>
+                        Show all employees
+                      </Button>
+                    )}
+
                     <Button variant="ghost" size="sm" onClick={toggleFullscreen}>
                       {cssFull ? <Shrink /> : <Expand />}
                       {cssFull ? "Exit fullscreen" : "Fullscreen map"}
@@ -1693,27 +1784,58 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                     label="Teams"
                     tooltipSide="top"
                     horizontal
-                    items={teamOptions}
+                    items={teamOptions.slice(0, 3)}
                     selected={filters.teamIds ?? []}
                     onToggle={(id) =>
                       selectAssignments("teamIds", toggleChoice(filters.teamIds, id))
                     }
                   />
-                  <MapIconRail
-                    label="Employees"
-                    tooltipSide="top"
-                    horizontal
-                    items={employeeOptions}
-                    selected={filters.ownerIds ?? []}
-                    onToggle={(id) =>
-                      selectAssignments("ownerIds", toggleChoice(filters.ownerIds, id))
-                    }
-                  />
+                  {teamOptions.length > 3 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openWorkspace("filters")}
+                      aria-label="View all teams"
+                    >
+                      +{teamOptions.length - 3}
+                    </Button>
+                  )}
+                  <div
+                    aria-label="Employee profiles"
+                    className="map-bottom-profiles hidden items-center gap-1 border-l pl-2 map-wide:flex"
+                  >
+                    {bottomProfiles.slice(0, 3).map((person) => (
+                      <MapProfileButton
+                        key={person.id}
+                        person={person}
+                        active={employees.some(
+                          (member) => member.id === person.id && !member.stale,
+                        )}
+                        size="size-11"
+                        onClick={() => openEmployee(person.id)}
+                      />
+                    ))}
+                    {bottomProfiles.length > 3 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label="View all employees"
+                        onClick={() => setOpenCategory("employees")}
+                      >
+                        +{bottomProfiles.length - 3}
+                      </Button>
+                    )}
+                    {managerFilter && (
+                      <Button size="sm" variant="ghost" onClick={() => setManagerFilter(null)}>
+                        All employees
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-          {panel?.kind === "employee" && historyPeople.some((person) => person.id === panel.id) && (
+          {panel?.kind === "employee" && reporting.has(panel.id) && peopleById.has(panel.id) && (
             <EmployeePanel
               key={panel.id}
               person={peopleById.get(panel.id)!}
@@ -1722,6 +1844,19 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               loc={employees.find((employee) => employee.id === panel.id)}
               canViewHistory={historyPeople.some((person) => person.id === panel.id)}
               onOpenHistory={() => openTravelHistory(panel.id)}
+              onLocate={() => locateEmployee(panel.id, true)}
+              reportingManager={peopleById.get(reporting.get(panel.id) ?? "")}
+              reports={scopedProfiles.filter((person) => reporting.get(person.id) === panel.id)}
+              onProfile={openEmployee}
+              onLead={(id) => openLead(id, "recent")}
+              onFilterReports={
+                me.isAdmin
+                  ? () => {
+                      setManagerFilter(panel.id);
+                      closePanel();
+                    }
+                  : undefined
+              }
             />
           )}
           {historyEmployee && historyAllowed && (
@@ -1852,6 +1987,13 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
         </>
       )}
 
+      <Sheet open={visitReview} onOpenChange={setVisitReview}>
+        <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto">
+          <SheetTitle>Detected customer visits</SheetTitle>
+          <SheetDescription>Review your GPS suggestions before recording a visit.</SheetDescription>
+          {visitReview && <CustomerVisits canRecord />}
+        </SheetContent>
+      </Sheet>
       <Sheet open={mobileControlsOpen} onOpenChange={setMobileControlsOpen}>
         <SheetContent
           id={mobileControlId}
@@ -1878,6 +2020,38 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                 Map filters
               </h3>
               <div className="grid grid-cols-2 gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setMobileControlsOpen(false);
+                    setVisitReview(true);
+                  }}
+                >
+                  Detected visits
+                </Button>
+                {!!managers.length && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setMobileControlsOpen(false);
+                      setOpenCategory("managers");
+                    }}
+                  >
+                    Managers
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setMobileControlsOpen(false);
+                    setOpenCategory("employees");
+                  }}
+                >
+                  Employee directory
+                </Button>
                 <Button
                   variant={onlyMyLeads ? "secondary" : "outline"}
                   aria-pressed={onlyMyLeads}
@@ -1983,6 +2157,40 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   );
 }
 
+function MapProfileButton({
+  person,
+  active,
+  size,
+  onClick,
+}: {
+  person: Person;
+  active: boolean;
+  size: string;
+  onClick: () => void;
+}) {
+  const name = personName(person);
+  return (
+    <button
+      type="button"
+      title={name}
+      aria-label={name}
+      onClick={onClick}
+      className="grid w-14 shrink-0 justify-items-center gap-0.5 rounded-md px-0.5 py-1 text-center hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="relative">
+        <PersonAvatar person={person} className={size} />
+        {active && (
+          <span
+            aria-label="Sharing current location"
+            className="absolute bottom-0 right-0 size-2.5 rounded-full border border-card bg-success"
+          />
+        )}
+      </span>
+      <span className="block w-full truncate text-[10px] leading-tight">{name}</span>
+    </button>
+  );
+}
+
 function EmployeePanel({
   person,
   teamName,
@@ -1990,6 +2198,12 @@ function EmployeePanel({
   loc,
   canViewHistory,
   onOpenHistory,
+  onLocate,
+  reportingManager,
+  reports,
+  onProfile,
+  onLead,
+  onFilterReports,
 }: {
   person: Person;
   teamName?: string | undefined;
@@ -1997,6 +2211,12 @@ function EmployeePanel({
   loc: MapEmployee | undefined;
   canViewHistory: boolean;
   onOpenHistory: () => void;
+  onLocate: () => void;
+  reportingManager: Person | undefined;
+  reports: Person[];
+  onProfile: (id: string) => void;
+  onLead: (id: string) => void;
+  onFilterReports: (() => void) | undefined;
 }) {
   const { data: schedule } = useTrackingSettings();
   const today = useQuery({
@@ -2029,13 +2249,20 @@ function EmployeePanel({
   return (
     <section
       aria-label="Employee location details"
-      className="absolute bottom-14 left-14 right-14 z-30 max-h-[42%] space-y-2 overflow-auto rounded-xl border bg-card p-3 shadow-panel md:right-auto md:w-72"
+      className="absolute bottom-14 left-14 right-14 z-30 max-h-[60%] space-y-2 overflow-auto rounded-xl border bg-card p-3 shadow-panel md:right-auto md:w-96"
     >
       <div className="flex items-start gap-2">
         <PersonAvatar person={person} className="size-9 shrink-0" />
         <div className="min-w-0 flex-1">
           <h2 className="break-words text-sm font-semibold">{personName(person)}</h2>
-          <p className="break-words text-xs text-muted-foreground">{teamName ?? "No team"}</p>
+          <p className="break-words text-xs text-muted-foreground">
+            {person.role ?? "Member"} · {teamName ?? "No team"}
+          </p>
+          {reportingManager && (
+            <p className="text-xs text-muted-foreground">
+              Reports to {personName(reportingManager)}
+            </p>
+          )}
         </div>
         <Button
           variant="ghost"
@@ -2072,11 +2299,48 @@ function EmployeePanel({
           {motion === "possibly_moving" && <KV label="Movement">Possibly moving</KV>}
         </dl>
       )}
+      {person.role === "employee" && <ReportingManager employee={person.id} />}
+      {loc && (
+        <Button variant="outline" size="sm" onClick={onLocate}>
+          View on Map
+        </Button>
+      )}
+      {person.role === "manager" && (
+        <div className="space-y-1 border-t pt-2">
+          <h3 className="text-sm font-medium">Team Members</h3>
+          {reports.length === 0 && (
+            <p className="text-xs text-muted-foreground">No explicit reports assigned.</p>
+          )}
+          <div className="flex flex-wrap">
+            {reports.map((report) => (
+              <MapProfileButton
+                key={report.id}
+                person={report}
+                active={false}
+                size="size-9"
+                onClick={() => onProfile(report.id)}
+              />
+            ))}
+          </div>
+          {reports.length > 0 && onFilterReports && (
+            <Button variant="outline" size="sm" onClick={onFilterReports}>
+              Show reporting employees
+            </Button>
+          )}
+          {reports.length > 0 && (
+            <ReportingTeamActivity
+              manager={person.id}
+              names={new Map(reports.map((person) => [person.id, personName(person)]))}
+            />
+          )}
+        </div>
+      )}
       {canViewHistory && (
         <Button variant="outline" size="sm" className="w-full" onClick={onOpenHistory}>
           <RouteIcon /> View Travel History
         </Button>
       )}
+      <MemberMapActivity employee={person.id} onLead={onLead} />
     </section>
   );
 }

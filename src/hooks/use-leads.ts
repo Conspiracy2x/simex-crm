@@ -130,17 +130,17 @@ export function recentLeadsQueryOptions(organizationId: string, viewerId: string
     queryKey: ["leads", "recent-created", organizationId, viewerId],
     refetchOnWindowFocus: "always",
     queryFn: async ({ signal }) => {
-      const { data, error } = await supabase
+      const { data, error, count } = await supabase
         .from("leads")
-        .select(RECENT_LEAD_COLUMNS)
+        .select(RECENT_LEAD_COLUMNS, { count: "exact" })
         .eq("organization_id", organizationId)
         .is("deleted_at", null)
         .order("created_at", { ascending: false })
         .order("id")
-        .limit(5)
+        .limit(3)
         .abortSignal(signal);
       if (error) throw error;
-      return data ?? [];
+      return { rows: data ?? [], count: count ?? 0 };
     },
   });
 }

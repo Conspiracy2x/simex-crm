@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -56,6 +57,12 @@ export function useLocationSharing() {
           void qc.invalidateQueries({ queryKey: ["locations", "latest"] });
           void qc.invalidateQueries({ queryKey: ["locations", "today"] });
         }, 900);
+      })
+      .on("broadcast", { event: "visit_suggested" }, () => {
+        void qc.invalidateQueries({ queryKey: ["crm-visits"] });
+        toast.info("Possible customer visit", {
+          description: "Review the detection in Map tools.",
+        });
       })
       .on("broadcast", { event: "consent_changed" }, () => {
         void qc.invalidateQueries({ queryKey: ["people"] });

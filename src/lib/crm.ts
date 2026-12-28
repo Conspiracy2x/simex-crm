@@ -1,3 +1,4 @@
+import { securedMoney } from "./secured-money";
 import type { Database } from "@/integrations/supabase/types";
 
 type E = Database["public"]["Enums"];
@@ -146,16 +147,8 @@ export function initials(name: string | null | undefined, fallback = "?") {
   ).toUpperCase();
 }
 
-/** BDT amount in the Bangladeshi Lakh/Crore system, e.g. 10,000,000 → ৳1 Crore. Display only. */
 export function formatMoney(v: number | null | undefined) {
-  if (v == null || !Number.isFinite(v)) return "—";
-  const sign = v < 0 ? "-" : "";
-  const a = Math.abs(v);
-  const short = (n: number) =>
-    new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n);
-  if (a >= 1e7) return `${sign}৳${short(a / 1e7)} Crore`;
-  if (a >= 1e5) return `${sign}৳${short(a / 1e5)} Lakh`;
-  return `${sign}৳${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(a)}`;
+  return v == null || !Number.isFinite(v) ? "—" : securedMoney(v.toFixed(2));
 }
 
 export function errMsg(e: unknown) {

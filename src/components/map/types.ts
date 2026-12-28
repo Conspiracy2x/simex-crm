@@ -10,7 +10,7 @@ export type MapLead = {
   lng: number;
   status: LeadStatus;
   priority: LeadPriority;
-  lockedIn?: boolean;
+  visitAt?: string | undefined;
   category?: string | undefined;
   lastVisit?: string | undefined;
 };
@@ -89,7 +89,7 @@ export type CrmMapProps = {
   mode: MapMode;
   editGeojson?: unknown;
   editColor?: string;
-  onLeadClick?: (id: string) => void;
+  onLeadClick?: (id: string, markerId?: string) => void;
   onTerritoryClick?: (id: string) => void;
   onEmployeeClick?: (id: string) => void;
   onTaskClick?: (id: string) => void;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeLock, hasMapPosition, mapLeadPredicate, toggleChoice } from "@/lib/map-lead-filters";
+import { hasMapPosition, mapLeadPredicate, toggleChoice } from "@/lib/map-lead-filters";
 import type { Lead } from "@/hooks/use-leads";
 
 const now = Date.parse("2026-12-07T03:00:00Z");
@@ -72,12 +72,7 @@ describe("smart map lead filters", () => {
     expect(hasMapPosition({ latitude: 91, longitude: 90 })).toBe(false);
   });
 
-  it("uses the active secured value and excludes team-only assignments from unassigned", () => {
-    expect(activeLock({ ...lead, status: "lost", locked_in_value: 100 })).toBe(false);
-    expect(mapLeadPredicate({ lockIn: "locked" }, now, new Map())(lead)).toBe(false);
-    expect(
-      mapLeadPredicate({ lockIn: "locked" }, now, new Map())({ ...lead, locked_in_value: 1 }),
-    ).toBe(true);
+  it("excludes team-only assignments from unassigned", () => {
     const unassigned = mapLeadPredicate({ unassigned: true }, now, new Map());
     expect(unassigned({ ...lead, owner_id: null })).toBe(false);
     expect(unassigned({ ...lead, owner_id: null, team_id: null })).toBe(true);

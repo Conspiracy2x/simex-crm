@@ -8,7 +8,6 @@ export type Lead = Tables<"leads"> & {
   customer_since?: string | null;
   products_of_interest?: string | null;
   company_category_id?: string | null;
-  secured_value_text?: string | null;
   estimated_value_text?: string | null;
 };
 export type LeadFilters = {
@@ -24,11 +23,10 @@ export type LeadFilters = {
   createdFrom?: string | undefined;
   createdTo?: string | undefined;
   unassigned?: boolean | undefined;
-  lockIn?: "locked" | "unlocked" | undefined;
 };
 
 export const LEAD_COLUMNS =
-  "id, lead_number, name, company_name, company_category_id, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, locked_in_value, locked_in_at, locked_in_by, lock_in_method, unlocked_at, secured_value_text:locked_in_value::text, estimated_value_text:estimated_value::text" as const;
+  "id, lead_number, name, company_name, company_category_id, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, estimated_value_text:estimated_value::text" as const;
 
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 
@@ -38,8 +36,7 @@ type LeadFilterQuery<Q> = {
   in(column: "status", values: readonly LeadStatus[]): Q;
   in(column: "priority", values: readonly LeadPriority[]): Q;
   eq(column: "team_id" | "owner_id" | "territory_id" | "created_by", value: string): Q;
-  is(column: "owner_id" | "locked_in_value", value: null): Q;
-  not(column: "locked_in_value", operator: "is", value: null): Q;
+  is(column: "owner_id", value: null): Q;
   gte(column: "created_at", value: string): Q;
   lte(column: "created_at", value: string): Q;
 };
@@ -59,8 +56,6 @@ export function applyLeadFilters<Q extends LeadFilterQuery<Q>>(q: Q, f: LeadFilt
   if (f.teamId) query = query.eq("team_id", f.teamId);
   if (f.unassigned) query = query.is("owner_id", null);
   else if (f.ownerId) query = query.eq("owner_id", f.ownerId);
-  if (f.lockIn === "locked") query = query.not("locked_in_value", "is", null);
-  if (f.lockIn === "unlocked") query = query.is("locked_in_value", null);
   if (f.creatorId) query = query.eq("created_by", f.creatorId);
   if (f.territoryId) query = query.eq("territory_id", f.territoryId);
   if (f.createdFrom) query = query.gte("created_at", new Date(f.createdFrom).toISOString());
@@ -91,7 +86,7 @@ const mapLeadSelect = () =>
   categoryDb
     .from("leads")
     .select(
-      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, latitude, longitude, status, priority, progress, estimated_value, locked_in_value, locked_in_at, team_id, owner_id, territory_id, next_follow_up_at, created_by, created_at, updated_at, deleted_at, secured_value_text:locked_in_value::text",
+      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, latitude, longitude, status, priority, progress, estimated_value, team_id, owner_id, territory_id, next_follow_up_at, created_by, created_at, updated_at, deleted_at",
     )
     .is("deleted_at", null);
 
@@ -193,7 +188,7 @@ export function useLead(id: string | null | undefined) {
 export function useInvalidateLead() {
   const qc = useQueryClient();
   return (id?: string) => {
-    const keys = [["leads"], ["tasks"], ["reports"], ["secured-projects"], ["leads-log"]];
+    const keys = [["leads"], ["tasks"], ["reports"], ["crm-pipeline"], ["leads-log"]];
     if (id) keys.push(["lead", id], ["lead-detail", id]);
     return Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
   };

@@ -184,7 +184,7 @@ export function LeadFormDialog({
         description: lead.description ?? "",
         lead_date: lead.lead_date ?? "",
         project_type: lead.project_type ?? "",
-        estimated_value: lead.estimated_value?.toString() ?? "",
+        estimated_value: lead.estimated_value_text ?? lead.estimated_value?.toString() ?? "",
         boq_status: lead.boq_status ?? "",
         boq_notes: lead.boq_notes ?? "",
       });
@@ -299,8 +299,8 @@ export function LeadFormDialog({
     if (busy || gpsPending || logoBusy || location.kind !== "ready") return;
     const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
-    if (value !== null && (!Number.isFinite(value) || value < 0))
-      return void toast.error("Estimated value must be a positive number");
+    if (!editing && value !== null && !/^\d{1,14}(?:\.\d{1,2})?$/.test(f.estimated_value.trim()))
+      return void toast.error("Enter a non-negative BDT estimate with at most two decimal places");
 
     setBusy(true);
     try {
@@ -339,24 +339,21 @@ export function LeadFormDialog({
         priority: f.priority,
         next_follow_up_at: fromLocalInput(f.next_follow_up_at),
         description: f.description.trim() || null,
-        project_type: f.project_type.trim() || null,
-        estimated_value: value,
+        ...(!editing
+          ? { project_type: f.project_type.trim() || null, estimated_value: value }
+          : {}),
         boq_status: f.boq_status.trim() || null,
         boq_notes: f.boq_notes.trim() || null,
       };
       if (editing && lead) {
-        const { data, error } = await categoryDb
+        const { error } = await categoryDb
           .from("leads")
           .update(payload)
           .eq("id", lead.id)
-          .select("locked_in_value")
-          .maybeSingle();
+          .select("id")
+          .single();
         if (error) throw error;
-        toast.success(
-          lead.locked_in_value == null && data?.locked_in_value != null
-            ? "Project locked in successfully. Secured business value updated."
-            : "Lead updated",
-        );
+        toast.success("Lead updated");
         void invalidate(lead.id);
         await finishLogo(lead.id);
         onSaved?.(lead.id, point);
@@ -680,26 +677,37 @@ export function LeadFormDialog({
               Project details (optional)
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <F label="Project type">
-                <Input
-                  value={f.project_type}
-                  onChange={set("project_type")}
-                  placeholder="Residential, commercial…"
-                />
-              </F>
-              <F label="Estimated value (BDT ৳)">
-                <Input
-                  placeholder="e.g. 500000"
-                  value={f.estimated_value}
-                  onChange={set("estimated_value")}
-                  inputMode="decimal"
-                />
-                {f.estimated_value.trim() !== "" && Number.isFinite(Number(f.estimated_value)) && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    = {formatMoney(Number(f.estimated_value))}
-                  </p>
-                )}
-              </F>
+              {!editing && (
+                <>
+                  <F label="Initial project name">
+                    <Input
+                      value={f.project_type}
+                      onChange={set("project_type")}
+                      maxLength={200}
+                      placeholder="Project name"
+                    />
+                  </F>
+                  <F label="Estimated value (BDT ৳)">
+                    <Input
+                      placeholder="e.g. 500000"
+                      value={f.estimated_value}
+                      onChange={set("estimated_value")}
+                      inputMode="decimal"
+                    />
+                    {f.estimated_value.trim() !== "" &&
+                      Number.isFinite(Number(f.estimated_value)) && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          = {formatMoney(Number(f.estimated_value))}
+                        </p>
+                      )}
+                  </F>
+                </>
+              )}{" "}
+              {editing && (
+                <p className="text-sm text-muted-foreground">
+                  Manage estimates and stages in Customer projects.
+                </p>
+              )}
               <F label="BOQ status">
                 <Input
                   value={f.boq_status}

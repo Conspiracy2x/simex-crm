@@ -1,5 +1,7 @@
 // Browser-only module: import it with React.lazy behind <ClientOnly>, never statically from a route.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { showVisitLabel, visitWindow } from "@/lib/map-workspace";
+import { dhakaTime } from "@/lib/customer-workflows";
 import L from "leaflet";
 import "leaflet.markercluster";
 import "@geoman-io/leaflet-geoman-free";
@@ -31,12 +33,11 @@ function leadIcon(
   status: CrmMapProps["leads"][number]["status"],
   priority: string,
   selected: boolean,
-  lockedIn = false,
 ) {
   const color = statusMeta(status).color;
   return L.divIcon({
     className: "",
-    html: `<div class="simex-pin${selected ? " is-selected" : ""}" style="background:${color}"><span>${PRIORITY_MARK[priority] ?? ""}</span>${lockedIn ? '<span class="simex-pin-lock" aria-hidden="true"><svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="8" height="6" rx="1"/><path d="M6 7V5a2 2 0 0 1 4 0v2"/></svg></span>' : ""}</div>`,
+    html: `<div class="simex-pin${selected ? " is-selected" : ""}" style="background:${color}"><span>${PRIORITY_MARK[priority] ?? ""}</span></div>`,
     iconSize: [26, 26],
     iconAnchor: [13, 26],
   });
@@ -195,15 +196,28 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     leadMarkers.current.clear();
     const m = map.current;
     const labelUpdates: (() => void)[] = [];
+    let timer: number | undefined;
+    let frame = 0;
+    const occupied = new Set<string>();
+    const updateLabels = () => {
+      occupied.clear();
+      labelUpdates.forEach((update) => update());
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateLabels);
+    };
     const markers = props.leads.map((l) => {
       const mk = L.marker([l.lat, l.lng], {
-        icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId, l.lockedIn),
-        title: [l.name, l.lastVisit, l.lockedIn && "Locked In"].filter(Boolean).join(" · "),
+        icon: leadIcon(l.status, l.priority, l.id === props.selectedLeadId),
+        title: [l.name, l.lastVisit].filter(Boolean).join(" · "),
         keyboard: true,
       });
       mk.bindTooltip(
         textTip(
-          [l.name, l.category, l.lastVisit, l.lockedIn && "Locked In"].filter(Boolean).join(" · "),
+          [l.name, l.category, l.visitAt && dhakaTime(l.visitAt, true), l.lastVisit]
+            .filter(Boolean)
+            .join(" · "),
         ),
         {
           direction: "top",
@@ -212,9 +226,9 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       );
       mk.on("click", (e: L.LeafletMouseEvent) => {
         if (cb.current.mode === "pick") return cb.current.onPick?.(e.latlng.lat, e.latlng.lng);
-        if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.customerId ?? l.id);
+        if (cb.current.mode === "browse") cb.current.onLeadClick?.(l.customerId ?? l.id, l.id);
       });
-      if (l.lastVisit) {
+      if (l.lastVisit && showVisitLabel(l.visitAt, Date.now())) {
         const label = L.tooltip({
           permanent: true,
           direction: "bottom",
@@ -222,21 +236,46 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
           className: "map-visit-label",
         }).setContent(textTip(l.lastVisit));
         const updateLabel = () => {
-          if (m?.hasLayer(mk) && m.getZoom() >= 15) label.setLatLng(mk.getLatLng()).addTo(m);
-          else label.remove();
+          if (m?.hasLayer(mk) && m.getZoom() >= 15 && showVisitLabel(l.visitAt, Date.now())) {
+            const pt = m.latLngToLayerPoint(mk.getLatLng());
+            const x = Math.floor(pt.x / 80),
+              y = Math.floor(pt.y / 22);
+            for (let i = x - 1; i <= x + 1; i++)
+              for (let j = y - 1; j <= y + 1; j++)
+                if (occupied.has(i + "," + j)) {
+                  label.remove();
+                  return;
+                }
+            occupied.add(x + "," + y);
+            label.setLatLng(mk.getLatLng()).addTo(m);
+            return;
+          }
+          label.remove();
         };
         labelUpdates.push(updateLabel);
-        mk.on("add", updateLabel);
+        mk.on("add", schedule);
         mk.on("remove", () => label.remove());
       }
       leadMarkers.current.set(l.id, mk);
       return mk;
     });
     c.addLayers(markers);
-    const updateLabels = () => labelUpdates.forEach((update) => update());
-    m?.on("zoomend", updateLabels);
+    const expire = () => {
+      updateLabels();
+      const now = Date.now();
+      let next = Infinity;
+      for (const lead of props.leads) {
+        const until = Date.parse(lead.visitAt ?? "") + visitWindow - now;
+        if (until > 0) next = Math.min(next, until);
+      }
+      if (Number.isFinite(next)) timer = window.setTimeout(expire, next + 1);
+    };
+    expire();
+    m?.on("zoomend moveend", schedule);
     return () => {
-      m?.off("zoomend", updateLabels);
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      m?.off("zoomend moveend", schedule);
       c.clearLayers();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -303,8 +342,7 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       if (!id) continue;
       const mk = leadMarkers.current.get(id);
       const l = byId.get(id);
-      if (mk && l)
-        mk.setIcon(leadIcon(l.status, l.priority, id === props.selectedLeadId, l.lockedIn));
+      if (mk && l) mk.setIcon(leadIcon(l.status, l.priority, id === props.selectedLeadId));
     }
     prevSel.current = props.selectedLeadId ?? null;
   }, [props.selectedLeadId, props.leads]);

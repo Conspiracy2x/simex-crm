@@ -52,10 +52,6 @@ function progressRange(progress: number): (typeof PROGRESS_RANGES)[number] {
   return progress > 25 ? "26–50" : "0–25";
 }
 
-export function activeLock(lead: Pick<Lead, "status" | "locked_in_value">) {
-  return lead.status !== "lost" && lead.locked_in_value != null;
-}
-
 export function mapLeadPredicate(
   filters: MapLeadFilters,
   now: number,
@@ -68,10 +64,7 @@ export function mapLeadPredicate(
   const today = dhakaDate(now);
   const min = filters.minValue ? Number(filters.minValue) : null;
   const max = filters.maxValue ? Number(filters.maxValue) : null;
-  return (
-    lead: Omit<MapLeadRow, "company_category_id" | "secured_value_text"> &
-      Pick<Lead, "company_category_id">,
-  ) => {
+  return (lead: Omit<MapLeadRow, "company_category_id"> & Pick<Lead, "company_category_id">) => {
     if (lead.deleted_at) return false;
     if (
       ignoreGroup !== "categories" &&
@@ -109,7 +102,6 @@ export function mapLeadPredicate(
       return false;
     if (filters.territoryId && filters.territoryId !== lead.territory_id) return false;
     if (filters.unassigned && (lead.owner_id || lead.team_id)) return false;
-    if (filters.lockIn && (filters.lockIn === "locked") !== activeLock(lead)) return false;
     if (filters.progress?.length && !filters.progress.includes(progressRange(lead.progress)))
       return false;
     if (min != null || max != null) {

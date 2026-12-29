@@ -1,3 +1,4 @@
+import { useMapDashboardFit } from "@/hooks/use-map-dashboard-fit";
 import { profileAvatarOptions, visibleProfileAvatar } from "@/hooks/use-profile-avatar";
 import { MemberMapActivity, ReportingTeamActivity } from "@/components/crm/member-map-activity";
 import { CustomerVisits } from "@/components/crm/customer-workspace";
@@ -197,6 +198,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const sheetDetails = useIsMobile(1280);
   const mapRef = useRef<CrmMapHandle>(null);
   const mapViewport = useRef<HTMLDivElement>(null);
+  const dashboardFit = useMapDashboardFit();
   const [mapReady, setMapReady] = useState(false);
   const attachMap = useCallback((handle: CrmMapHandle | null) => {
     mapRef.current = handle;
@@ -1606,15 +1608,26 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               </div>
             </div>
 
-            <div className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0">
-              <div className="map-dashboard-content grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 p-0.5 map-wide:grid-cols-1">
+            <div
+              ref={dashboardFit.dashboard}
+              data-compact={dashboardFit.compact}
+              className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0"
+            >
+              <div
+                ref={dashboardFit.content}
+                className="map-dashboard-content grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 p-0.5 map-wide:grid-cols-1"
+              >
                 {me.isAdmin && (
                   <div className="map-sales-row col-span-2 min-w-0 map-wide:col-span-1">
                     <CompanySalesSummary />
                   </div>
                 )}
                 <div className="map-dashboard-shortcuts flex min-w-0 items-center justify-end gap-1.5 map-wide:contents">
-                  <DailyTaskBoard savedScope={taskScope} onScopeChange={setTaskScope} />
+                  <DailyTaskBoard
+                    savedScope={taskScope}
+                    onScopeChange={setTaskScope}
+                    previewLimit={dashboardFit.taskLimit}
+                  />
                   <MapRecentActivity
                     leads={recentLeadsQ.data?.rows}
                     count={recentLeadsQ.data?.count}
@@ -1634,7 +1647,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                       openLead(id, "recent");
                     }}
                   />
-                  <div className="hidden min-w-0 map-wide:block">
+                  <div className="map-dashboard-pipeline-preview hidden min-w-0 map-wide:block">
                     <MapPipeline onLead={(id) => openLead(id, "recent")} />
                   </div>
                 </div>

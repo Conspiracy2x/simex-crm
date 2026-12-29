@@ -23,7 +23,7 @@ import { CustomerLogo } from "./customer-logo";
 import { MAP_CONTROL } from "./map-floating-controls";
 
 const rowClass =
-  "flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "map-recent-row flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 function RecentTime({ value }: { value: string }) {
   return (
@@ -49,9 +49,9 @@ function RecentCard({
   return (
     <section
       aria-label={title}
-      className="map-dashboard-surface pointer-events-auto min-w-0 px-2 py-1"
+      className="map-dashboard-recent-card map-dashboard-surface pointer-events-auto min-w-0 px-2 py-1"
     >
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div className="map-recent-heading flex items-center justify-between gap-2 px-1">
         <h2 className="min-w-0 text-sm font-medium">{title}</h2>
         {action}
       </div>
@@ -148,7 +148,7 @@ export function MapRecentActivity({
   );
   const leadCount =
     count == null ? null : (
-      <p className="px-1.5 text-xs text-muted-foreground">
+      <p className="map-recent-count px-1.5 text-xs text-muted-foreground">
         {count.toLocaleString()} accessible {count === 1 ? "lead" : "leads"}
       </p>
     );
@@ -205,7 +205,7 @@ export function MapRecentActivity({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <div className="hidden min-w-0 grid-cols-1 gap-2 map-wide:grid">
+      <div className="map-dashboard-recent-preview hidden min-w-0 grid-cols-1 gap-2 map-wide:grid">
         <RecentCard title="Recently Added Leads" action={viewAllLeads}>
           {leadCount}
           {leadsBody}

@@ -88,9 +88,11 @@ const mobileTaskSheet = "max-h-[85dvh] rounded-t-xl p-4 pb-[max(1rem,env(safe-ar
 export function DailyTaskBoard({
   savedScope,
   onScopeChange,
+  previewLimit = 5,
 }: {
   savedScope: DailyTaskScope;
   onScopeChange: (scope: DailyTaskScope) => void;
+  previewLimit?: number;
 }) {
   const me = useMe();
   const canManage = me.isAdmin || me.isManager;
@@ -186,7 +188,7 @@ export function DailyTaskBoard({
     setDay(nextDay);
     setSheet("details");
   };
-  const renderDays = () =>
+  const renderDays = (limit?: number) =>
     days.map((day, index) => {
       const pending = results[index * 2]!;
       const completed = results[index * 2 + 1]!;
@@ -210,13 +212,16 @@ export function DailyTaskBoard({
           }}
           onOpen={() => openDay(day)}
           actions={actions}
+          previewLimit={limit}
         />
       );
     });
   return (
     <>
       <Sheet open={sheet !== null} onOpenChange={(open) => setSheet(open ? "overview" : null)}>
-        <div className="hidden min-w-0 space-y-2 map-wide:block">{wide && renderDays()}</div>
+        <div className="map-dashboard-task-preview hidden min-w-0 space-y-2 map-wide:block">
+          {wide && renderDays(previewLimit)}
+        </div>
         <SheetTrigger asChild>
           <Button
             size="icon"
@@ -286,6 +291,7 @@ function TaskDayCard({
   retry,
   onOpen,
   actions,
+  previewLimit,
 }: {
   day: DailyTaskDay;
   data: DailyTaskProgress | undefined;
@@ -295,17 +301,18 @@ function TaskDayCard({
   retry: () => void;
   onOpen: () => void;
   actions: TaskActions;
+  previewLimit: number | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const title = titleFor(day);
   const percent = data ? taskCompletionPercentage(data) : 0;
-  const visible = rows.slice(0, expanded ? 10 : 5);
+  const visible = rows.slice(0, previewLimit ?? (expanded ? 10 : 5));
   return (
     <section
       aria-label={title}
-      className="map-dashboard-surface pointer-events-auto min-w-0 px-3 py-2"
+      className="map-dashboard-task-card map-dashboard-surface pointer-events-auto min-w-0 px-3 py-2"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+      <div className="map-task-heading flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <h2 className="text-sm font-medium">{title}</h2>
         {data?.date && (
           <time dateTime={data.date} className="text-[11px] text-muted-foreground">
@@ -314,7 +321,7 @@ function TaskDayCard({
         )}
       </div>
       {data && data.total > 0 && (
-        <div className="mt-1.5 space-y-1 text-[11px]" aria-live="polite">
+        <div className="map-task-progress mt-1.5 space-y-1 text-[11px]" aria-live="polite">
           <div className="flex justify-between gap-2 tabular-nums">
             <span className="text-muted-foreground">
               {data.completed} of {data.total} completed
@@ -338,18 +345,25 @@ function TaskDayCard({
         </div>
       )}
       {error ? (
-        <button type="button" onClick={retry} className="mt-2 text-xs text-destructive underline">
+        <button
+          type="button"
+          onClick={retry}
+          className="map-task-state mt-2 text-xs text-destructive underline"
+        >
           Tasks unavailable · Retry
         </button>
       ) : loading ? (
-        <p className="mt-2 text-xs text-muted-foreground" role="status">
+        <p className="map-task-state mt-2 text-xs text-muted-foreground" role="status">
           Loading tasks…
         </p>
       ) : !data?.total ? (
-        <p className="mt-2 text-xs text-muted-foreground">No tasks scheduled</p>
-      ) : (
+        <p className="map-task-state mt-2 text-xs text-muted-foreground">No tasks scheduled</p>
+      ) : visible.length ? (
         <ul
-          className={cn("mt-1 divide-y divide-border/60", expanded && "max-h-56 overflow-y-auto")}
+          className={cn(
+            "map-task-rows mt-1 divide-y divide-border/60",
+            previewLimit == null && expanded && "max-h-56 overflow-y-auto",
+          )}
         >
           {visible.map((row) => (
             <CompactTaskRow
@@ -360,8 +374,8 @@ function TaskDayCard({
             />
           ))}
         </ul>
-      )}
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 text-xs">
+      ) : null}
+      <div className="map-task-actions flex min-h-7 flex-wrap items-center justify-between gap-x-3 text-xs">
         {day === "today" && (
           <Button
             type="button"
@@ -374,7 +388,7 @@ function TaskDayCard({
           </Button>
         )}
         <div className="ml-auto flex items-center gap-3">
-          {!error && !loading && rows.length > 5 && (
+          {!error && !loading && previewLimit == null && rows.length > 5 && (
             <Button
               type="button"
               size="sm"
@@ -394,7 +408,9 @@ function TaskDayCard({
             aria-label={`View all ${title}`}
             onClick={onOpen}
           >
-            View All
+            {previewLimit != null && (data?.total ?? 0) > visible.length
+              ? `View All (${data?.total})`
+              : "View All"}
           </Button>
         </div>
       </div>
@@ -426,7 +442,7 @@ function CompactTaskRow({
   const later = historicalDate && completedAfterTaskDay(row, historicalDate);
   const label = complete ? "Completed" : status === "in_progress" ? "In progress" : "Unfinished";
   return (
-    <li className="flex min-w-0 items-center gap-1 py-1">
+    <li className="map-task-row flex min-w-0 items-center gap-1 py-1">
       {!historicalDate && actions.canToggle(task) ? (
         <button
           type="button"
@@ -452,14 +468,31 @@ function CompactTaskRow({
         <button
           type="button"
           className={cn(
-            "block max-w-full break-words text-left text-xs font-medium hover:underline",
+            "map-task-title block max-w-full break-words text-left text-xs font-medium hover:underline",
             complete && "text-muted-foreground line-through",
           )}
+          title={task.title}
           onClick={() => actions.edit(task)}
         >
           {task.title}
         </button>
-        <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-tight text-muted-foreground">
+        <p
+          className="map-task-meta mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-tight text-muted-foreground"
+          title={[
+            customer,
+            due_at && dhakaTime(due_at),
+            task.kind === "site_visit" && "Visit task",
+            status === "in_progress" && !later && "In progress",
+            later && "Completed today",
+            task.priority === "urgent"
+              ? "Urgent"
+              : task.priority === "high"
+                ? "High priority"
+                : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        >
           {customer && <span className="min-w-0 [overflow-wrap:anywhere]">{customer}</span>}
           {due_at && <time dateTime={due_at}>{dhakaTime(due_at)}</time>}
           {task.kind === "site_visit" && <span>Visit task</span>}

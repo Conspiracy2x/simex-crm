@@ -91,12 +91,17 @@ function OpportunityRow({
     <button
       type="button"
       onClick={action}
-      className="flex w-full min-w-0 items-start justify-between gap-2 rounded-md px-1.5 py-2 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      className="map-pipeline-row flex w-full min-w-0 items-start justify-between gap-2 rounded-md px-1.5 py-2 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
     >
       {showLogo && <CustomerLogo name={row.customer} path={logoPath ?? null} className="size-7" />}
       <span className={`${wrap} flex-1`}>
-        <span className="block font-medium">{row.name}</span>
-        <span className="block text-muted-foreground">
+        <span className="map-pipeline-name block font-medium" title={row.name}>
+          {row.name}
+        </span>
+        <span
+          className="map-pipeline-customer block text-muted-foreground"
+          title={`${row.customer} · ${stages[row.stage]}`}
+        >
           {row.customer} · {stages[row.stage]}
         </span>
       </span>
@@ -119,10 +124,10 @@ export function MapPipeline({ onLead }: { onLead: (lead: string) => void }) {
   return (
     <>
       <section
-        className="map-dashboard-surface pointer-events-auto min-w-0 space-y-1 px-2 py-1"
+        className="map-dashboard-pipeline-card map-dashboard-surface pointer-events-auto min-w-0 space-y-1 px-2 py-1"
         aria-label="Sales Pipeline"
       >
-        <div className="flex items-center justify-between gap-1">
+        <div className="map-pipeline-heading flex items-center justify-between gap-1">
           <h2 className="text-sm font-medium">Sales Pipeline</h2>
           <Button
             variant="link"
@@ -141,12 +146,17 @@ export function MapPipeline({ onLead }: { onLead: (lead: string) => void }) {
           <p className="text-xs text-muted-foreground">Loading pipeline…</p>
         ) : (
           <>
-            <p className={`${wrap} text-sm font-medium tabular-nums`}>
-              {securedMoney(summary.data.total)}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {summary.data.count} active {summary.data.count === 1 ? "project" : "projects"}
-            </p>
+            <div className="map-pipeline-summary">
+              <p
+                className={`${wrap} text-sm font-medium tabular-nums`}
+                title={securedMoney(summary.data.total, true)}
+              >
+                {securedMoney(summary.data.total)}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {summary.data.count} active {summary.data.count === 1 ? "project" : "projects"}
+              </p>
+            </div>
             {top.length ? (
               <ul className="min-w-0 divide-y">
                 {top.map((row) => (

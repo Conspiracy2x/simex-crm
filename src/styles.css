@@ -441,18 +441,16 @@ body {
 @media (width >= 48rem) and ((height > 31.25rem) or (pointer: fine)) {
   .crm-map-dashboard {
     grid-row: 1 / span 2;
-    max-height: calc(100% - 3.125rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    pointer-events: auto;
+    height: 100%;
+    max-height: none;
+    pointer-events: none;
   }
 
   @container crm-map (width < 44rem) {
     .crm-map-dashboard {
       grid-row: 2;
       margin-inline-start: 0.25rem;
-      max-height: calc(100% - 3.125rem);
+      height: 100%;
     }
   }
 }
@@ -675,9 +673,6 @@ body {
   .map-top-layout {
     bottom: calc(var(--map-toolbar-height, 4rem) + var(--map-toolbar-margin) + 2rem);
   }
-  .crm-map-dashboard {
-    max-height: 100%;
-  }
   .map-manager-profiles {
     display: flex;
     flex-wrap: wrap;
@@ -734,5 +729,184 @@ body {
     bottom: calc(var(--map-toolbar-height, 4rem) + var(--map-toolbar-margin) + 2rem);
     width: min(33rem, 100cqw - 26.5rem);
     max-height: none;
+  }
+}
+
+/* Only inline desktop previews are compacted; portal drawers retain full detail.
+   The dashboard measures its available grid area and reduces only task preview rows
+   before falling back to the existing drawers on exceptionally short viewports. */
+@media (width >= 48rem) and ((height > 31.25rem) or (pointer: fine)) {
+  .crm-map-dashboard .map-dashboard-content,
+  .crm-map-dashboard .map-dashboard-recent-preview,
+  .crm-map-dashboard .map-sales-row section {
+    gap: 0.25rem;
+    padding: 0;
+  }
+
+  .crm-map-dashboard .map-dashboard-task-preview {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .crm-map-dashboard .map-dashboard-task-preview > * {
+    margin-block: 0;
+  }
+
+  .crm-map-dashboard .map-dashboard-task-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.125rem 0.375rem;
+  }
+
+  .crm-map-dashboard .map-task-heading {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .crm-map-dashboard :is(.map-task-progress, .map-task-state) {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .crm-map-dashboard .map-task-actions {
+    grid-column: 2;
+    grid-row: 2;
+    column-gap: 0.375rem;
+  }
+
+  .crm-map-dashboard .map-task-rows {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .crm-map-dashboard .map-sales-card {
+    gap: 0.125rem;
+    padding-block: 0.25rem;
+  }
+
+  .crm-map-dashboard
+    :is(.map-dashboard-task-card, .map-dashboard-recent-card, .map-dashboard-pipeline-card) {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .crm-map-dashboard :is(.map-task-heading, .map-recent-heading, .map-pipeline-heading) h2 {
+    line-height: 1.25;
+  }
+
+  .crm-map-dashboard :is(.map-recent-heading, .map-pipeline-heading, .map-task-actions) button,
+  .crm-map-dashboard .map-recent-heading a {
+    height: 1.5rem;
+  }
+
+  .crm-map-dashboard .map-task-progress {
+    margin-top: 0.125rem;
+  }
+
+  .crm-map-dashboard .map-task-progress > * {
+    margin-block: 0;
+  }
+
+  .crm-map-dashboard .map-task-progress > * + * {
+    margin-top: 0.125rem;
+  }
+
+  .crm-map-dashboard .map-task-progress > :first-child {
+    gap: 0.25rem;
+  }
+
+  .crm-map-dashboard .map-task-state,
+  .crm-map-dashboard .map-task-rows {
+    margin-top: 0.125rem;
+  }
+
+  .crm-map-dashboard .map-task-actions {
+    min-height: 1.5rem;
+  }
+
+  .crm-map-dashboard .map-task-actions > div {
+    gap: 0.375rem;
+  }
+
+  .crm-map-dashboard .map-task-row {
+    padding-block: 0;
+  }
+
+  .crm-map-dashboard .map-task-row > :first-child {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .crm-map-dashboard .map-task-title,
+  .crm-map-dashboard :is(.map-pipeline-name, .map-pipeline-customer) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.25;
+  }
+
+  .crm-map-dashboard .map-task-meta {
+    margin-top: 0;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .crm-map-dashboard .map-task-meta > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .crm-map-dashboard .map-recent-row,
+  .crm-map-dashboard .map-pipeline-row {
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.25rem;
+  }
+
+  .crm-map-dashboard :is(.map-recent-row, .map-pipeline-row) > :first-child {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .crm-map-dashboard .map-recent-count {
+    line-height: 1.25;
+  }
+
+  .crm-map-dashboard .map-pipeline-summary {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 0.5rem;
+  }
+
+  .crm-map-dashboard .map-dashboard-pipeline-card {
+    display: grid;
+    gap: 0.125rem;
+  }
+
+  .crm-map-dashboard .map-dashboard-pipeline-card > * {
+    margin-block: 0;
+  }
+
+  .crm-map-dashboard[data-compact="true"]
+    :is(
+      .map-dashboard-task-preview,
+      .map-dashboard-recent-preview,
+      .map-dashboard-pipeline-preview
+    ) {
+    display: none;
+  }
+
+  .crm-map-dashboard[data-compact="true"] .map-dashboard-shortcuts {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .crm-map-dashboard[data-compact="true"] .map-mobile-shortcut {
+    display: inline-flex;
   }
 }

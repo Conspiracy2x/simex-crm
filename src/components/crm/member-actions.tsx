@@ -33,13 +33,16 @@ import { usePeople, useTeams, personName, type Person } from "@/hooks/use-direct
 import { ROLES, type AppRole, type AccountStatus } from "@/lib/crm";
 import { PersonSelect } from "./common";
 
-type Kind = "role" | "team" | "status" | "reassign" | "edit";
+import { ReportingManager } from "./reporting-manager";
+import { Reports, MemberRetirement } from "./member-retirement";
+import { useMapReporting } from "@/hooks/use-map-reporting";
+import { crmRpc } from "@/lib/customer-workflows";
+type Kind = "reporting" | "delete" | "role" | "team" | "status" | "reassign" | "edit";
 
 export function useMemberInvalidate() {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["people", "memberships", "member-stats", "teams", "me", "leads"])
-      void qc.invalidateQueries({ queryKey: [k] });
+    void qc.invalidateQueries();
   };
 }
 
@@ -48,6 +51,14 @@ export function MemberActionsMenu({ person }: { person: Person }) {
   const [open, setOpen] = useState<Kind | null>(null);
   const [status, setStatus] = useState<AccountStatus>("active");
   const self = person.id === me.id;
+  if ((person as Person & { retired_at?: string }).retired_at)
+    return me.isOwner && open === "delete" ? (
+      <MemberRetirement person={person} onClose={() => setOpen(null)} />
+    ) : me.isOwner ? (
+      <Button variant="outline" size="sm" onClick={() => setOpen("delete")}>
+        Resume cleanup
+      </Button>
+    ) : null;
   const ownerProtected = person.role === "developer" && !me.isOwner;
   const managesThem =
     !!person.primary_team_id && me.managedTeamIds.includes(person.primary_team_id);
@@ -84,6 +95,11 @@ export function MemberActionsMenu({ person }: { person: Person }) {
           )}
           {canAdmin && (
             <DropdownMenuItem onClick={() => setOpen("role")}>Change role</DropdownMenuItem>
+          )}
+          {canAdmin && person.role === "employee" && person.status === "active" && (
+            <DropdownMenuItem onClick={() => setOpen("reporting")}>
+              Change reporting manager
+            </DropdownMenuItem>
           )}
           {canMove && (
             <DropdownMenuItem onClick={() => setOpen("team")}>Change team</DropdownMenuItem>
@@ -129,9 +145,21 @@ export function MemberActionsMenu({ person }: { person: Person }) {
               )}
             </>
           )}
+          {me.isOwner && !self && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-destructive" onClick={() => setOpen("delete")}>
+                Permanently delete member
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <MemberDialog person={person} kind={open} status={status} onClose={() => setOpen(null)} />
+      {open === "delete" ? (
+        <MemberRetirement person={person} onClose={() => setOpen(null)} />
+      ) : (
+        <MemberDialog person={person} kind={open} status={status} onClose={() => setOpen(null)} />
+      )}
     </>
   );
 }
@@ -156,12 +184,20 @@ export function MemberDialog({
   const [target, setTarget] = useState<string | null>(null);
   const [name, setName] = useState(person.full_name);
   const [phone, setPhone] = useState(person.phone ?? "");
+  const roster = useMapReporting();
+  const [manager, setManager] = useState("");
+  const reports = (roster.data ?? [])
+    .filter((p) => p.manager_id === person.id)
+    .map((p) => p.id)
+    .sort();
+  const departing = kind === "status" && status !== "active";
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (kind) {
       setRole(person.role ?? "employee");
       setTeam(person.primary_team_id ?? "");
       setTarget(null);
+      setManager("");
       setName(person.full_name);
       setPhone(person.phone ?? "");
     }
@@ -184,10 +220,17 @@ export function MemberDialog({
       }));
     }
     if (kind === "status" && status)
-      ({ error } = await supabase.rpc("set_member_status", {
-        _user_id: person.id,
-        _status: status,
-      }));
+      try {
+        await crmRpc("crm_member_status", {
+          _user_id: person.id,
+          _status: status,
+          _reports: reports,
+          _manager: manager && manager !== "none" ? manager : null,
+        });
+      } catch (e) {
+        error = { message: e instanceof Error ? e.message : "Status change failed" };
+        void roster.refetch();
+      }
     if (kind === "edit")
       ({ error } = await supabase
         .from("profiles")
@@ -223,6 +266,8 @@ export function MemberDialog({
       (me.isAdmin || me.managedTeamIds.includes(p.primary_team_id)),
   );
   const titles: Record<Kind, string> = {
+    reporting: "Change reporting manager",
+    delete: "Delete member",
     role: "Change role",
     team: "Change primary team",
     status:
@@ -235,7 +280,7 @@ export function MemberDialog({
 
   return (
     <Dialog open={!!kind} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto wrap-anywhere">
         <DialogHeader>
           <DialogTitle>
             {kind ? titles[kind] : ""} · {personName(person)}
@@ -255,6 +300,10 @@ export function MemberDialog({
             {kind === "edit" && "Update the name and phone shown across the CRM."}
           </DialogDescription>
         </DialogHeader>
+        {kind === "reporting" && <ReportingManager employee={person.id} />}
+        {departing && (
+          <Reports ids={reports} target={person.id} value={manager} change={setManager} />
+        )}
         {kind === "role" && (
           <Select value={role} onValueChange={(v) => setRole(v as AppRole)}>
             <SelectTrigger className="w-full">
@@ -305,15 +354,19 @@ export function MemberDialog({
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {kind === "reporting" ? "Done" : "Cancel"}
           </Button>
-          <Button
-            variant={kind === "status" && status !== "active" ? "destructive" : "default"}
-            onClick={submit}
-            disabled={busy}
-          >
-            {busy && <Loader2 className="animate-spin" />} Confirm
-          </Button>
+          {kind !== "reporting" && (
+            <Button
+              variant={kind === "status" && status !== "active" ? "destructive" : "default"}
+              onClick={submit}
+              disabled={
+                busy || !!(departing && (!roster.isSuccess || (reports.length && !manager)))
+              }
+            >
+              {busy && <Loader2 className="animate-spin" />} Confirm
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

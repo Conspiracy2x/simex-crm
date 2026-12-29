@@ -31,6 +31,11 @@ const actions = {
     label: "Continue to Password Reset",
     destination: "/reset-password",
   },
+  email_change: {
+    title: "Confirm your new email",
+    label: "Confirm Email Change",
+    destination: "/auth",
+  },
   invite: {
     title: "Accept your SIMEX CRM invitation",
     label: "Accept Invitation",
@@ -44,7 +49,7 @@ function readEmailLink(): { type: keyof typeof actions; tokenHash: string } | nu
   const type = params.get("type");
   const tokenHash = params.get("token_hash");
   if (
-    (type !== "email" && type !== "recovery" && type !== "invite") ||
+    (type !== "email" && type !== "recovery" && type !== "invite" && type !== "email_change") ||
     !tokenHash ||
     !/^[a-zA-Z0-9_-]{16,256}$/.test(tokenHash)
   ) {
@@ -58,7 +63,16 @@ function AuthCallback() {
   const [link] = useState(readEmailLink);
   const verifying = useRef(false);
   const [failure, setFailure] = useState<string>();
-  useEffect(clearPasswordLinkUrl, []);
+  useEffect(() => {
+    clearPasswordLinkUrl();
+    // A second email can reuse this document in a browser or installed app.
+    const reopen = () => {
+      if (window.location.pathname === "/auth-callback" && window.location.hash)
+        window.location.reload();
+    };
+    window.addEventListener("hashchange", reopen);
+    return () => window.removeEventListener("hashchange", reopen);
+  }, []);
   const [status, setStatus] = useState<"ready" | "verifying" | "invalid" | "verified">(
     link ? "ready" : "invalid",
   );
@@ -75,15 +89,16 @@ function AuthCallback() {
       if (link.type === "recovery") {
         result = await verifyRecoveryLink(link.tokenHash);
       } else {
-        const client = link.type === "email" ? supabase : passwordLinkClient();
+        const client =
+          link.type === "email" || link.type === "email_change" ? supabase : passwordLinkClient();
         const { data, error } = await client.auth.verifyOtp({
           token_hash: link.tokenHash,
           type: link.type,
         });
-        result = { verified: !error && !!data.session, error };
+        result = { verified: !error && (!!data.session || link.type === "email_change"), error };
       }
       if (result.verified) {
-        if (link.type === "email") setStatus("verified");
+        if (link.type === "email" || link.type === "email_change") setStatus("verified");
         else await navigate({ to: "/reset-password", replace: true });
         return;
       }
@@ -95,6 +110,17 @@ function AuthCallback() {
     setStatus("invalid");
   }
 
+  if (status === "verified" && link?.type === "email_change")
+    return (
+      <AuthLayout
+        title="Confirmation received"
+        subtitle="If you received links at both addresses, confirm both to finish the change."
+      >
+        <Button asChild className="w-full">
+          <a href="/auth">Continue to sign in</a>
+        </Button>
+      </AuthLayout>
+    );
   if (status === "verified") {
     return (
       <AuthLayout

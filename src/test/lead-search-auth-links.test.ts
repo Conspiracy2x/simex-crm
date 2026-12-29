@@ -52,6 +52,14 @@ describe("auth email URLs and retry timing", () => {
       "https://simex-crm.vercel.app/reset-password",
     );
   });
+  it("rejects external destinations and untrusted preview origins", () => {
+    expect(() =>
+      authEmailRedirect("//evil.invalid" as "/pending", "https://example.test", project),
+    ).toThrow();
+    expect(
+      authEmailRedirect("/auth-callback", "https://preview.invalid", "https://proxy.invalid"),
+    ).toBe("https://simex-crm.vercel.app/auth-callback");
+  });
   it("preserves isolated origins and only uses a supplied retry header", () => {
     expect(authEmailRedirect("/pending", "http://localhost:3000", "http://127.0.0.1:54321")).toBe(
       "http://localhost:3000/pending",

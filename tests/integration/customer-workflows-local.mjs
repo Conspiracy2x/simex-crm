@@ -1414,6 +1414,9 @@ try {
   console.log(
     "Customer workflows passed: sales and delivery permissions, exact breakdown totals, GPS, visits, historical supply isolation and approval, physical meetings, and logo access.",
   );
+  await (
+    await import("./member-lifecycle.mjs")
+  ).verifyLifecycle({ db, sql, call, actor, one, dev, employee, manager, org, outside, team, id });
 } finally {
   await db.close();
 }

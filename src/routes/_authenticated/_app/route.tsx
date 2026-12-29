@@ -14,6 +14,7 @@ export const Route = createFileRoute("/_authenticated/_app")({
 function AuthenticatedApp() {
   const me = useMe();
   useSecuredProjectsRealtime(me.profile.organization_id);
+  if (!me.isActive) return <a href="/pending">Account inactive · Check status</a>;
   return (
     <AppShell>
       <Outlet />

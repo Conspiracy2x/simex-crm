@@ -27,6 +27,7 @@ function ResetPassword() {
   const [redirect] = useState(() =>
     readPasswordRedirect(window.location.search, window.location.hash),
   );
+  const [code] = useState(() => new URLSearchParams(window.location.search).get("code"));
   const initialization = useRef<Promise<string | null> | null>(null);
   const submitting = useRef(false);
   const [state, setState] = useState<"loading" | "ready" | "invalid" | "success">("loading");
@@ -36,7 +37,7 @@ function ResetPassword() {
 
   useEffect(() => {
     clearPasswordLinkUrl();
-    initialization.current ??= initializePasswordLink(redirect);
+    initialization.current ??= initializePasswordLink(redirect, code);
     let active = true;
     void initialization.current.then((failure) => {
       if (!active) return;
@@ -46,7 +47,7 @@ function ResetPassword() {
     return () => {
       active = false;
     };
-  }, [redirect]);
+  }, [redirect, code]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,12 +172,29 @@ function ResetPassword() {
   );
 }
 
-async function initializePasswordLink(redirect: ReturnType<typeof readPasswordRedirect>) {
+async function initializePasswordLink(
+  redirect: ReturnType<typeof readPasswordRedirect>,
+  code: string | null,
+) {
   if (redirect.kind === "invalid") return resetLinkMessage;
-  if (redirect.kind === "code")
-    return "This code-based link can’t be resumed here. Request a new SIMEX CRM reset link.";
+
   try {
     const { auth } = passwordLinkClient();
+    if (redirect.kind === "code") {
+      if (!code) return resetLinkMessage;
+      let recovery = false;
+      const {
+        data: { subscription },
+      } = auth.onAuthStateChange((event) => {
+        if (event === "PASSWORD_RECOVERY") recovery = true;
+      });
+      const result = await auth
+        .exchangeCodeForSession(code)
+        .finally(() => subscription.unsubscribe());
+      if (result.data.session && recovery) return null;
+      if (result.data.session) await auth.signOut({ scope: "local" });
+      return "This code-based link can’t be resumed here. Request a new SIMEX CRM reset link.";
+    }
     const { data, error } =
       redirect.kind === "legacy"
         ? await auth.setSession({

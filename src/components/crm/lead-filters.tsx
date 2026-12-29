@@ -16,6 +16,7 @@ import { LEAD_STATUSES, PRIORITIES, type LeadPriority, type LeadStatus } from "@
 import { useTeams, usePeople, personName } from "@/hooks/use-directory";
 import type { LeadFilters } from "@/hooks/use-leads";
 import type { Territory } from "@/hooks/use-leads";
+import { useCompanyCategories } from "@/hooks/use-company-categories";
 import { NONE } from "./common";
 
 export function countActiveFilters(f: LeadFilters) {
@@ -31,6 +32,17 @@ export function countActiveFilters(f: LeadFilters) {
     f.createdFrom,
     f.createdTo,
     f.unassigned,
+    f.assigned,
+    f.due,
+    f.categoryId,
+    f.managerId,
+    f.source,
+    f.relationship,
+    f.visit,
+    f.projects,
+    f.mapped,
+    f.followUpFrom,
+    f.followUpTo,
   ].filter(Boolean).length;
 }
 
@@ -86,6 +98,8 @@ export function LeadFilterFields({
   showSearch = true,
   showClear = true,
   assignmentFilters,
+  extended = false,
+  sources = [],
 }: {
   value: LeadFilters;
   onChange: (f: LeadFilters) => void;
@@ -93,8 +107,11 @@ export function LeadFilterFields({
   showSearch?: boolean;
   showClear?: boolean;
   assignmentFilters?: ReactNode;
+  extended?: boolean;
+  sources?: { label: string; count: number }[];
 }) {
   const dateId = useId();
+  const categories = useCompanyCategories();
   const { data: teams = [] } = useTeams();
   const { data: people = [] } = usePeople();
   const set = (patch: Partial<LeadFilters>) => onChange({ ...value, ...patch });
@@ -206,6 +223,93 @@ export function LeadFilterFields({
           </SelectContent>
         </Select>
       </div>
+      {extended && (
+        <>
+          {(
+            [
+              [
+                "categoryId",
+                "Company category",
+                (categories.data ?? []).map((c) => [c.id, c.name]),
+              ],
+              [
+                "managerId",
+                "Assigned manager",
+                people.filter((p) => p.role === "manager").map((p) => [p.id, personName(p)]),
+              ],
+              ["source", "Lead source", sources.map((s) => [s.label, `${s.label} (${s.count})`])],
+              [
+                "relationship",
+                "Customer relationship",
+                [
+                  ["prospect", "Prospect"],
+                  ["customer", "Existing customer"],
+                ],
+              ],
+              [
+                "visit",
+                "Last visit",
+                [
+                  ["recent", "Last 7 days"],
+                  ["never", "No visible confirmed visit"],
+                ],
+              ],
+              [
+                "projects",
+                "Active projects",
+                [
+                  ["yes", "Has active projects"],
+                  ["no", "No active projects"],
+                ],
+              ],
+              [
+                "mapped",
+                "Map location",
+                [
+                  ["yes", "Mapped"],
+                  ["no", "Unmapped"],
+                ],
+              ],
+            ] as [keyof LeadFilters, string, string[][]][]
+          ).map(([key, label, options]) => (
+            <div key={key} className="space-y-1.5">
+              <Label className="text-xs">{label}</Label>
+              <Select
+                value={String(value[key] ?? NONE)}
+                onValueChange={(v) => set({ [key]: v === NONE ? undefined : v })}
+              >
+                <SelectTrigger aria-label={label} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Any</SelectItem>
+                  {options.map(([id, name]) => (
+                    <SelectItem key={id} value={id!}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ))}
+          <div className="grid gap-2">
+            <Label htmlFor={dateId + "-follow-from"}>Follow-up from</Label>
+            <Input
+              id={dateId + "-follow-from"}
+              type="date"
+              value={value.followUpFrom ?? ""}
+              onChange={(e) => set({ followUpFrom: e.target.value || undefined })}
+            />
+            <Label htmlFor={dateId + "-follow-to"}>Follow-up to</Label>
+            <Input
+              id={dateId + "-follow-to"}
+              type="date"
+              value={value.followUpTo ?? ""}
+              onChange={(e) => set({ followUpTo: e.target.value || undefined })}
+            />
+          </div>
+        </>
+      )}
       <div className="grid min-w-0 grid-cols-1 gap-3">
         <div className="min-w-0 space-y-1.5">
           <Label htmlFor={`${dateId}-from`} className="text-xs">
@@ -236,7 +340,10 @@ export function LeadFilterFields({
         <Checkbox
           checked={!!value.unassigned}
           onCheckedChange={(c) =>
-            set({ unassigned: c === true || undefined, ...(c ? { ownerId: undefined } : {}) })
+            set({
+              unassigned: c === true || undefined,
+              ...(c ? { ownerId: undefined, assigned: undefined } : {}),
+            })
           }
         />
         Unassigned leads only

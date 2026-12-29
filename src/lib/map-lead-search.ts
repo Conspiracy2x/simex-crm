@@ -26,6 +26,7 @@ export function findMapLeadMatches(
       lead.email,
       lead.phone,
       lead.address,
+      lead.source,
       category,
       lead.lead_number?.toString(),
     ].map((value) => normalizeLeadSearch(value ?? ""));

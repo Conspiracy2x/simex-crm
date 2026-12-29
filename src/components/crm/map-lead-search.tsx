@@ -229,6 +229,7 @@ export function MapLeadSearch({
                         text={[
                           leadCode(lead.lead_number),
                           category,
+                          lead.source,
                           lead.address?.trim() || locations.get(lead.id)?.name,
                         ]
                           .filter(Boolean)

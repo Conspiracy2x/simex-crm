@@ -1,5 +1,4 @@
 import { useCustomerLogos } from "@/lib/customer-logos";
-import { categoryDb } from "@/hooks/use-company-categories";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useRef, useState } from "react";
@@ -45,10 +44,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  applyLeadFilters,
+  fetchLeadListing,
   leadsPageQueryOptions,
   territoriesQueryOptions,
-  LEAD_COLUMNS,
   type Lead,
   type LeadFilters,
 } from "@/hooks/use-leads";
@@ -108,6 +106,7 @@ function LeadsPage() {
       created && sort.col === "updated_at" ? { col: "created_at", asc: false } : sort,
     ),
   );
+  const overview = useQuery(leadsPageQueryOptions({}, 0, 1, { col: "updated_at", asc: false }));
   const logos = useCustomerLogos(q.data?.rows.map((lead) => lead.id) ?? []);
   const total = q.data?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -118,16 +117,20 @@ function LeadsPage() {
 
   async function exportCsv() {
     const all: Lead[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await applyLeadFilters(
-        categoryDb.from("leads").select(LEAD_COLUMNS).is("deleted_at", null),
-        created === "mine" ? { ...filters, creatorId: id } : filters,
-      )
-        .order("created_at")
-        .range(from, from + 999);
-      if (error) return void toast.error(error.message);
-      all.push(...((data ?? []) as Lead[]));
-      if (!data || data.length < 1000) break;
+    try {
+      for (let from = 0; ; from += 500) {
+        const result = await fetchLeadListing(
+          created === "mine" ? { ...filters, creatorId: id } : filters,
+          from,
+          500,
+          { col: "created_at", asc: true },
+        );
+        all.push(...result.rows);
+        if (result.rows.length < 500) break;
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Export failed");
+      return;
     }
     const rows = all.map((l) => ({
       lead_id: leadCode(l.lead_number),
@@ -166,7 +169,7 @@ function LeadsPage() {
   return (
     <div>
       <PageHeader
-        title="Leads"
+        title={overview.data ? `Leads (${overview.data.summary.total})` : "Leads"}
         description="All leads you're allowed to see, by ownership, collaboration or team scope."
         actions={
           <>
@@ -189,12 +192,78 @@ function LeadsPage() {
           </Button>
         )}
 
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(
+            [
+              ["Total accessible", overview.data?.summary.total, {}],
+              ["Assigned", overview.data?.summary.assigned, { assigned: true }],
+              ["Unassigned", overview.data?.summary.unassigned, { unassigned: true }],
+              ["Follow-ups due", overview.data?.summary.due, { due: true }],
+            ] as const
+          ).map(([label, count, patch]) => (
+            <Button
+              key={label}
+              variant="outline"
+              className="h-auto flex-col items-start gap-1 p-3"
+              onClick={() => {
+                clearCreationFilter();
+                setF(patch);
+              }}
+            >
+              <span className="text-xs text-muted-foreground">{label}</span>
+              <span className="text-xl font-medium">{count ?? "—"}</span>
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["All Leads", {}, !n && !created],
+              ["My Leads", { ownerId: id, unassigned: undefined }, filters.ownerId === id],
+              ["Assigned", { assigned: true, unassigned: undefined }, !!filters.assigned],
+              [
+                "Unassigned",
+                { unassigned: true, assigned: undefined, ownerId: undefined },
+                !!filters.unassigned,
+              ],
+              [
+                "High Priority",
+                { priorities: ["high"] as LeadPriority[] },
+                filters.priorities?.includes("high"),
+              ],
+              ["Follow-up Due", { due: true }, !!filters.due],
+              ["Recently Visited", { visit: "recent" }, filters.visit === "recent"],
+              ["Never Visited", { visit: "never" }, filters.visit === "never"],
+              ["Has Active Projects", { projects: "yes" }, filters.projects === "yes"],
+            ] as [string, LeadFilters, boolean | undefined][]
+          ).map(([label, patch, active]) => (
+            <Button
+              key={label}
+              size="sm"
+              variant={active ? "default" : "outline"}
+              aria-pressed={!!active}
+              onClick={() => {
+                if (label === "All Leads") {
+                  setF({});
+                  clearCreationFilter();
+                  return;
+                }
+                const next = { ...filters, ...patch };
+                if (active)
+                  for (const key of Object.keys(patch)) delete next[key as keyof LeadFilters];
+                setF(next);
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <div className="relative col-span-2 min-w-0 sm:flex-1 sm:basis-64">
             <Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
             <Input
               className="pl-8"
-              placeholder="Search name, company, phone, address"
+              placeholder="Search name, company, phone, address, source"
               value={filters.q ?? ""}
               onChange={(e) => setF({ ...filters, q: e.target.value })}
             />
@@ -202,15 +271,15 @@ function LeadsPage() {
           <Button variant="outline" onClick={() => setFiltersOpen(true)}>
             <Filter /> Filters {n > 0 && <Badge className="ml-1 h-5 px-1.5">{n}</Badge>}
           </Button>
-          <Button
-            variant={filters.unassigned ? "default" : "outline"}
-            onClick={() => setF({ ...filters, unassigned: filters.unassigned ? undefined : true })}
-          >
-            Unassigned
-          </Button>
           {n > 0 && (
-            <Button variant="ghost" onClick={() => setF({})}>
-              Clear
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setF({});
+                clearCreationFilter();
+              }}
+            >
+              Clear filters
             </Button>
           )}
         </div>
@@ -239,6 +308,10 @@ function LeadsPage() {
 
                         <p className="mt-1 text-xs text-muted-foreground">
                           {leadCode(l.lead_number)}
+                          {l.source ? ` · ${l.source}` : ""}
+                          {l.relationship_type
+                            ? ` · ${l.relationship_type === "customer" ? "Customer" : "Prospect"}`
+                            : ""}
                         </p>
                       </div>
                       {l.latitude == null && (
@@ -266,6 +339,10 @@ function LeadsPage() {
                     <div>
                       <p className="text-xs text-muted-foreground">Follow-up</p>
                       {fmtDate(l.next_follow_up_at)}
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Last visit</p>
+                      {fmtDate(l.last_visit ?? null)}
                     </div>
                   </div>
                   <div className="mt-3 border-t pt-2">
@@ -342,6 +419,10 @@ function LeadsPage() {
 
                             <p className="font-mono text-xs text-muted-foreground">
                               {leadCode(l.lead_number)}
+                              {l.source ? ` · ${l.source}` : ""}
+                              {l.relationship_type
+                                ? ` · ${l.relationship_type === "customer" ? "Customer" : "Prospect"}`
+                                : ""}
                             </p>
                           </div>
                           {l.latitude == null && (
@@ -371,7 +452,12 @@ function LeadsPage() {
                       <TableCell>
                         <LeadProgress lead={l} />
                       </TableCell>
-                      <TableCell className="text-sm">{fmtDate(l.next_follow_up_at)}</TableCell>
+                      <TableCell className="text-sm">
+                        {fmtDate(l.next_follow_up_at)}
+                        <div className="text-xs text-muted-foreground">
+                          Last visit: {fmtDate(l.last_visit ?? null)}
+                        </div>
+                      </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {fmtDate(l.updated_at)}
                       </TableCell>
@@ -382,7 +468,7 @@ function LeadsPage() {
             </div>
             <div className="flex flex-col gap-2 border-t px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <span className="text-muted-foreground">
-                {total} leads · page {page + 1} of {pages}
+                {total} matching leads · page {page + 1} of {pages}
               </span>
               <div className="flex gap-2">
                 <Button
@@ -413,7 +499,13 @@ function LeadsPage() {
             <SheetTitle>Filter leads</SheetTitle>
           </SheetHeader>
           <div className="px-4 pb-6">
-            <LeadFilterFields value={filters} onChange={setF} territories={territories} />
+            <LeadFilterFields
+              value={filters}
+              onChange={setF}
+              territories={territories}
+              extended
+              sources={overview.data?.sources ?? []}
+            />
           </div>
         </SheetContent>
       </Sheet>

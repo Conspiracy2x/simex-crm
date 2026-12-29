@@ -508,6 +508,15 @@ function LeadDetailInner({
                 )}
               </KV>
               <KV label="Source">{lead.source || "—"}</KV>
+              <KV label="Relationship">
+                {lead.relationship_type === "customer"
+                  ? "Existing customer"
+                  : lead.relationship_type === "prospect"
+                    ? "Prospect"
+                    : "—"}
+              </KV>
+              <KV label="Customer since">{fmtDate(lead.customer_since ?? null)}</KV>
+              <KV label="Products of interest">{lead.products_of_interest || "—"}</KV>
               <KV label="Lead date">{fmtDate(lead.lead_date)}</KV>
               <KV label="Next follow-up">{fmtDate(lead.next_follow_up_at, true)}</KV>
             </dl>

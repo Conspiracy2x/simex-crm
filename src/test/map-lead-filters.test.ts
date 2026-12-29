@@ -23,6 +23,11 @@ const lead = {
 } as Lead;
 
 describe("smart map lead filters", () => {
+  it("matches an accessible lead by its saved source", () => {
+    expect(
+      mapLeadPredicate({ q: "referral" }, now, new Map())({ ...lead, source: "Referral partner" }),
+    ).toBe(true);
+  });
   it("combines category OR with employee, team, status and value AND", () => {
     const match = mapLeadPredicate(
       {

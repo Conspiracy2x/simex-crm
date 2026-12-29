@@ -1,6 +1,6 @@
-import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
+import { LeadSourceSelect } from "./lead-source-select";
 import { categoryDb, useCompanyCategories } from "@/hooks/use-company-categories";
-import { useEffect, useId, useRef, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CustomerLogo } from "./customer-logo";
 import { optimizeCustomerLogo, saveCustomerLogo, useCustomerLogos } from "@/lib/customer-logos";
@@ -124,7 +124,8 @@ export function LeadFormDialog({
   }
   const categories = useCompanyCategories();
   const [busy, setBusy] = useState(false);
-  const { data: workflowOptions } = useWorkflowOptions();
+  const [customBoq, setCustomBoq] = useState(false);
+  const logoInput = useRef<HTMLInputElement>(null);
   const [dups, setDups] = useState<Dup[] | null>(null);
   const [confirmDup, setConfirmDup] = useState(false);
   const [f, setF] = useState(() => blank());
@@ -161,6 +162,7 @@ export function LeadFormDialog({
   useEffect(() => {
     if (!open) return;
     setDups(null);
+    setCustomBoq(false);
     setLogoChange(undefined);
     setLogoBusy(false);
     setConfirmDup(false);
@@ -389,7 +391,7 @@ export function LeadFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto p-4 sm:max-w-[780px] sm:p-6">
         <DialogHeader>
           <DialogTitle>{editing ? "Edit lead" : "Add lead"}</DialogTitle>
           <DialogDescription>
@@ -398,8 +400,9 @@ export function LeadFormDialog({
               : "New leads start as New, Normal priority and unassigned."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-2">
+        <form onSubmit={submit} className="space-y-5 min-w-0">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <h3 className="sm:col-span-2 text-sm font-semibold">Basic information</h3>
             <F label="Lead name *" className="sm:col-span-2">
               <Input value={f.name} onChange={set("name")} required maxLength={200} />
             </F>
@@ -407,27 +410,31 @@ export function LeadFormDialog({
               <Input value={f.company_name} onChange={set("company_name")} />
             </F>
             <F label="Company category">
-              <select
-                aria-label="Company category"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                value={f.company_category_id}
+              <Select
+                value={f.company_category_id || "__none"}
                 disabled={!categories.isSuccess}
-                onChange={(e) =>
-                  setF((previous) => ({ ...previous, company_category_id: e.target.value }))
+                onValueChange={(v) =>
+                  setF((previous) => ({
+                    ...previous,
+                    company_category_id: v === "__none" ? "" : v,
+                  }))
                 }
               >
-                <option value="">Uncategorized</option>
-                {categories.data
-                  ?.filter(
-                    (category) => category.active || category.id === lead?.company_category_id,
-                  )
-                  .map((category) => (
-                    <option key={category.id} value={category.id} disabled={!category.active}>
-                      {category.name}
-                      {category.active ? "" : " (Inactive)"}
-                    </option>
-                  ))}
-              </select>
+                <SelectTrigger aria-label="Company category" className="w-full h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">Uncategorized</SelectItem>
+                  {categories.data
+                    ?.filter((c) => c.active || c.id === lead?.company_category_id)
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id} disabled={!c.active}>
+                        {c.name}
+                        {c.active ? "" : " (Inactive)"}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
               {categories.isError && (
                 <span className="text-xs text-destructive">Categories unavailable</span>
               )}
@@ -450,6 +457,8 @@ export function LeadFormDialog({
                 <Label htmlFor={`${plusCodeId}-logo`}>Client logo</Label>
                 <Input
                   id={`${plusCodeId}-logo`}
+                  ref={logoInput}
+                  className="sr-only"
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
@@ -459,6 +468,19 @@ export function LeadFormDialog({
                     event.target.value = "";
                   }}
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-1"
+                  disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
+                  onClick={() => logoInput.current?.click()}
+                >
+                  {logoBusy
+                    ? "Preparing logo…"
+                    : currentLogo || logoPreview
+                      ? "Replace logo"
+                      : "Choose logo"}
+                </Button>
               </div>
               {(currentLogo || logoPreview) && logoChange !== null && (
                 <Button
@@ -472,15 +494,22 @@ export function LeadFormDialog({
                 </Button>
               )}
             </div>
+            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
+              Customer and contact information
+            </h3>
             <F label="Relationship">
-              <select
-                className="h-10 w-full rounded-md border bg-background px-3"
+              <Select
                 value={f.relationship_type}
-                onChange={(e) => setF({ ...f, relationship_type: e.target.value })}
+                onValueChange={(v) => setF({ ...f, relationship_type: v })}
               >
-                <option value="prospect">Prospect</option>
-                <option value="customer">Existing customer</option>
-              </select>
+                <SelectTrigger aria-label="Relationship" className="w-full h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="prospect">Prospect</SelectItem>
+                  <SelectItem value="customer">Existing customer</SelectItem>
+                </SelectContent>
+              </Select>
             </F>
             {f.relationship_type === "customer" && (
               <F label="Customer since">
@@ -499,6 +528,9 @@ export function LeadFormDialog({
             <F label="Email">
               <Input value={f.email} onChange={set("email")} type="email" />
             </F>
+            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
+              Location information
+            </h3>
             <F label="Address" className="sm:col-span-2">
               {editing ? (
                 <Input value={f.address} onChange={set("address")} />
@@ -609,18 +641,13 @@ export function LeadFormDialog({
                 </ul>
               )}
             </F>
+            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">Lead management</h3>
             <F label="Lead source">
-              <Input
+              <LeadSourceSelect
+                enabled={open}
                 value={f.source}
-                onChange={set("source")}
-                list="lead-source-suggestions"
-                placeholder="Select or enter a source"
+                onChange={(source) => setF((previous) => ({ ...previous, source }))}
               />
-              <datalist id="lead-source-suggestions">
-                {workflowLabels(workflowOptions, "lead_source").map((value) => (
-                  <option key={value} value={value} />
-                ))}
-              </datalist>
             </F>
             <F label="Priority">
               <Select
@@ -668,6 +695,9 @@ export function LeadFormDialog({
                 onChange={set("next_follow_up_at")}
               />
             </F>
+            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
+              Additional information
+            </h3>
             <F label="Description" className="sm:col-span-2">
               <Textarea value={f.description} onChange={set("description")} rows={3} />
             </F>
@@ -709,11 +739,42 @@ export function LeadFormDialog({
                 </p>
               )}
               <F label="BOQ status">
-                <Input
-                  value={f.boq_status}
-                  onChange={set("boq_status")}
-                  placeholder="Not started, draft, sent…"
-                />
+                <Select
+                  value={customBoq ? "__custom" : f.boq_status || "__none"}
+                  onValueChange={(v) => {
+                    setCustomBoq(v === "__custom");
+                    if (v !== "__custom")
+                      setF((previous) => ({ ...previous, boq_status: v === "__none" ? "" : v }));
+                  }}
+                >
+                  <SelectTrigger className="w-full h-11" aria-label="BOQ status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none">Not specified</SelectItem>
+                    <SelectItem value="__custom">Custom status…</SelectItem>
+                    {[
+                      ...new Set([
+                        "Not started",
+                        "Draft",
+                        "Sent",
+                        ...(f.boq_status ? [f.boq_status] : []),
+                      ]),
+                    ].map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {status}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {customBoq && (
+                  <Input
+                    aria-label="Custom BOQ status"
+                    value={f.boq_status}
+                    onChange={set("boq_status")}
+                    className="mt-2"
+                  />
+                )}
               </F>
               <F label="BOQ notes" className="sm:col-span-3">
                 <Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} />
@@ -783,12 +844,18 @@ function F({
   className?: string;
   htmlFor?: string;
 }) {
+  const id = useId();
+  const field =
+    isValidElement<{ id?: string }>(children) &&
+    (children.type === Input || children.type === Textarea)
+      ? cloneElement(children, { id: htmlFor ?? id })
+      : children;
   return (
     <div className={className}>
-      <Label htmlFor={htmlFor} className="mb-1.5 block text-xs font-medium">
+      <Label htmlFor={htmlFor ?? id} className="mb-1.5 block text-xs font-medium">
         {label}
       </Label>
-      {children}
+      {field}
     </div>
   );
 }

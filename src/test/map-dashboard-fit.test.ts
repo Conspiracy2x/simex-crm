@@ -14,6 +14,12 @@ describe("map dashboard available height", () => {
     const max = inline(5);
     expect(nextDashboardFit(max, 1200, 320, 650)).toBe(max);
   });
+  it("tries compact density before hiding inline widgets on a large viewport", () => {
+    const dense = nextDashboardFit(inline(0), 900, 368, 920);
+    expect(dense.denseAt).toEqual({ height: 900, width: 368 });
+    expect(dense.compactAt).toBeNull();
+    expect(nextDashboardFit(dense, 1100, 368, 700)).toEqual(inline(0));
+  });
   it("uses drawers if summary-only cannot fit and does not oscillate", () => {
     const compact = nextDashboardFit(inline(0), 300, 320, 480);
     expect(compact.compactAt).toEqual({ height: 300, width: 320 });

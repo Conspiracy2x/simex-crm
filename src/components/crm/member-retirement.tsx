@@ -23,6 +23,7 @@ type Preview = {
   scope: Scope;
   reports: string[];
   result?: string;
+  blockedBuckets?: string[];
 };
 export function Reports({
   ids,
@@ -63,6 +64,107 @@ export function Reports({
             ))}
         </select>
       </label>
+    </div>
+  );
+}
+function ImpactSummary({ counts: c }: { counts: Preview["counts"] }) {
+  const n = (key: string) => Number(c[key] ?? 0);
+  const groups = [
+    {
+      title: "To be removed",
+      rows: [
+        ["Leads archived", n("Archive leads")],
+        ["Sales", n("Delete sales")],
+        ["Projects", n("Delete projects")],
+        ["Tasks", n("Delete tasks")],
+        ["Visits", n("Delete visits")],
+        ["Meetings", n("Delete meetings")],
+        ["Exclusive files", n("Delete exclusive files")],
+        ["Personal notes", n("Remove personal notes")],
+        ["Profile pictures", n("Remove profile pictures")],
+        ["Location history", n("Remove location samples")],
+        ["Team memberships", n("Remove memberships")],
+      ],
+    },
+    {
+      title: "Records retained",
+      rows: [
+        ["Leads", n("Retain leads")],
+        ["Sales", n("Sales") - n("Delete sales")],
+        ["Active projects", n("Retain active projects")],
+        ["Tasks", n("Tasks") - n("Delete tasks")],
+        ["Visits", n("Visits") - n("Delete visits")],
+        ["Meetings", n("Meetings") - n("Delete meetings")],
+        ["Customer files", n("Retain lead files")],
+      ],
+    },
+    {
+      title: "Responsibilities",
+      rows: [
+        ["Leads to unassign", n("Unassign leads")],
+        ["Tasks to unassign", n("Unassign tasks")],
+        ["Territories to unassign", n("Unassign territories")],
+        ["Employees to reassign", n("Reassign reports")],
+      ],
+    },
+  ].filter((g) => g.rows.some(([, v]) => Number(v) > 0));
+  return (
+    <div className="space-y-3">
+      {n("Preserve protected files") > 0 && (
+        <p className="rounded-md bg-muted p-2.5 text-sm">
+          <strong>
+            {n("Preserve protected files")} protected customer{" "}
+            {n("Preserve protected files") === 1 ? "file" : "files"}
+          </strong>{" "}
+          will be preserved and transferred to company-managed Storage.
+        </p>
+      )}
+      {groups.map((group) => (
+        <section key={group.title} className="space-y-1">
+          <h3 className="font-medium">{group.title}</h3>
+          <dl className="grid grid-cols-1 gap-x-5 gap-y-1 sm:grid-cols-2 text-muted-foreground">
+            {group.rows
+              .filter(([, v]) => Number(v) > 0)
+              .map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-2">
+                  <dt>{label}</dt>
+                  <dd className="font-medium tabular-nums text-foreground">{value}</dd>
+                </div>
+              ))}
+          </dl>
+        </section>
+      ))}
+      {(n("Delete sales BDT") > 0 || n("Affected pipeline BDT") > 0) && (
+        <section className="rounded-md border p-2.5">
+          <h3 className="font-medium">Financial impact</h3>
+          {n("Delete sales BDT") > 0 && (
+            <p>Confirmed sales decrease by {securedMoney(String(c["Delete sales BDT"]))}</p>
+          )}
+          {n("Affected pipeline BDT") > 0 && (
+            <p>Affected pipeline value {securedMoney(String(c["Affected pipeline BDT"]))}</p>
+          )}
+        </section>
+      )}
+      {!groups.length && !n("Preserve protected files") && (
+        <p className="text-muted-foreground">
+          No linked business records require removal or reassignment.
+        </p>
+      )}
+      <details className="rounded-md border p-2.5 text-xs">
+        <summary className="cursor-pointer font-medium">Detailed impact</summary>
+        <dl className="mt-2 grid gap-1">
+          {Object.entries(c)
+            .filter(([, v]) => Number(v) !== 0)
+            .map(([key, value]) => (
+              <div key={key} className="flex justify-between gap-2">
+                <dt>{key}</dt>
+                <dd className="font-medium">
+                  {key.endsWith("BDT") ? securedMoney(String(value)) : value}
+                </dd>
+              </div>
+            ))}
+        </dl>
+      </details>
     </div>
   );
 }
@@ -125,14 +227,14 @@ export function MemberRetirement({ person, onClose }: { person: Person; onClose:
   }
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto wrap-anywhere sm:max-w-lg">
-        <DialogTitle>Permanently delete member</DialogTitle>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-hidden wrap-anywhere sm:max-w-lg">
+        <DialogTitle className="pr-8">Permanently delete member</DialogTitle>
         <DialogDescription>
           {personName(person)} · {person.email} · {person.role} ·{" "}
           {teams?.find((t) => t.id === person.primary_team_id)?.name ?? "No team"} · Manager{" "}
           {boss ? personName(people?.find((p) => p.id === boss)) : "unassigned"}
         </DialogDescription>
-        <fieldset disabled={busy} className="grid min-w-0 gap-3 text-sm">
+        <fieldset disabled={busy} className="shrink-0 grid min-w-0 gap-2 text-sm">
           {(["account", "exclusive"] as const).map((key) => (
             <label key={key} className="flex items-center gap-2">
               <input
@@ -149,6 +251,8 @@ export function MemberRetirement({ person, onClose }: { person: Person; onClose:
               {key === "account" ? "Delete account only" : "Delete account and exclusive data"}
             </label>
           ))}
+        </fieldset>
+        <div className="min-h-0 overflow-y-auto space-y-3 text-sm pr-1">
           <p className="text-muted-foreground">
             Both options remove personal data and unassign open leads, territories and tasks. Shared
             records, customer documents and historical attribution stay protected. Only the listed
@@ -166,20 +270,16 @@ export function MemberRetirement({ person, onClose }: { person: Person; onClose:
                   Database cleanup already committed · {plan.result}. Retry remaining steps only.
                 </p>
               )}
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-muted p-3 text-xs">
-                {Object.entries(plan.counts).map(([key, value]) => (
-                  <div key={key} className="flex flex-wrap justify-between gap-1">
-                    <dt>{key}</dt>
-                    <dd className="font-medium">
-                      {key.endsWith("BDT") ? securedMoney(String(value)) : value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              <ImpactSummary counts={plan.counts} />
               {!!plan.counts["Blocking storage references"] && (
-                <p role="alert">
-                  Protected files still depend on this login. Removal is blocked so that those
-                  records stay intact.
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/30 p-2 text-destructive"
+                >
+                  Some Storage dependencies cannot be migrated automatically
+                  {plan.blockedBuckets?.length ? " (" + plan.blockedBuckets.join(", ") + ")" : ""}.
+                  Retain these files and ask a Developer to review their linked records and
+                  supported transfer options before retrying. No records will be removed.
                 </p>
               )}
               <Reports
@@ -191,25 +291,38 @@ export function MemberRetirement({ person, onClose }: { person: Person; onClose:
                   setReview("");
                 }}
               />
-              <label className="text-destructive">
+            </>
+          )}
+        </div>
+        <div className="shrink-0 border-t pt-3 space-y-2">
+          <p className="text-xs font-medium text-destructive">
+            Permanent account deletion cannot be undone.
+          </p>
+          {plan && plan.scope === scope && (
+            <>
+              <label className="flex items-start gap-2 text-sm">
                 <input
                   type="checkbox"
+                  className="mt-1"
+                  disabled={busy}
                   checked={review === plan.revision}
                   onChange={(e) => setReview(e.target.checked ? plan.revision : "")}
-                />{" "}
-                I reviewed these irreversible changes
-                {scope === "exclusive"
-                  ? " including possible changes to company sales and pipeline totals"
-                  : ""}
-                .
+                />
+                I reviewed the changes and understand the consequences.
               </label>
-              <label>
+              <label className="block text-sm">
                 Type DELETE to confirm
-                <Input autoComplete="off" value={typed} onChange={(e) => type(e.target.value)} />
+                <Input
+                  className="mt-1"
+                  disabled={busy}
+                  autoComplete="off"
+                  value={typed}
+                  onChange={(e) => type(e.target.value)}
+                />
               </label>
             </>
           )}
-        </fieldset>
+        </div>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
             Cancel

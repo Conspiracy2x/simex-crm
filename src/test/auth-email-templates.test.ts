@@ -8,7 +8,10 @@ import localConfirmation from "../../supabase/templates/development/confirmation
 import localRecovery from "../../supabase/templates/development/recovery.html?raw";
 import localInvite from "../../supabase/templates/development/invite.html?raw";
 
+import change from "../../supabase/templates/email_change.html?raw";
+import localChange from "../../supabase/templates/development/email_change.html?raw";
 const templates = [
+  { name: "email_change", production: change, development: localChange, type: "email_change" },
   { name: "confirmation", production: confirmation, development: localConfirmation, type: "email" },
   { name: "recovery", production: recovery, development: localRecovery, type: "recovery" },
   { name: "invite", production: invite, development: localInvite, type: "invite" },

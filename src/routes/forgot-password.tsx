@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { resetConnectionMessage } from "@/lib/password-recovery";
 import { Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { passwordLinkClient } from "@/integrations/supabase/password-link-client";
 import { AuthLayout } from "@/components/crm/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,10 +45,12 @@ function ForgotPassword() {
     setBusy(true);
     setProblem(undefined);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await passwordLinkClient().auth.resetPasswordForEmail(email, {
         redirectTo: authEmailRedirect("/reset-password"),
       });
       if (!error || error.code === "user_not_found") {
+        setRetryAt(getRecoveryRetryAt() ?? Date.now() + 60000);
+        setNow(Date.now());
         setSent(true);
       } else if (error.status === 429 || error.code === "over_email_send_rate_limit") {
         setRetryAt(getRecoveryRetryAt());
@@ -70,9 +72,19 @@ function ForgotPassword() {
       subtitle="We'll email you a secure link to choose a new password."
     >
       {sent ? (
-        <p className="rounded-xl border bg-card p-5 text-sm">
-          If an account exists for that email, a reset link is on its way.
-        </p>
+        <>
+          <p className="rounded-xl border bg-card p-5 text-sm">
+            If an account exists for that email, a reset link is on its way.
+          </p>
+          <Button
+            variant="outline"
+            className="mt-3 w-full"
+            disabled={seconds > 0}
+            onClick={() => setSent(false)}
+          >
+            {seconds ? "Request another link in " + seconds + "s" : "Request another link"}
+          </Button>
+        </>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">

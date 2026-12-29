@@ -1,3 +1,4 @@
+import { fetchAuthWithRecoveryCooldown } from "@/lib/auth-email-redirect";
 import { createClient } from "@supabase/supabase-js";
 import { readSupabaseConfig } from "./public-config";
 
@@ -18,7 +19,9 @@ export function passwordLinkClient() {
     storage = undefined;
   }
   client = createClient(url, key, {
+    global: { fetch: fetchAuthWithRecoveryCooldown },
     auth: {
+      flowType: "pkce",
       storageKey: `simex-password-link:${new URL(url).host}`,
       ...(storage ? { storage } : { persistSession: false }),
       // The reset route checks the callback before accepting a session.

@@ -41,6 +41,11 @@ function Members() {
   const [q, setQ] = useState("");
   if (!me.isAdmin) return <NoAccess />;
   const rows = people
+    .filter(
+      (p) =>
+        !(p as typeof p & { retired_at?: string }).retired_at ||
+        (me.isOwner && !(p as typeof p & { cleanup_completed_at?: string }).cleanup_completed_at),
+    )
     .filter((p) => ["active", "suspended", "deactivated"].includes(p.status))
     .filter((p) => !q || `${p.full_name} ${p.email}`.toLowerCase().includes(q.toLowerCase()));
   return (

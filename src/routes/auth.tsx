@@ -1,6 +1,6 @@
 import { authEmailRedirect } from "@/lib/auth-email-redirect";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Loader2, MailCheck } from "lucide-react";
@@ -59,6 +59,12 @@ function AuthPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<"login" | "register">(search.mode ?? "login");
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -118,7 +124,8 @@ function AuthPage() {
   }
 
   async function resendVerification() {
-    if (!sentTo) return;
+    if (!sentTo || busy || cooldown) return;
+    setCooldown(60);
     setBusy(true);
     const { error } = await supabase.auth.resend({
       type: "signup",
@@ -145,8 +152,13 @@ function AuthPage() {
           </p>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void resendVerification()} disabled={busy}>
-            {busy && <Loader2 className="animate-spin" />} Resend verification email
+          <Button
+            variant="outline"
+            onClick={() => void resendVerification()}
+            disabled={busy || cooldown > 0}
+          >
+            {busy && <Loader2 className="animate-spin" />}{" "}
+            {cooldown ? "Resend in " + cooldown + "s" : "Resend verification email"}
           </Button>
           <Button
             variant="ghost"

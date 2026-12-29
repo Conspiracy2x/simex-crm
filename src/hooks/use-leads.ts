@@ -1,9 +1,11 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { crmRpc } from "@/lib/customer-workflows";
 import { categoryDb } from "./use-company-categories";
 import type { LeadPriority, LeadStatus, Tables } from "@/lib/crm";
 
 export type Lead = Tables<"leads"> & {
+  last_visit?: string | null;
   relationship_type?: string;
   customer_since?: string | null;
   products_of_interest?: string | null;
@@ -23,10 +25,21 @@ export type LeadFilters = {
   createdFrom?: string | undefined;
   createdTo?: string | undefined;
   unassigned?: boolean | undefined;
+  assigned?: boolean | undefined;
+  due?: boolean | undefined;
+  categoryId?: string | undefined;
+  managerId?: string | undefined;
+  source?: string | undefined;
+  relationship?: string | undefined;
+  visit?: string | undefined;
+  projects?: string | undefined;
+  mapped?: string | undefined;
+  followUpFrom?: string | undefined;
+  followUpTo?: string | undefined;
 };
 
 export const LEAD_COLUMNS =
-  "id, lead_number, name, company_name, company_category_id, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, estimated_value_text:estimated_value::text" as const;
+  "id, lead_number, name, company_name, company_category_id, relationship_type, customer_since, products_of_interest, contact_person, phone, email, address, latitude, longitude, source, status, priority, team_id, owner_id, created_by, assigned_by, assigned_at, territory_id, next_follow_up_at, lead_date, progress, progress_updated_by, progress_updated_at, description, project_type, estimated_value, boq_status, boq_notes, lost_reason, lost_notes, created_at, updated_at, organization_id, estimated_value_text:estimated_value::text" as const;
 
 const clean = (s: string) => s.replace(/[,()%*\\]/g, " ").trim();
 
@@ -46,7 +59,7 @@ export function applyLeadFilters<Q extends LeadFilterQuery<Q>>(q: Q, f: LeadFilt
   if (f.q && clean(f.q)) {
     const t = clean(f.q);
     query = query.or(
-      `name.ilike.%${t}%,company_name.ilike.%${t}%,phone.ilike.%${t}%,address.ilike.%${t}%,contact_person.ilike.%${t}%,email.ilike.%${t}%`,
+      `name.ilike.%${t}%,company_name.ilike.%${t}%,phone.ilike.%${t}%,address.ilike.%${t}%,contact_person.ilike.%${t}%,email.ilike.%${t}%,source.ilike.%${t}%`,
     );
   }
   if (f.company && clean(f.company)) query = query.ilike("company_name", `%${clean(f.company)}%`);
@@ -86,11 +99,12 @@ const mapLeadSelect = () =>
   categoryDb
     .from("leads")
     .select(
-      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, latitude, longitude, status, priority, progress, estimated_value, team_id, owner_id, territory_id, next_follow_up_at, created_by, created_at, updated_at, deleted_at",
+      "id, lead_number, name, company_name, company_category_id, address, contact_person, phone, email, source, latitude, longitude, status, priority, progress, estimated_value, team_id, owner_id, territory_id, next_follow_up_at, created_by, created_at, updated_at, deleted_at",
     )
     .is("deleted_at", null);
 
-export type MapLeadRow = NonNullable<Awaited<ReturnType<typeof mapLeadSelect>>["data"]>[number];
+type SelectedMapLead = NonNullable<Awaited<ReturnType<typeof mapLeadSelect>>["data"]>[number];
+export type MapLeadRow = Omit<SelectedMapLead, "source"> & { source?: string | null };
 
 /** Fetch the same RLS-scoped lead set for map results and category availability. */
 export const allMapLeadsOptions = queryOptions({
@@ -140,6 +154,27 @@ export function recentLeadsQueryOptions(organizationId: string, viewerId: string
   });
 }
 
+export type LeadListing = {
+  rows: Lead[];
+  count: number;
+  summary: { total: number; assigned: number; unassigned: number; due: number };
+  sources: { label: string; count: number }[];
+};
+
+export function fetchLeadListing(
+  f: LeadFilters,
+  offset: number,
+  limit: number,
+  sort: { col: string; asc: boolean },
+  signal?: AbortSignal,
+) {
+  return crmRpc<LeadListing>(
+    "crm_lead_listing",
+    { _filters: f, _offset: offset, _limit: limit, _sort: sort.col, _asc: sort.asc },
+    signal,
+  );
+}
+
 export function leadsPageQueryOptions(
   f: LeadFilters,
   page: number,
@@ -149,20 +184,7 @@ export function leadsPageQueryOptions(
   return queryOptions({
     queryKey: ["leads", "page", f, page, pageSize, sort] as const,
     refetchOnWindowFocus: "always",
-    queryFn: async () => {
-      const q = applyLeadFilters(
-        categoryDb.from("leads").select(LEAD_COLUMNS, { count: "exact" }).is("deleted_at", null),
-        f,
-      )
-        .order(sort.col, { ascending: sort.asc, nullsFirst: false })
-        .order("id")
-        .range(page * pageSize, page * pageSize + pageSize - 1);
-      const { data, error, count } = await q;
-      if (error) throw error;
-      return { rows: (data ?? []) as Lead[], count: count ?? 0 };
-    },
-    placeholderData: (prev, previous) =>
-      previous?.queryKey[2].creatorId === f.creatorId ? prev : undefined,
+    queryFn: ({ signal }) => fetchLeadListing(f, page * pageSize, pageSize, sort, signal),
   });
 }
 

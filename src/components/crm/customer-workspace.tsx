@@ -15,6 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useMe } from "@/hooks/use-me";
+import { useLead } from "@/hooks/use-leads";
 import { usePeopleMap, personName } from "@/hooks/use-directory";
 import {
   crmRpc,
@@ -24,7 +26,8 @@ import {
   type CustomerVisit,
 } from "@/lib/customer-workflows";
 
-export const compactSelect = "h-10 w-full rounded-md border bg-background px-2 text-sm";
+export const compactSelect =
+  "h-11 min-w-0 max-w-full w-full rounded-md border border-input bg-background px-3 text-base md:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
 
 export function FormField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -291,6 +294,27 @@ export function CustomerVisits({
     startRecording ? "new" : null,
   );
   const [historical, setHistorical] = useState(false);
+  const [timing, setTiming] = useState(false);
+  const [reason, setReason] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [nextAction, setNextAction] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const resetFields = () => {
+    setHistorical(false);
+    setTiming(false);
+    setReason("");
+    setPurpose("");
+    setOutcome("");
+    setNextAction("");
+    setNotesOpen(false);
+  };
+  const needsNotes = purpose === "Other" || outcome === "Other";
+  const followUp =
+    !!nextAction &&
+    !["no action required", "no follow-up", "no follow-up required"].includes(
+      nextAction.toLowerCase(),
+    );
   const [visitRequest, setVisitRequest] = useState(() =>
     startRecording ? crypto.randomUUID() : "",
   );
@@ -313,6 +337,8 @@ export function CustomerVisits({
   });
   const suggestion = editing === "new" ? null : editing;
   const target = suggestion?.lead_id ?? leadId;
+  const me = useMe();
+  const customer = useLead(editing ? target : undefined);
   const locations = useQuery({
     queryKey: ["crm-customer-locations", target],
     enabled: !!editing && !!target,
@@ -340,6 +366,11 @@ export function CustomerVisits({
         request_id: suggestion ? null : visitRequest,
         ...Object.fromEntries(form),
         historical,
+        historical_reason: historical
+          ? reason === "Other"
+            ? String(form.get("historical_reason") ?? "")
+            : reason
+          : null,
         create_follow_up_task: form.has("create_follow_up_task"),
         add_completed_task: form.has("add_completed_task"),
         ...Object.fromEntries(
@@ -366,7 +397,7 @@ export function CustomerVisits({
         _data: data,
       });
       await Promise.all(
-        ["crm-visits", "crm-last-visits", "tasks", "map-tasks"].map((key) =>
+        ["crm-visits", "crm-last-visits", "tasks", "map-tasks", "leads"].map((key) =>
           qc.invalidateQueries({ queryKey: [key] }),
         ),
       );
@@ -386,7 +417,7 @@ export function CustomerVisits({
           size="sm"
           variant="outline"
           onClick={() => {
-            setHistorical(false);
+            resetFields();
             setVisitRequest(crypto.randomUUID());
             setEditing("new");
           }}
@@ -431,7 +462,7 @@ export function CustomerVisits({
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setHistorical(false);
+                  resetFields();
                   setEditing(visit);
                 }}
               >
@@ -482,14 +513,55 @@ export function CustomerVisits({
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{suggestion ? "Review GPS visit" : "Record customer visit"}</DialogTitle>
             <DialogDescription>
               Times use Asia/Dhaka. Confirm the location and visit details before saving.
             </DialogDescription>
           </DialogHeader>
-          <form className="grid gap-3" onSubmit={save}>
+          <form className="grid min-w-0 gap-3" onSubmit={save}>
+            <div className="rounded-md bg-muted/50 p-2 text-sm">
+              <p className="font-medium break-words">
+                {customer.data?.lead?.company_name ||
+                  customer.data?.lead?.name ||
+                  "Selected customer"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Recorded by {personName(people.get(me.id))}
+              </p>
+            </div>
+            {!suggestion && (
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+                <Button
+                  type="button"
+                  variant={!historical ? "default" : "ghost"}
+                  aria-pressed={!historical}
+                  onClick={() => {
+                    setHistorical(false);
+                    setReason("");
+                  }}
+                >
+                  Current visit
+                </Button>
+                <Button
+                  type="button"
+                  variant={historical ? "default" : "ghost"}
+                  aria-pressed={historical}
+                  onClick={() => setHistorical(true)}
+                >
+                  Historical visit
+                </Button>
+              </div>
+            )}
+            {suggestion && (
+              <p className="rounded bg-muted p-2 text-sm">
+                GPS detected · Arrived {dhakaTime(suggestion.arrived_at, true)}
+                {suggestion.departed_at
+                  ? ` · Departed ${dhakaTime(suggestion.departed_at, true)}`
+                  : " · Departure not recorded"}
+              </p>
+            )}
             {suggestion && (suggestion.possible_location_count ?? 0) > 1 && (
               <p className="rounded border p-2 text-sm">
                 Several registered locations were nearby. Verify the suggested customer before
@@ -518,7 +590,13 @@ export function CustomerVisits({
                   name="location_id"
                   disabled={!!suggestion}
                   className={compactSelect}
-                  defaultValue={suggestion?.location_id ?? ""}
+                  defaultValue={
+                    suggestion?.location_id ??
+                    (locations.data?.filter((l) => l.active).length === 1
+                      ? locations.data.find((l) => l.active)?.id
+                      : "") ??
+                    ""
+                  }
                 >
                   <option value="">Unspecified</option>
                   {locations.data
@@ -532,70 +610,161 @@ export function CustomerVisits({
               </FormField>
             )}
             {!suggestion && (
-              <label className="text-sm">
-                <input
-                  type="checkbox"
-                  checked={historical}
-                  onChange={(e) => setHistorical(e.target.checked)}
-                />{" "}
-                Historical entry
-              </label>
-            )}
-            {!suggestion && (
-              <FormField label="Arrival">
-                <Input name="arrived_at" type="datetime-local" required={historical} />
-              </FormField>
-            )}
-            {!suggestion && (
-              <FormField label="Departure">
-                <Input name="departed_at" type="datetime-local" />
-              </FormField>
-            )}
-            {historical && (
-              <FormField label="Reason for historical entry">
-                <Input name="historical_reason" required />
-              </FormField>
+              <>
+                {!historical && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start"
+                    onClick={() => setTiming((v) => !v)}
+                  >
+                    {timing ? "Use current recording time" : "Edit visit timing"}
+                  </Button>
+                )}
+                {!historical && !timing && (
+                  <p className="text-xs text-muted-foreground">
+                    The current recording time will be saved. No departure or duration will be
+                    assumed.
+                  </p>
+                )}
+                {(historical || timing) && (
+                  <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                    <FormField label="Arrival date and time">
+                      <Input
+                        className="min-w-0"
+                        name="arrived_at"
+                        type="datetime-local"
+                        required={historical}
+                      />
+                    </FormField>
+                    <FormField label="Departure (if known)">
+                      <Input className="min-w-0" name="departed_at" type="datetime-local" />
+                    </FormField>
+                  </div>
+                )}
+                {historical && (
+                  <>
+                    <FormField label="Reason for historical entry">
+                      <select
+                        className={compactSelect}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        required
+                      >
+                        <option value="">Select reason</option>
+                        {[
+                          "Forgot to record",
+                          "GPS unavailable",
+                          "Internet unavailable",
+                          "Device issue",
+                          "Other",
+                        ].map((r) => (
+                          <option key={r}>{r}</option>
+                        ))}
+                      </select>
+                    </FormField>
+                    {reason === "Other" && (
+                      <FormField label="Explain reason">
+                        <Input name="historical_reason" required />
+                      </FormField>
+                    )}
+                  </>
+                )}
+              </>
             )}
             <FormField label="Purpose">
-              <select name="purpose" className={compactSelect} required>
+              <div className="flex flex-wrap gap-1">
+                {visitPurposes.slice(0, 3).map((p) => (
+                  <Button
+                    key={p}
+                    type="button"
+                    size="sm"
+                    variant={purpose === p ? "default" : "outline"}
+                    onClick={() => setPurpose(p)}
+                  >
+                    {p}
+                  </Button>
+                ))}
+              </div>
+              <select
+                name="purpose"
+                className={compactSelect}
+                required
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+              >
                 <option value="">Select a purpose</option>
-                {visitPurposes.map((purpose) => (
-                  <option key={purpose}>{purpose}</option>
+                {visitPurposes.map((p) => (
+                  <option key={p}>{p}</option>
                 ))}
               </select>
             </FormField>
-            <FormField label="Meeting notes">
-              <Textarea name="meeting_notes" rows={2} />
-            </FormField>
             <FormField label="Outcome">
-              <select name="outcome" className={compactSelect} required>
+              <select
+                name="outcome"
+                className={compactSelect}
+                required
+                value={outcome}
+                onChange={(e) => setOutcome(e.target.value)}
+              >
                 <option value="">Select an outcome</option>
-                {visitOutcomes.map((outcome) => (
-                  <option key={outcome}>{outcome}</option>
+                {visitOutcomes.map((o) => (
+                  <option key={o}>{o}</option>
                 ))}
               </select>
             </FormField>
             <FormField label="Next action">
-              <select name="next_action" className={compactSelect}>
-                <option value="">No follow-up selected</option>
-                {visitActions.map((action) => (
-                  <option key={action}>{action}</option>
+              <select
+                name="next_action"
+                className={compactSelect}
+                value={nextAction}
+                onChange={(e) => setNextAction(e.target.value)}
+              >
+                <option value="">No follow-up</option>
+                {visitActions.map((a) => (
+                  <option key={a}>{a}</option>
                 ))}
               </select>
             </FormField>
-            <FormField label="Next follow-up">
-              <Input name="follow_up_at" type="datetime-local" />
-            </FormField>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="create_follow_up_task" /> Create a linked follow-up task
-            </label>
+            {followUp && (
+              <>
+                <FormField label="Next follow-up">
+                  <Input name="follow_up_at" type="datetime-local" />
+                </FormField>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="create_follow_up_task" /> Create a linked follow-up
+                  task
+                </label>
+              </>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              aria-expanded={notesOpen || needsNotes}
+              onClick={() => setNotesOpen((v) => !v)}
+            >
+              Additional notes {notesOpen || needsNotes ? "−" : "+"}
+            </Button>
+            <div hidden={!notesOpen && !needsNotes}>
+              <FormField label="Visit notes">
+                <Textarea name="meeting_notes" rows={2} required={needsNotes} />
+              </FormField>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              A matching scheduled visit task is completed automatically after confirmation.
+            </p>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" name="add_completed_task" /> Add a completed task if no
               scheduled visit matches
             </label>
-            <Button disabled={busy} type="submit">
-              {suggestion ? "Confirm visit" : "Save visit"}
-            </Button>
+            <div className="sticky bottom-0 z-10 border-t bg-background py-2">
+              <Button disabled={busy} type="submit" className="w-full">
+                {busy ? "Confirming…" : "Confirm visit"}
+              </Button>
+            </div>
           </form>
         </DialogContent>
       </Dialog>

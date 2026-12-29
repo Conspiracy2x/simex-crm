@@ -81,6 +81,7 @@ export function mapLeadPredicate(
         lead.address,
         lead.contact_person,
         lead.email,
+        lead.source,
       ].some((value) => value?.toLowerCase().includes(query))
     )
       return false;

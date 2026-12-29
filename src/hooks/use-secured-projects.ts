@@ -62,9 +62,11 @@ export function useSecuredProjectsRealtime(orgId: string) {
       })
       .on("broadcast", { event: "pipeline_changed" }, () => {
         void qc.invalidateQueries({ queryKey: ["crm-pipeline"] });
+        void qc.invalidateQueries({ queryKey: ["leads", "page"] });
       })
       .on("broadcast", { event: "visits_changed" }, () => {
         void qc.invalidateQueries({ queryKey: ["crm-last-visits"] });
+        void qc.invalidateQueries({ queryKey: ["leads", "page"] });
         void qc.invalidateQueries({ queryKey: ["crm-visits"] });
         void qc.invalidateQueries({ queryKey: ["crm-member-activity"] });
       })

@@ -1221,6 +1221,11 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   </div>
                   <div className="mt-1 flex items-center gap-2">
                     <StatusBadge status={l.status} className="py-0 text-[11px]" />
+                    {l.source && (
+                      <span title={l.source} className="truncate text-xs text-muted-foreground">
+                        {l.source}
+                      </span>
+                    )}
                     {!l.company_name?.trim() && l.address && (
                       <span className="min-w-0 truncate text-xs text-muted-foreground">
                         {l.address}
@@ -1611,6 +1616,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
             <div
               ref={dashboardFit.dashboard}
               data-compact={dashboardFit.compact}
+              data-dense={dashboardFit.dense}
               className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0"
             >
               <div

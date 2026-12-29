@@ -7,6 +7,7 @@ const ROW_PAIR_SPACE = 68;
 export type DashboardFit = {
   taskLimit: number;
   compactAt: { height: number; width: number } | null;
+  denseAt?: { height: number; width: number };
 };
 
 export function nextDashboardFit(
@@ -17,6 +18,11 @@ export function nextDashboardFit(
 ): DashboardFit {
   // Mobile uses display:contents and its own existing drawers.
   if (available <= 0 || width <= 0) return current;
+  if (
+    current.denseAt &&
+    (available > current.denseAt.height + 40 || width > current.denseAt.width + 40)
+  )
+    return { taskLimit: 0, compactAt: null };
   if (current.compactAt) {
     // Re-measure the full preview only when the viewport has changed. This prevents
     // alternating between the short drawer shortcuts and an oversized full dashboard.
@@ -26,12 +32,16 @@ export function nextDashboardFit(
     return current;
   }
   if (content > available) {
-    return current.taskLimit > 0
-      ? { taskLimit: current.taskLimit - 1, compactAt: null }
-      : { taskLimit: 0, compactAt: { height: available, width } };
+    if (current.taskLimit > 0) return { ...current, taskLimit: current.taskLimit - 1 };
+    if (available >= 768 && !current.denseAt)
+      return { ...current, denseAt: { height: available, width } };
+    return { ...current, compactAt: { height: available, width } };
   }
-  if (current.taskLimit < MAX_TASK_PREVIEW && available - content >= ROW_PAIR_SPACE) {
-    return { taskLimit: current.taskLimit + 1, compactAt: null };
+  if (
+    current.taskLimit < MAX_TASK_PREVIEW &&
+    available - content >= (available >= 768 && !current.denseAt ? 100 : ROW_PAIR_SPACE)
+  ) {
+    return { ...current, taskLimit: current.taskLimit + 1 };
   }
   return current;
 }
@@ -60,5 +70,11 @@ export function useMapDashboardFit() {
     return () => observer.disconnect();
   }, [fit]);
 
-  return { dashboard, content, taskLimit: fit.taskLimit, compact: !!fit.compactAt };
+  return {
+    dashboard,
+    content,
+    taskLimit: fit.taskLimit,
+    compact: !!fit.compactAt,
+    dense: !!fit.denseAt,
+  };
 }

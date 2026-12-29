@@ -1215,6 +1215,75 @@ try {
     (await one("SELECT manager_id FROM crm_map_members() WHERE id=$1", [employee])).manager_id,
     null,
   );
+  await db.exec(`RESET ROLE; ALTER TABLE leads ADD COLUMN source text,ADD COLUMN phone text,ADD COLUMN contact_person text,
+    ADD COLUMN priority text DEFAULT 'normal',ADD COLUMN territory_id uuid,ADD COLUMN company_category_id uuid;
+    UPDATE leads SET source='Existing referral',phone='123' WHERE id='${lead}';`);
+  const beforeListing = await snapshot();
+  await db.exec(
+    await sql("../../supabase/migrations/20261229120000_lead_listing_and_source_options.sql"),
+  );
+  assert.deepEqual(await snapshot(), beforeListing);
+  await actor(employee);
+  const labelFromEmployee = await call("crm_create_lead_source", ["  New contact  "]);
+  assert.equal(labelFromEmployee, "New contact");
+  assert.equal(await call("crm_create_lead_source", ["new CONTACT"]), "New contact");
+  await assert.rejects(call("crm_create_lead_source", ["   "]));
+  await assert.rejects(
+    call("crm_save_dropdown_option", [null, "lead_source", "Not allowed", 0, true]),
+    { code: "42501" },
+  );
+  const list = (filters = {}, offset = 0, limit = 25) =>
+    call("crm_lead_listing", [filters, offset, limit, "created_at", false]);
+  const visible = await list();
+  assert.equal(
+    visible.summary.total,
+    (await one("SELECT count(*)::int AS n FROM leads WHERE deleted_at IS NULL")).n,
+  );
+  assert.equal(visible.summary.total, visible.summary.assigned + visible.summary.unassigned);
+  assert(!visible.rows.some((r) => r.id === foreign));
+  assert.equal(
+    (await list({ source: "existing REFERRAL" })).count,
+    visible.rows.filter((r) => r.source === "Existing referral").length,
+  );
+  assert.equal((await list({ assigned: true })).count, visible.summary.assigned);
+  assert.equal((await list({ unassigned: true })).count, visible.summary.unassigned);
+  assert.equal((await list({}, 0, 1)).rows.length, Math.min(1, visible.count));
+  await actor(dev);
+  assert.equal((await list({ source: "existing referral" })).count, 1);
+  assert.equal((await list({ q: "EXISTING REFERRAL" })).count, 1);
+  assert(
+    (await list({ mapped: "yes" })).rows.every((r) => r.latitude !== null && r.longitude !== null),
+  );
+  assert(
+    (await list({ mapped: "no" })).rows.every((r) => r.latitude === null || r.longitude === null),
+  );
+  const createdSource = (
+    await one(
+      "SELECT id FROM crm_dropdown_options WHERE organization_id=$1 AND kind='lead_source' AND label='New contact'",
+      [org],
+    )
+  ).id;
+  await call("crm_save_dropdown_option", [
+    createdSource,
+    "lead_source",
+    "New contact",
+    1000,
+    false,
+  ]);
+  await actor(employee);
+  await assert.rejects(call("crm_create_lead_source", ["NEW CONTACT"]), /archived/);
+  await actor(outside);
+  assert(!(await list()).rows.some((r) => r.id === lead));
+  assert(
+    !(await db.query("SELECT label FROM crm_dropdown_options WHERE label='New contact'")).rows
+      .length,
+  );
+  await actor(outside, "anon");
+  await assert.rejects(list(), { code: "42501" });
+  await assert.rejects(call("crm_create_lead_source", ["Unauthorized"]), { code: "42501" });
+  console.log(
+    "Lead listing: scoped counts, search, pagination, source creation, case-insensitive duplicates, permissions and isolation passed.",
+  );
   console.log(
     "Unified projects, confirmed conversions, historical locks and reporting precedence passed.",
   );

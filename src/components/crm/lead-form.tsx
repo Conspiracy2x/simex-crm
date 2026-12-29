@@ -124,6 +124,9 @@ export function LeadFormDialog({
   }
   const categories = useCompanyCategories();
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const creationId = useRef<string | null>(null);
+  const attemptedCreation = useRef(false);
   const [customBoq, setCustomBoq] = useState(false);
   const logoInput = useRef<HTMLInputElement>(null);
   const [dups, setDups] = useState<Dup[] | null>(null);
@@ -161,6 +164,8 @@ export function LeadFormDialog({
 
   useEffect(() => {
     if (!open) return;
+    creationId.current = null;
+    attemptedCreation.current = false;
     setDups(null);
     setCustomBoq(false);
     setLogoChange(undefined);
@@ -298,14 +303,32 @@ export function LeadFormDialog({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!f.name.trim()) return void toast.error("Lead name is required");
-    if (busy || gpsPending || logoBusy || location.kind !== "ready") return;
+    if (submitting.current || busy || gpsPending || logoBusy || location.kind !== "ready") return;
     const point = location.point;
     const value = f.estimated_value.trim() ? Number(f.estimated_value) : null;
     if (!editing && value !== null && !/^\d{1,14}(?:\.\d{1,2})?$/.test(f.estimated_value.trim()))
       return void toast.error("Enter a non-negative BDT estimate with at most two decimal places");
 
+    submitting.current = true;
     setBusy(true);
     try {
+      // A retry after an uncertain response must not create a duplicate record.
+      if (!editing && attemptedCreation.current && creationId.current) {
+        const { data: existing, error } = await categoryDb
+          .from("leads")
+          .select("id,created_by")
+          .eq("id", creationId.current)
+          .maybeSingle();
+        if (error) throw error;
+        if (existing?.created_by === me.id) {
+          toast.success("Lead already saved — recovered the previous submission.");
+          void invalidate(existing.id);
+          await finishLogo(existing.id);
+          onSaved?.(existing.id, point);
+          onOpenChange(false);
+          return;
+        }
+      }
       const phoneChanged = !editing || (lead?.phone ?? "") !== f.phone.trim();
       const emailChanged = !editing || (lead?.email ?? "") !== f.email.trim().toLowerCase();
       if ((f.phone.trim() || f.email.trim()) && (phoneChanged || emailChanged) && !confirmDup) {
@@ -360,9 +383,12 @@ export function LeadFormDialog({
         await finishLogo(lead.id);
         onSaved?.(lead.id, point);
       } else {
+        creationId.current ??= crypto.randomUUID();
+        attemptedCreation.current = true;
         const { data, error } = await categoryDb
           .from("leads")
           .insert({
+            id: creationId.current,
             ...payload,
             team_id: f.team_id || null,
             organization_id: me.profile.organization_id,
@@ -383,16 +409,29 @@ export function LeadFormDialog({
       }
       onOpenChange(false);
     } catch (err) {
-      toast.error(errMsg(err));
+      const code = (err as { code?: string } | null)?.code;
+      toast.error(
+        code === "42501"
+          ? "Your account or selected team is not authorized to save this lead."
+          : code === "23505"
+            ? "This lead may already have been saved. Try again to recover the previous submission."
+            : "Could not save the lead. Check your connection and try again.",
+      );
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto p-4 sm:max-w-[780px] sm:p-6">
-        <DialogHeader>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!submitting.current) onOpenChange(next);
+      }}
+    >
+      <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[780px] sm:p-0">
+        <DialogHeader className="shrink-0 border-b px-4 pb-3 pt-4 pr-12 sm:px-6 sm:pt-6 sm:pr-12">
           <DialogTitle>{editing ? "Edit lead" : "Add lead"}</DialogTitle>
           <DialogDescription>
             {editing
@@ -400,415 +439,422 @@ export function LeadFormDialog({
               : "New leads start as New, Normal priority and unassigned."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-5 min-w-0">
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-            <h3 className="sm:col-span-2 text-sm font-semibold">Basic information</h3>
-            <F label="Lead name *" className="sm:col-span-2">
-              <Input value={f.name} onChange={set("name")} required maxLength={200} />
-            </F>
-            <F label="Company">
-              <Input value={f.company_name} onChange={set("company_name")} />
-            </F>
-            <F label="Company category">
-              <Select
-                value={f.company_category_id || "__none"}
-                disabled={!categories.isSuccess}
-                onValueChange={(v) =>
-                  setF((previous) => ({
-                    ...previous,
-                    company_category_id: v === "__none" ? "" : v,
-                  }))
-                }
-              >
-                <SelectTrigger aria-label="Company category" className="w-full h-11">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none">Uncategorized</SelectItem>
-                  {categories.data
-                    ?.filter((c) => c.active || c.id === lead?.company_category_id)
-                    .map((c) => (
-                      <SelectItem key={c.id} value={c.id} disabled={!c.active}>
-                        {c.name}
-                        {c.active ? "" : " (Inactive)"}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-              {categories.isError && (
-                <span className="text-xs text-destructive">Categories unavailable</span>
-              )}
-            </F>
-            <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-              {logoPreview ? (
-                <img
-                  alt="Logo preview"
-                  src={logoPreview}
-                  className="size-12 rounded border object-contain"
-                />
-              ) : (
-                <CustomerLogo
-                  name={f.company_name || f.name}
-                  path={logoChange === null ? null : currentLogo}
-                  className="size-12"
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <Label htmlFor={`${plusCodeId}-logo`}>Client logo</Label>
-                <Input
-                  id={`${plusCodeId}-logo`}
-                  ref={logoInput}
-                  className="sr-only"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) void changeLogo(file);
-                    event.target.value = "";
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-1"
-                  disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
-                  onClick={() => logoInput.current?.click()}
-                >
-                  {logoBusy
-                    ? "Preparing logo…"
-                    : currentLogo || logoPreview
-                      ? "Replace logo"
-                      : "Choose logo"}
-                </Button>
-              </div>
-              {(currentLogo || logoPreview) && logoChange !== null && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || logoBusy}
-                  onClick={() => setLogoChange(currentLogo ? null : undefined)}
-                >
-                  Remove logo
-                </Button>
-              )}
-            </div>
-            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
-              Customer and contact information
-            </h3>
-            <F label="Relationship">
-              <Select
-                value={f.relationship_type}
-                onValueChange={(v) => setF({ ...f, relationship_type: v })}
-              >
-                <SelectTrigger aria-label="Relationship" className="w-full h-11">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="prospect">Prospect</SelectItem>
-                  <SelectItem value="customer">Existing customer</SelectItem>
-                </SelectContent>
-              </Select>
-            </F>
-            {f.relationship_type === "customer" && (
-              <F label="Customer since">
-                <Input type="date" value={f.customer_since} onChange={set("customer_since")} />
+        <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <h3 className="sm:col-span-2 text-sm font-semibold">Basic information</h3>
+              <F label="Lead name *" className="sm:col-span-2">
+                <Input value={f.name} onChange={set("name")} required maxLength={200} />
               </F>
-            )}
-            <F label="Products of interest">
-              <Input value={f.products_of_interest} onChange={set("products_of_interest")} />
-            </F>
-            <F label="Contact person">
-              <Input value={f.contact_person} onChange={set("contact_person")} />
-            </F>
-            <F label="Phone">
-              <Input value={f.phone} onChange={set("phone")} inputMode="tel" />
-            </F>
-            <F label="Email">
-              <Input value={f.email} onChange={set("email")} type="email" />
-            </F>
-            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
-              Location information
-            </h3>
-            <F label="Address" className="sm:col-span-2">
-              {editing ? (
-                <Input value={f.address} onChange={set("address")} />
-              ) : (
-                <AddressAutocomplete
-                  value={f.address}
-                  disabled={busy}
-                  bias={
-                    initialCoords ?? {
-                      lat: org?.settings?.map_center_lat ?? 23.8103,
-                      lng: org?.settings?.map_center_lng ?? 90.4125,
-                    }
+              <F label="Company">
+                <Input value={f.company_name} onChange={set("company_name")} />
+              </F>
+              <F label="Company category">
+                <Select
+                  value={f.company_category_id || "__none"}
+                  disabled={!categories.isSuccess}
+                  onValueChange={(v) =>
+                    setF((previous) => ({
+                      ...previous,
+                      company_category_id: v === "__none" ? "" : v,
+                    }))
                   }
-                  onChange={(address) => setF((s) => ({ ...s, address }))}
-                  onSelect={(suggestion) => {
-                    const { address, latitude, longitude } = selectedAddressFields(suggestion);
-                    setF((s) => ({ ...s, address }));
-                    replaceLocation(locationFromPoint({ lat: latitude, lng: longitude }));
-                  }}
-                />
-              )}
-            </F>
-            <F label="Plus Code" htmlFor={plusCodeId} className="sm:col-span-2">
-              <div className="flex gap-2">
-                <Input
-                  id={plusCodeId}
-                  value={location.text}
-                  onChange={(e) => changePlusCode(e.target.value)}
-                  placeholder="e.g. RC67+426 Dhaka, Bangladesh"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={220}
-                  disabled={busy}
-                  aria-invalid={location.kind === "invalid"}
-                  aria-describedby={`${plusCodeId}-help ${plusCodeId}-status`}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="shrink-0"
-                  onClick={useMyLocation}
-                  disabled={busy || gpsPending || logoBusy}
-                  aria-label="Use my current location"
                 >
-                  <Crosshair />
-                </Button>
-              </div>
-              <p id={`${plusCodeId}-help`} className="mt-1 text-xs text-muted-foreground">
-                Paste a full Plus Code or include the locality copied with a short code. Locality
-                lookup uses{" "}
-                <a
-                  className="underline"
-                  href="https://photon.komoot.io"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Photon
-                </a>{" "}
-                and{" "}
-                <a
-                  className="underline"
-                  href="https://www.openstreetmap.org/copyright"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  OpenStreetMap data
-                </a>
-                .
-              </p>
-              <p
-                id={`${plusCodeId}-status`}
-                role="status"
-                className={
-                  location.kind === "invalid"
-                    ? "mt-1 text-xs text-destructive"
-                    : "mt-1 text-xs text-muted-foreground"
-                }
-              >
-                {gpsPending && "Finding your location…"}
-                {!gpsPending && location.kind === "short" && "Looking up the locality…"}
-                {!gpsPending && location.kind === "invalid" && location.message}
-                {!gpsPending &&
-                  location.kind === "ready" &&
-                  location.point &&
-                  "The map pin will use this location when saved."}
-                {!gpsPending &&
-                  location.kind === "choose" &&
-                  "More than one locality matched. Choose the correct one."}
-              </p>
-              {location.kind === "choose" && (
-                <ul className="mt-2 grid gap-1">
-                  {location.matches.map((match) => (
-                    <li key={match.code}>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-auto min-h-9 w-full justify-start whitespace-normal text-left"
-                        onClick={() =>
-                          replaceLocation({ text: match.code, kind: "ready", point: match.point })
-                        }
-                      >
-                        {match.label}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </F>
-            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">Lead management</h3>
-            <F label="Lead source">
-              <LeadSourceSelect
-                enabled={open}
-                value={f.source}
-                onChange={(source) => setF((previous) => ({ ...previous, source }))}
-              />
-            </F>
-            <F label="Priority">
-              <Select
-                value={f.priority}
-                onValueChange={(v) => setF((s) => ({ ...s, priority: v as LeadPriority }))}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRIORITIES.map((p) => (
-                    <SelectItem key={p.value} value={p.value}>
-                      {p.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </F>
-            {canChooseTeam && (
-              <F label="Owning team">
-                <Select
-                  value={f.team_id}
-                  onValueChange={(v) => setF((s) => ({ ...s, team_id: v }))}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Primary team" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {teamChoices.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </F>
-            )}
-            <F label="Lead date">
-              <Input type="date" value={f.lead_date} onChange={set("lead_date")} />
-            </F>
-            <F label="Next follow-up">
-              <Input
-                type="datetime-local"
-                value={f.next_follow_up_at}
-                onChange={set("next_follow_up_at")}
-              />
-            </F>
-            <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
-              Additional information
-            </h3>
-            <F label="Description" className="sm:col-span-2">
-              <Textarea value={f.description} onChange={set("description")} rows={3} />
-            </F>
-          </div>
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              Project details (optional)
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {!editing && (
-                <>
-                  <F label="Initial project name">
-                    <Input
-                      value={f.project_type}
-                      onChange={set("project_type")}
-                      maxLength={200}
-                      placeholder="Project name"
-                    />
-                  </F>
-                  <F label="Estimated value (BDT ৳)">
-                    <Input
-                      placeholder="e.g. 500000"
-                      value={f.estimated_value}
-                      onChange={set("estimated_value")}
-                      inputMode="decimal"
-                    />
-                    {f.estimated_value.trim() !== "" &&
-                      Number.isFinite(Number(f.estimated_value)) && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          = {formatMoney(Number(f.estimated_value))}
-                        </p>
-                      )}
-                  </F>
-                </>
-              )}{" "}
-              {editing && (
-                <p className="text-sm text-muted-foreground">
-                  Manage estimates and stages in Customer projects.
-                </p>
-              )}
-              <F label="BOQ status">
-                <Select
-                  value={customBoq ? "__custom" : f.boq_status || "__none"}
-                  onValueChange={(v) => {
-                    setCustomBoq(v === "__custom");
-                    if (v !== "__custom")
-                      setF((previous) => ({ ...previous, boq_status: v === "__none" ? "" : v }));
-                  }}
-                >
-                  <SelectTrigger className="w-full h-11" aria-label="BOQ status">
+                  <SelectTrigger aria-label="Company category" className="w-full h-11">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none">Not specified</SelectItem>
-                    <SelectItem value="__custom">Custom status…</SelectItem>
-                    {[
-                      ...new Set([
-                        "Not started",
-                        "Draft",
-                        "Sent",
-                        ...(f.boq_status ? [f.boq_status] : []),
-                      ]),
-                    ].map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {status}
+                    <SelectItem value="__none">Uncategorized</SelectItem>
+                    {categories.data
+                      ?.filter((c) => c.active || c.id === lead?.company_category_id)
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.id} disabled={!c.active}>
+                          {c.name}
+                          {c.active ? "" : " (Inactive)"}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                {categories.isError && (
+                  <span className="text-xs text-destructive">Categories unavailable</span>
+                )}
+              </F>
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                {logoPreview ? (
+                  <img
+                    alt="Logo preview"
+                    src={logoPreview}
+                    className="size-12 rounded border object-contain"
+                  />
+                ) : (
+                  <CustomerLogo
+                    name={f.company_name || f.name}
+                    path={logoChange === null ? null : currentLogo}
+                    className="size-12"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <Label htmlFor={`${plusCodeId}-logo`}>Client logo</Label>
+                  <Input
+                    id={`${plusCodeId}-logo`}
+                    ref={logoInput}
+                    className="sr-only"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) void changeLogo(file);
+                      event.target.value = "";
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-1"
+                    disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
+                    onClick={() => logoInput.current?.click()}
+                  >
+                    {logoBusy
+                      ? "Preparing logo…"
+                      : currentLogo || logoPreview
+                        ? "Replace logo"
+                        : "Choose logo"}
+                  </Button>
+                </div>
+                {(currentLogo || logoPreview) && logoChange !== null && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || logoBusy}
+                    onClick={() => setLogoChange(currentLogo ? null : undefined)}
+                  >
+                    Remove logo
+                  </Button>
+                )}
+              </div>
+              <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
+                Customer and contact information
+              </h3>
+              <F label="Relationship">
+                <Select
+                  value={f.relationship_type}
+                  onValueChange={(v) => setF({ ...f, relationship_type: v })}
+                >
+                  <SelectTrigger aria-label="Relationship" className="w-full h-11">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="prospect">Prospect</SelectItem>
+                    <SelectItem value="customer">Existing customer</SelectItem>
+                  </SelectContent>
+                </Select>
+              </F>
+              {f.relationship_type === "customer" && (
+                <F label="Customer since">
+                  <Input type="date" value={f.customer_since} onChange={set("customer_since")} />
+                </F>
+              )}
+              <F label="Products of interest">
+                <Input value={f.products_of_interest} onChange={set("products_of_interest")} />
+              </F>
+              <F label="Contact person">
+                <Input value={f.contact_person} onChange={set("contact_person")} />
+              </F>
+              <F label="Phone">
+                <Input value={f.phone} onChange={set("phone")} inputMode="tel" />
+              </F>
+              <F label="Email">
+                <Input value={f.email} onChange={set("email")} type="email" />
+              </F>
+              <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
+                Location information
+              </h3>
+              <F label="Address" className="sm:col-span-2">
+                {editing ? (
+                  <Input value={f.address} onChange={set("address")} />
+                ) : (
+                  <AddressAutocomplete
+                    value={f.address}
+                    disabled={busy}
+                    bias={
+                      initialCoords ?? {
+                        lat: org?.settings?.map_center_lat ?? 23.8103,
+                        lng: org?.settings?.map_center_lng ?? 90.4125,
+                      }
+                    }
+                    onChange={(address) => setF((s) => ({ ...s, address }))}
+                    onSelect={(suggestion) => {
+                      const { address, latitude, longitude } = selectedAddressFields(suggestion);
+                      setF((s) => ({ ...s, address }));
+                      replaceLocation(locationFromPoint({ lat: latitude, lng: longitude }));
+                    }}
+                  />
+                )}
+              </F>
+              <F label="Plus Code" htmlFor={plusCodeId} className="sm:col-span-2">
+                <div className="flex gap-2">
+                  <Input
+                    id={plusCodeId}
+                    value={location.text}
+                    onChange={(e) => changePlusCode(e.target.value)}
+                    placeholder="e.g. RC67+426 Dhaka, Bangladesh"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={220}
+                    disabled={busy}
+                    aria-invalid={location.kind === "invalid"}
+                    aria-describedby={`${plusCodeId}-help ${plusCodeId}-status`}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="shrink-0"
+                    onClick={useMyLocation}
+                    disabled={busy || gpsPending || logoBusy}
+                    aria-label="Use my current location"
+                  >
+                    <Crosshair />
+                  </Button>
+                </div>
+                <p id={`${plusCodeId}-help`} className="mt-1 text-xs text-muted-foreground">
+                  Paste a full Plus Code or include the locality copied with a short code. Locality
+                  lookup uses{" "}
+                  <a
+                    className="underline"
+                    href="https://photon.komoot.io"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Photon
+                  </a>{" "}
+                  and{" "}
+                  <a
+                    className="underline"
+                    href="https://www.openstreetmap.org/copyright"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    OpenStreetMap data
+                  </a>
+                  .
+                </p>
+                <p
+                  id={`${plusCodeId}-status`}
+                  role="status"
+                  className={
+                    location.kind === "invalid"
+                      ? "mt-1 text-xs text-destructive"
+                      : "mt-1 text-xs text-muted-foreground"
+                  }
+                >
+                  {gpsPending && "Finding your location…"}
+                  {!gpsPending && location.kind === "short" && "Looking up the locality…"}
+                  {!gpsPending && location.kind === "invalid" && location.message}
+                  {!gpsPending &&
+                    location.kind === "ready" &&
+                    location.point &&
+                    "The map pin will use this location when saved."}
+                  {!gpsPending &&
+                    location.kind === "choose" &&
+                    "More than one locality matched. Choose the correct one."}
+                </p>
+                {location.kind === "choose" && (
+                  <ul className="mt-2 grid gap-1">
+                    {location.matches.map((match) => (
+                      <li key={match.code}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-auto min-h-9 w-full justify-start whitespace-normal text-left"
+                          onClick={() =>
+                            replaceLocation({ text: match.code, kind: "ready", point: match.point })
+                          }
+                        >
+                          {match.label}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </F>
+              <h3 className="col-span-full border-t pt-3 text-sm font-semibold">Lead management</h3>
+              <F label="Lead source">
+                <LeadSourceSelect
+                  enabled={open}
+                  value={f.source}
+                  onChange={(source) => setF((previous) => ({ ...previous, source }))}
+                />
+              </F>
+              <F label="Priority">
+                <Select
+                  value={f.priority}
+                  onValueChange={(v) => setF((s) => ({ ...s, priority: v as LeadPriority }))}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRIORITIES.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {p.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                {customBoq && (
-                  <Input
-                    aria-label="Custom BOQ status"
-                    value={f.boq_status}
-                    onChange={set("boq_status")}
-                    className="mt-2"
-                  />
-                )}
               </F>
-              <F label="BOQ notes" className="sm:col-span-3">
-                <Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} />
+              {canChooseTeam && (
+                <F label="Owning team">
+                  <Select
+                    value={f.team_id}
+                    onValueChange={(v) => setF((s) => ({ ...s, team_id: v }))}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Primary team" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {teamChoices.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </F>
+              )}
+              <F label="Lead date">
+                <Input type="date" value={f.lead_date} onChange={set("lead_date")} />
+              </F>
+              <F label="Next follow-up">
+                <Input
+                  type="datetime-local"
+                  value={f.next_follow_up_at}
+                  onChange={set("next_follow_up_at")}
+                />
+              </F>
+              <h3 className="col-span-full border-t pt-3 text-sm font-semibold">
+                Additional information
+              </h3>
+              <F label="Description" className="sm:col-span-2">
+                <Textarea value={f.description} onChange={set("description")} rows={3} />
               </F>
             </div>
-          </div>
-
-          {dups && dups.length > 0 && (
-            <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
-              <p className="flex items-center gap-2 font-medium">
-                <AlertTriangle className="size-4 text-warning" /> Possible duplicate
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                Project details (optional)
               </p>
-              <ul className="mt-2 space-y-1">
-                {dups.map((d, index) => (
-                  <li key={d.id ?? `restricted-${index}`}>
-                    {d.name}
-                    {d.company_name ? ` · ${d.company_name}` : ""}{" "}
-                    <span className="text-muted-foreground">(same {d.match})</span>
-                  </li>
-                ))}
-              </ul>
-              <label className="mt-3 flex items-center gap-2">
-                <Checkbox checked={confirmDup} onCheckedChange={(c) => setConfirmDup(c === true)} />
-                Save anyway — this is a different lead
-              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {!editing && (
+                  <>
+                    <F label="Initial project name">
+                      <Input
+                        value={f.project_type}
+                        onChange={set("project_type")}
+                        maxLength={200}
+                        placeholder="Project name"
+                      />
+                    </F>
+                    <F label="Estimated value (BDT ৳)">
+                      <Input
+                        placeholder="e.g. 500000"
+                        value={f.estimated_value}
+                        onChange={set("estimated_value")}
+                        inputMode="decimal"
+                      />
+                      {f.estimated_value.trim() !== "" &&
+                        Number.isFinite(Number(f.estimated_value)) && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            = {formatMoney(Number(f.estimated_value))}
+                          </p>
+                        )}
+                    </F>
+                  </>
+                )}{" "}
+                {editing && (
+                  <p className="text-sm text-muted-foreground">
+                    Manage estimates and stages in Customer projects.
+                  </p>
+                )}
+                <F label="BOQ status">
+                  <Select
+                    value={customBoq ? "__custom" : f.boq_status || "__none"}
+                    onValueChange={(v) => {
+                      setCustomBoq(v === "__custom");
+                      if (v !== "__custom")
+                        setF((previous) => ({ ...previous, boq_status: v === "__none" ? "" : v }));
+                    }}
+                  >
+                    <SelectTrigger className="w-full h-11" aria-label="BOQ status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none">Not specified</SelectItem>
+                      <SelectItem value="__custom">Custom status…</SelectItem>
+                      {[
+                        ...new Set([
+                          "Not started",
+                          "Draft",
+                          "Sent",
+                          ...(f.boq_status ? [f.boq_status] : []),
+                        ]),
+                      ].map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {status}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {customBoq && (
+                    <Input
+                      aria-label="Custom BOQ status"
+                      value={f.boq_status}
+                      onChange={set("boq_status")}
+                      className="mt-2"
+                    />
+                  )}
+                </F>
+                <F label="BOQ notes" className="sm:col-span-3">
+                  <Textarea value={f.boq_notes} onChange={set("boq_notes")} rows={2} />
+                </F>
+              </div>
             </div>
-          )}
 
-          <DialogFooter className="sticky bottom-0 -mx-4 flex-col-reverse gap-2 border-t bg-background px-4 pt-3 sm:mx-0 sm:flex-row sm:border-0 sm:px-0">
+            {dups && dups.length > 0 && (
+              <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
+                <p className="flex items-center gap-2 font-medium">
+                  <AlertTriangle className="size-4 text-warning" /> Possible duplicate
+                </p>
+                <ul className="mt-2 space-y-1">
+                  {dups.map((d, index) => (
+                    <li key={d.id ?? `restricted-${index}`}>
+                      {d.name}
+                      {d.company_name ? ` · ${d.company_name}` : ""}{" "}
+                      <span className="text-muted-foreground">(same {d.match})</span>
+                    </li>
+                  ))}
+                </ul>
+                <label className="mt-3 flex items-center gap-2">
+                  <Checkbox
+                    checked={confirmDup}
+                    onCheckedChange={(c) => setConfirmDup(c === true)}
+                  />
+                  Save anyway — this is a different lead
+                </label>
+              </div>
+            )}
+          </div>
+          <DialogFooter className="shrink-0 flex-col-reverse gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:px-6">
             <Button
               type="button"
               variant="ghost"
               className="w-full sm:w-auto"
-              onClick={() => onOpenChange(false)}
+              disabled={busy}
+              onClick={() => {
+                if (!submitting.current) onOpenChange(false);
+              }}
             >
               Cancel
             </Button>
@@ -851,7 +897,9 @@ function F({
       ? cloneElement(children, { id: htmlFor ?? id })
       : children;
   return (
-    <div className={className}>
+    <div
+      className={`min-w-0 [&_input]:min-w-0 [&_input]:max-w-full [&_[role=combobox]]:min-w-0 [&_[role=combobox]]:max-w-full ${className ?? ""}`}
+    >
       <Label htmlFor={htmlFor ?? id} className="mb-1.5 block text-xs font-medium">
         {label}
       </Label>

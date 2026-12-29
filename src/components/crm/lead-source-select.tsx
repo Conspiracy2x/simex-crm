@@ -67,6 +67,7 @@ export function LeadSourceSelect({
   }
   return (
     <Popover
+      modal
       open={open}
       onOpenChange={(v) => {
         if (!busy) {
@@ -91,7 +92,11 @@ export function LeadSourceSelect({
           <ChevronDown className="shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[min(24rem,calc(100vw-2rem))] p-1">
+      <PopoverContent
+        align="start"
+        collisionPadding={12}
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden p-1"
+      >
         {creating ? (
           <div className="grid gap-2 p-2">
             <Input
@@ -123,13 +128,16 @@ export function LeadSourceSelect({
           </div>
         ) : (
           <>
-            <Command>
+            <Command className="min-h-0 flex-1">
               <CommandInput
                 placeholder="Search sources…"
                 value={search}
                 onValueChange={setSearch}
               />
-              <CommandList aria-busy={busy}>
+              <CommandList
+                aria-busy={busy}
+                className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
+              >
                 <CommandEmpty>No matching sources</CommandEmpty>
                 <CommandItem value="No source" onSelect={() => choose("")}>
                   No source
@@ -158,7 +166,7 @@ export function LeadSourceSelect({
             <Button
               type="button"
               variant="ghost"
-              className="w-full justify-start"
+              className="w-full shrink-0 justify-start"
               onClick={() => setCreating(true)}
             >
               <Plus /> Add Custom Source

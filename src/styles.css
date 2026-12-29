@@ -978,6 +978,29 @@ body {
       :is(.map-task-title, .map-pipeline-name, .map-recent-row .font-medium) {
       font-size: 0.8125rem;
     }
+    .crm-map-dashboard:not([data-dense="true"]) .map-dashboard-task-card {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.25rem;
+    }
+    .crm-map-dashboard:not([data-dense="true"]) .map-task-progress {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .crm-map-dashboard:not([data-dense="true"]) .map-task-actions {
+      grid-column: 1;
+      grid-row: 4;
+    }
+    .crm-map-dashboard:not([data-dense="true"]) .map-task-meta {
+      white-space: normal;
+      flex-wrap: wrap;
+    }
+    .crm-map-dashboard:not([data-dense="true"]) .map-task-assignee {
+      max-width: 100%;
+    }
+    .crm-map-dashboard:not([data-dense="true"]) .map-task-title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .crm-map-dashboard:not([data-dense="true"]) .map-task-progress > :last-child {
       min-height: 0.25rem;
     }

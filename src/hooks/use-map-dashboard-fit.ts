@@ -7,7 +7,7 @@ const ROW_PAIR_SPACE = 68;
 export type DashboardFit = {
   taskLimit: number;
   compactAt: { height: number; width: number } | null;
-  denseAt?: { height: number; width: number };
+  denseAt?: { height: number; width: number; comfortableHeight?: number };
 };
 
 export function nextDashboardFit(
@@ -20,7 +20,11 @@ export function nextDashboardFit(
   if (available <= 0 || width <= 0) return current;
   if (
     current.denseAt &&
-    (available > current.denseAt.height + 40 || width > current.denseAt.width + 40)
+    (available > current.denseAt.height + 40 ||
+      width > current.denseAt.width + 40 ||
+      (current.taskLimit === 0 &&
+        available - content > 180 &&
+        (current.denseAt.comfortableHeight ?? available) - content > 180))
   )
     return { taskLimit: 0, compactAt: null };
   if (current.compactAt) {
@@ -34,7 +38,7 @@ export function nextDashboardFit(
   if (content > available) {
     if (current.taskLimit > 0) return { ...current, taskLimit: current.taskLimit - 1 };
     if (available >= 768 && !current.denseAt)
-      return { ...current, denseAt: { height: available, width } };
+      return { ...current, denseAt: { height: available, width, comfortableHeight: content } };
     return { ...current, compactAt: { height: available, width } };
   }
   if (

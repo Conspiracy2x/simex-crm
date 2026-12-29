@@ -1281,6 +1281,118 @@ try {
   await actor(outside, "anon");
   await assert.rejects(list(), { code: "42501" });
   await assert.rejects(call("crm_create_lead_source", ["Unauthorized"]), { code: "42501" });
+  // Reproduce the stable lookup-based SELECT policy with INSERT RETURNING, using
+  // the actual previously applied migration; then exercise the replacement policy.
+  await db.exec(`RESET ROLE;
+    UPDATE public.teams SET organization_id='${org}';
+    INSERT INTO public.profiles(id,organization_id,full_name,status) VALUES ('${id(949)}','${org}','Administrator','active');
+    INSERT INTO public.user_roles VALUES ('${org}','${id(949)}','admin');
+    GRANT SELECT ON public.teams TO authenticated;
+    GRANT INSERT ON public.leads TO authenticated;
+    CREATE POLICY "Members create permitted tasks" ON public.tasks FOR INSERT TO authenticated WITH CHECK (true);
+    CREATE POLICY "Creators and admins delete manual tasks" ON public.tasks FOR DELETE TO authenticated USING (true);
+    CREATE FUNCTION private.can_manage_team(_team uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+      SELECT private.is_org_admin() OR private.manages_team(_team)
+    $$;
+    CREATE POLICY "Active members create leads" ON public.leads FOR INSERT TO authenticated
+      WITH CHECK (organization_id=private.current_org() AND created_by=auth.uid());
+  `);
+  await actor(employee);
+  await assert.rejects(
+    db.query(
+      "INSERT INTO leads(id,organization_id,created_by,name) VALUES ($1,$2,$3,'New fixture') RETURNING id",
+      [id(950), org, employee],
+    ),
+    { code: "42501" },
+  );
+  await db.exec("RESET ROLE");
+  const repair = await sql(
+    "../../supabase/migrations/20261229123000_lead_creation_and_authorized_task_board.sql",
+  );
+  const beforeRepair = await snapshot();
+  await db.exec(repair.split("-- DAILY TASK RPC")[0]);
+  await db.exec(repair.split("-- VISIT ASSIGNMENT RPC")[1]);
+  assert.deepEqual(await snapshot(), beforeRepair);
+  for (const [n, who] of [
+    [950, employee],
+    [951, manager],
+    [952, dev],
+    [954, id(949)],
+  ]) {
+    await actor(who);
+    const inserted = await one(
+      "INSERT INTO leads(id,organization_id,created_by,name,team_id) VALUES ($1,$2,$3,'New fixture',$4) RETURNING id,created_by,owner_id",
+      [id(n), org, who, team],
+    );
+    assert.deepEqual(inserted, { id: id(n), created_by: who, owner_id: null });
+  }
+  await actor(id(949));
+  const mapped = await one(
+    "INSERT INTO leads(id,organization_id,created_by,name,latitude,longitude) VALUES ($1,$2,$3,'Mapped lead',23.7,90.4) RETURNING id,latitude,longitude",
+    [id(955), org, id(949)],
+  );
+  assert.deepEqual(mapped, { id: id(955), latitude: 23.7, longitude: 90.4 });
+  await actor(employee);
+  await assert.rejects(
+    db.query(
+      "INSERT INTO leads(id,organization_id,created_by,owner_id) VALUES ($1,$2,$3,$4) RETURNING id",
+      [id(953), org, employee, manager],
+    ),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    db.query(
+      "INSERT INTO leads(id,organization_id,created_by,team_id) VALUES ($1,$2,$3,$4) RETURNING id",
+      [id(953), org, employee, id(999)],
+    ),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    db.query("INSERT INTO leads(id,organization_id,created_by) VALUES ($1,$2,$3) RETURNING id", [
+      id(953),
+      org,
+      manager,
+    ]),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    db.query("INSERT INTO leads(id,organization_id,created_by) VALUES ($1,$2,$3) RETURNING id", [
+      id(953),
+      other,
+      employee,
+    ]),
+    { code: "42501" },
+  );
+  await actor(outside);
+  assert.equal((await one("SELECT count(*)::int AS n FROM leads WHERE id=$1", [id(950)])).n, 0);
+  await actor(employee);
+  const visitPayload = {
+    employee_id: employee,
+    purpose: "Fixture visit",
+    due_at: new Date(Date.now() + 3_600_000).toISOString(),
+    request_id: id(956),
+  };
+  const repairedVisitTask = await call("crm_schedule_customer_visit", [id(950), visitPayload]);
+  assert.equal(
+    await call("crm_schedule_customer_visit", [id(950), visitPayload]),
+    repairedVisitTask,
+  );
+  await actor(manager);
+  await assert.rejects(
+    call("crm_schedule_customer_visit", [
+      id(951),
+      { ...visitPayload, employee_id: secondManager, request_id: id(957) },
+    ]),
+    { code: "42501" },
+  );
+  await actor(dev);
+  assert.equal(
+    (await one("SELECT count(*)::int AS n FROM tasks WHERE id=$1", [repairedVisitTask])).n,
+    1,
+  );
+  console.log(
+    "Confirmed old INSERT RETURNING RLS failure; replacement permits authorized unassigned creation and denies forged creator, owner, team and organization.",
+  );
   console.log(
     "Lead listing: scoped counts, search, pagination, source creation, case-insensitive duplicates, permissions and isolation passed.",
   );

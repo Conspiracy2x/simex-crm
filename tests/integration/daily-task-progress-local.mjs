@@ -173,6 +173,41 @@ try {
   await assert.rejects(select(), /Active organization membership/);
   await act(employee, "anon");
   await assert.rejects(select(), /permission denied/);
+  await db.exec(`RESET ROLE;
+    INSERT INTO public.profiles(id,organization_id,status) VALUES ('${formatId("8001", 8)}','${org}','active');
+    INSERT INTO public.user_roles VALUES ('${org}','${formatId("8001", 8)}','admin'),('${org}','${employee}','employee'),('${org}','${teammate}','employee'),('${org}','${differentTeam}','manager');
+  `);
+  // Simulate legacy shared-team membership of another manager.
+  await db.exec(`CREATE OR REPLACE FUNCTION private.manages_user(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT private.my_role()='manager' AND $1 IN ('${employee}'::uuid,'${teammate}'::uuid,'${differentTeam}'::uuid)
+  $$;`);
+  const repair = await source(
+    "../../supabase/migrations/20261229123000_lead_creation_and_authorized_task_board.sql",
+  );
+  await db.exec(repair.split("-- TASK BOARD POLICIES")[1].split("-- VISIT ASSIGNMENT RPC")[0]);
+  await insert(12, manager, "interval '3 hours'");
+  await act(manager);
+  const scoped = await select("today", "managed", "daily");
+  assert(scoped.rows.some((row) => row.task.id === task(12)));
+  assert(!scoped.rows.some((row) => row.task.id === task(10)));
+  assert.equal((await select("today", "managed", "daily", manager)).matching, 1);
+  assert.equal((await first("SELECT count(*)::int AS n FROM tasks WHERE id=$1", [task(10)])).n, 0);
+  await assert.rejects(select("today", "managed", "daily", differentTeam), /Employee scope/);
+  await act(admin);
+  assert((await select("today", "managed", "daily")).rows.some((row) => row.task.id === task(10)));
+  await act(formatId("8001", 8));
+  assert((await select("today", "managed", "daily")).rows.some((row) => row.task.id === task(10)));
+  await act(employee);
+  assert(!(await select("today", "mine", "daily")).rows.some((row) => row.task.id === task(12)));
+  await act(outsider);
+  assert(
+    (await select("today", "managed", "daily")).rows.every(
+      (row) => row.task.organization_id === otherOrg,
+    ),
+  );
+  console.log(
+    "Global task board permissions passed: own manager tasks, authorized employees, unrelated manager denial, organization isolation.",
+  );
   console.log(
     "Daily task fixtures passed: counts, date boundaries, overdue, cancellations, history after reopening/rescheduling, and scoped access.",
   );

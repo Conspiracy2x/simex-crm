@@ -43,7 +43,7 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
       crmRpc("crm_schedule_customer_visit", { _lead: lead, _data: data }),
     onSuccess: async () => {
       await Promise.all(
-        ["tasks", "map-tasks", "lead-detail"].map((key) =>
+        ["tasks", "map-tasks", "lead-detail", "crm-member-activity"].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
       );
@@ -86,7 +86,15 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
             <select name="employee_id" className={compactSelect} defaultValue={me.id} required>
               <option value={me.id}>Myself</option>
               {people
-                .filter((p) => p.id !== me.id && members.data?.some((member) => member.id === p.id))
+                .filter(
+                  (p) =>
+                    p.id !== me.id &&
+                    p.status === "active" &&
+                    (me.isAdmin ||
+                      (me.isManager &&
+                        p.role === "employee" &&
+                        members.data?.some((member) => member.id === p.id))),
+                )
                 .map((person) => (
                   <option key={person.id} value={person.id}>
                     {personName(person)}

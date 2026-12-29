@@ -107,7 +107,6 @@ import {
 } from "@/hooks/use-leads";
 import type { CrmMapHandle, MapEmployee, MapLayers, MapMode } from "@/components/map/types";
 import { DailyTaskBoard } from "@/components/crm/daily-task-board";
-import type { DailyTaskScope } from "@/lib/daily-task-progress";
 import { visitRecency } from "@/lib/map-workspace";
 import { MapPipeline } from "@/components/crm/sales-pipeline";
 import { MapRecentActivity } from "@/components/crm/map-recent-activity";
@@ -302,8 +301,6 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const [resultLimit, setResultLimit] = useState(80);
   const [cssFull, setCssFull] = useState(false);
   const [tab, setTab] = useState(initial.filtersOpen ? "filters" : "results");
-  const canChooseTaskScope = me.isAdmin || me.isManager;
-  const [taskScope, setTaskScope] = useState<DailyTaskScope>(() => initial.taskScope ?? "mine");
   const [style, setStyle] = useState<MapStyle>(initial.style);
   const filtersOpen = workspaceOpen && tab === "filters";
   const { categories: savedCategories, ownerIds: savedOwners, teamIds: savedTeams } = filterChoices;
@@ -314,7 +311,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
         style,
         mobileControlsOpen: false,
         filtersOpen,
-        taskScope: canChooseTaskScope ? taskScope : "mine",
+        taskScope: me.isAdmin || me.isManager ? "managed" : "mine",
         filters: { categories: savedCategories, ownerIds: savedOwners, teamIds: savedTeams },
       });
     } catch {
@@ -325,8 +322,8 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     layers,
     style,
     filtersOpen,
-    canChooseTaskScope,
-    taskScope,
+    me.isAdmin,
+    me.isManager,
     savedCategories,
     savedOwners,
     savedTeams,
@@ -1097,7 +1094,6 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     resetFilters();
     setLayers(DEFAULT_MAP_PREFERENCES.layers);
     setStyle(DEFAULT_MAP_PREFERENCES.style);
-    setTaskScope("mine");
     setMobileControlsOpen(false);
     setHiddenTerritories(new Set());
     closeTravelHistory();
@@ -1629,11 +1625,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   </div>
                 )}
                 <div className="map-dashboard-shortcuts flex min-w-0 items-center justify-end gap-1.5 map-wide:contents">
-                  <DailyTaskBoard
-                    savedScope={taskScope}
-                    onScopeChange={setTaskScope}
-                    previewLimit={dashboardFit.taskLimit}
-                  />
+                  <DailyTaskBoard previewLimit={dashboardFit.taskLimit} />
                   <MapRecentActivity
                     leads={recentLeadsQ.data?.rows}
                     count={recentLeadsQ.data?.count}

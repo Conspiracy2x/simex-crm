@@ -94,7 +94,9 @@ export function TaskDialog({
       p.status === "active" &&
       (p.id === me.id ||
         me.isAdmin ||
-        (me.isManager && roster.data?.some((member) => member.id === p.id))),
+        (me.isManager &&
+          p.role === "employee" &&
+          roster.data?.some((member) => member.id === p.id))),
   );
 
   async function submit() {
@@ -126,6 +128,7 @@ export function TaskDialog({
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     void qc.invalidateQueries({ queryKey: ["lead-detail"] });
     void qc.invalidateQueries({ queryKey: ["map-tasks"] });
+    void qc.invalidateQueries({ queryKey: ["crm-member-activity"] });
     onOpenChange(false);
   }
 

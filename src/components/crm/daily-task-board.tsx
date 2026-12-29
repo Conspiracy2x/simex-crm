@@ -85,19 +85,11 @@ const titleFor = (day: DailyTaskDay) => (day === "today" ? "Today’s Tasks" : "
 const shortDate = (day: string) => fmtDate(`${day}T12:00:00`);
 const mobileTaskSheet = "max-h-[85dvh] rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]";
 
-export function DailyTaskBoard({
-  savedScope,
-  onScopeChange,
-  previewLimit = 5,
-}: {
-  savedScope: DailyTaskScope;
-  onScopeChange: (scope: DailyTaskScope) => void;
-  previewLimit?: number;
-}) {
+export function DailyTaskBoard({ previewLimit = 5 }: { previewLimit?: number }) {
   const me = useMe();
   const canManage = me.isAdmin || me.isManager;
   const wide = useSyncExternalStore(subscribeToWideMap, isWideMap, () => false);
-  const scope = canManage ? savedScope : "mine";
+  const scope: DailyTaskScope = canManage ? "managed" : "mine";
   const [day, setDay] = useState<DailyTaskDay>("today");
   const [calendar, setCalendar] = useState(dhakaDate);
   const [sheet, setSheet] = useState<"overview" | "details" | null>(null);
@@ -260,7 +252,6 @@ export function DailyTaskBoard({
             day={day}
             scope={scope}
             changeDay={setDay}
-            changeScope={onScopeChange}
             summary={results[day === "today" ? 0 : 2]?.data}
             mobile={!wide}
             backToOverview={() => setSheet("overview")}
@@ -427,7 +418,10 @@ function CompactTaskRow({
   historicalDate: string | undefined;
   actions: TaskActions;
 }) {
-  const { task, status, customer, due_at } = row;
+  const { task, status, customer, due_at, assignee } = row;
+  const people = usePeopleMap();
+  const person = assignee ? people.get(assignee) : undefined;
+  const responsible = assignee ? personName(person) : "Unassigned";
   const complete = status === "completed";
   const marker = (
     <span
@@ -493,6 +487,15 @@ function CompactTaskRow({
             .filter(Boolean)
             .join(" · ")}
         >
+          <span
+            className="map-task-assignee inline-flex min-w-0 items-center gap-1"
+            title={responsible}
+          >
+            {assignee && (
+              <PersonAvatar person={person} className="size-4" fallbackClassName="text-[8px]" />
+            )}
+            <span className="min-w-0 truncate">{responsible}</span>
+          </span>
           {customer && <span className="min-w-0 [overflow-wrap:anywhere]">{customer}</span>}
           {due_at && <time dateTime={due_at}>{dhakaTime(due_at)}</time>}
           {task.kind === "site_visit" && <span>Visit task</span>}
@@ -518,7 +521,6 @@ function DailyTaskDetails({
   day,
   scope,
   changeDay,
-  changeScope,
   summary,
   backToOverview,
   mobile,
@@ -528,7 +530,6 @@ function DailyTaskDetails({
   day: DailyTaskDay;
   scope: DailyTaskScope;
   changeDay: (day: DailyTaskDay) => void;
-  changeScope: (scope: DailyTaskScope) => void;
   summary: DailyTaskProgress | undefined;
   backToOverview: () => void;
   actions: TaskActions;
@@ -579,21 +580,13 @@ function DailyTaskDetails({
             <Plus /> Add Task
           </Button>
         </div>
-        {(me.isAdmin || me.isManager) && (
-          <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            Task scope
-            <select
-              value={scope}
-              onChange={(event) =>
-                changeScope(event.target.value === "managed" ? "managed" : "mine")
-              }
-              className="h-9 rounded-md border bg-background px-2"
-            >
-              <option value="mine">My Tasks</option>
-              <option value="managed">{me.isAdmin ? "All Tasks" : "Team Tasks"}</option>
-            </select>
-          </label>
-        )}
+        <p className="text-xs text-muted-foreground">
+          {me.isAdmin
+            ? "All company tasks"
+            : me.isManager
+              ? "Your tasks and reporting team"
+              : "Your tasks"}
+        </p>
         {progress && (
           <div className="space-y-2 rounded-lg border p-3 text-sm">
             <div className="flex justify-between gap-2">
@@ -744,6 +737,11 @@ function DailyTaskDetails({
                   {dhakaTime(due_at, true)} ·{" "}
                   {TASK_STATUSES.find((value) => value.value === status)?.label}
                 </p>
+                {task.created_by && task.created_by !== assignee && people.has(task.created_by) && (
+                  <p className="text-xs text-muted-foreground">
+                    Created by {personName(people.get(task.created_by))}
+                  </p>
+                )}
                 {(day === "today" || filter === "overdue") && actions.canToggle(task) && (
                   <Button
                     size="sm"

@@ -210,7 +210,15 @@ export function useLead(id: string | null | undefined) {
 export function useInvalidateLead() {
   const qc = useQueryClient();
   return (id?: string) => {
-    const keys = [["leads"], ["tasks"], ["reports"], ["crm-pipeline"], ["leads-log"]];
+    const keys = [
+      ["leads"],
+      ["tasks"],
+      ["reports"],
+      ["crm-pipeline"],
+      ["leads-log"],
+      ["map-tasks"],
+      ["crm-member-activity"],
+    ];
     if (id) keys.push(["lead", id], ["lead-detail", id]);
     return Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
   };

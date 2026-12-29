@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { PreservedFile } from "./member-storage.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -44,12 +45,31 @@ export const retireMember = createServerFn({ method: "POST" })
         _step,
       });
       if (error) throw new Error("Review the latest impact and retry.");
-      return result as { done: boolean; pictures: string[]; files: string[] };
+      return result as {
+        done: boolean;
+        pictures: string[];
+        files: string[];
+        preserve?: PreservedFile[];
+      };
     };
     const plan = await step("prepare");
     if (plan.done) return true;
     let stage = "storage_failed";
     try {
+      const { preserveMemberFile } = await import("./member-storage.server");
+      for (const file of plan.preserve ?? []) {
+        await preserveMemberFile(db, actor.organization_id, file, async (_id, _step) => {
+          const { data: result, error } = await db.rpc("crm_member_storage_step", {
+            _actor: userId,
+            _target: data.target,
+            _revision: data.revision,
+            _id,
+            _step,
+          });
+          if (error) throw new Error("File ownership or reference verification failed");
+          return result as string;
+        });
+      }
       const paths = plan.pictures;
       if (
         paths.some(
@@ -76,6 +96,7 @@ export const retireMember = createServerFn({ method: "POST" })
         const { error } = await db.storage.from("lead-assets").remove(paths);
         if (error) throw error;
       }
+      await step("verify_storage");
       stage = "auth_failed";
       const { error } = await db.auth.admin.deleteUser(data.target);
       if (error && error.code !== "user_not_found") throw error;
@@ -85,7 +106,7 @@ export const retireMember = createServerFn({ method: "POST" })
       await step(stage).catch(() => undefined);
       throw new Error(
         stage === "storage_failed"
-          ? "File cleanup incomplete. Retry removal."
+          ? "File preservation or cleanup incomplete. Shared files remain protected. Resume member cleanup to retry."
           : "Authentication cleanup incomplete. Check retained Storage ownership and retry.",
       );
     }

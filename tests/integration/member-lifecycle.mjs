@@ -19,7 +19,7 @@ export async function verifyLifecycle({
   const start = old.indexOf("CREATE FUNCTION public.set_member_status");
   await db.exec(`RESET ROLE;
 CREATE TABLE auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
-CREATE TABLE public.comm_attachments(source_asset_id uuid,saved_asset_id uuid,bucket text,storage_path text);
+CREATE TABLE public.comm_attachments(organization_id uuid,source_asset_id uuid,saved_asset_id uuid,bucket text,storage_path text);
 INSERT INTO auth.users SELECT id FROM profiles;
 CREATE TYPE public.account_status AS ENUM('active','suspended','deactivated');
 CREATE TYPE public.app_role AS ENUM('employee','admin','manager','developer');
@@ -40,6 +40,18 @@ ${old
   .replace("status = _status,", "status = _status::text,")}
 `);
   await db.exec(await sql("../../supabase/migrations/20261229130000_member_lifecycle.sql"));
+  await db.exec(
+    await sql("../../supabase/migrations/20261229133000_member_storage_preservation.sql"),
+  );
+  // Reproduce the existing qualified Storage read policy in this disposable fixture.
+  await db.exec(`RESET ROLE; ALTER TABLE public.lead_assets ENABLE ROW LEVEL SECURITY;
+  GRANT SELECT ON public.lead_assets TO authenticated;
+  CREATE POLICY fixture_asset_read ON public.lead_assets FOR SELECT TO authenticated
+  USING(organization_id=private.current_org() AND private.can_view_lead(lead_id));
+  CREATE POLICY fixture_storage_read ON storage.objects FOR SELECT TO authenticated
+  USING(bucket_id='lead-assets' AND EXISTS(SELECT FROM public.lead_assets a
+  WHERE a.storage_path=storage.objects.name AND a.organization_id=private.current_org()
+  AND private.can_view_lead(a.lead_id)));`);
   const preview = (target, scope = "account") => call("crm_member_preview", [target, scope]);
   const retire = (target, plan, step = "prepare") =>
     call("crm_member_retire", [dev, target, plan.scope, plan.revision, null, "DELETE", step]);
@@ -78,9 +90,18 @@ INSERT INTO crm_sales_orders(organization_id,lead_id,employee_id,created_by,orde
 INSERT INTO employee_locations(organization_id,user_id,latitude,longitude) VALUES('${org}','${u}',23,90);`);
   await actor(dev);
   const blocked = await preview(u);
-  assert.equal(blocked.counts["Blocking storage references"], 1);
+  assert.equal(blocked.counts["Blocking storage references"], 0);
+  assert.equal(blocked.counts["Preserve protected files"], 1);
+  await db.exec(
+    `RESET ROLE; INSERT INTO storage.objects VALUES('unknown-bucket','unknown','${u}')`,
+  );
+  await actor(dev);
+  const unknown = await preview(u);
+  assert.equal(unknown.counts["Blocking storage references"], 1);
+  assert.deepEqual(unknown.blockedBuckets, ["unknown-bucket"]);
   await actor(dev, "service_role");
-  await assert.rejects(retire(u, blocked), /storage ownership/);
+  await assert.rejects(retire(u, unknown), /storage ownership/);
+  await db.exec("RESET ROLE; DELETE FROM storage.objects WHERE bucket_id='unknown-bucket'");
   await actor(dev);
   const stale = await preview(u, "exclusive");
   assert.equal(stale.counts["Delete sales"], 1);
@@ -117,6 +138,68 @@ INSERT INTO employee_locations(organization_id,user_id,latitude,longitude) VALUE
   await actor(dev, "service_role");
   assert.ok((await retire(u, plan, "finish")).done);
   assert.ok((await retire(u, plan)).done);
+  await actor(dev);
+  const shared = id(88890),
+    customer = id(88891),
+    asset = id(88892);
+  const path = `${org}/${customer}/${asset}`;
+  await db.exec(`RESET ROLE; INSERT INTO auth.users VALUES('${shared}');
+ INSERT INTO profiles(id,organization_id,status,primary_team_id) VALUES('${shared}','${org}','active','${team}');
+ INSERT INTO user_roles VALUES('${org}','${shared}','employee');
+ INSERT INTO leads(id,organization_id,owner_id,created_by) VALUES('${customer}','${org}','${dev}','${dev}');
+ INSERT INTO lead_assets(id,organization_id,lead_id,uploaded_by,ready,storage_path) VALUES('${asset}','${org}','${customer}','${shared}',true,'${path}');
+ INSERT INTO storage.objects VALUES('lead-assets','${path}','${shared}');
+ INSERT INTO comm_attachments(organization_id,source_asset_id,bucket,storage_path) VALUES('${org}','${asset}','lead-assets','${path}');`);
+  await actor(dev);
+  const sharedPlan = await preview(shared);
+  assert.equal(sharedPlan.counts["Preserve protected files"], 1);
+  assert.equal(sharedPlan.counts["Blocking storage references"], 0);
+  await actor(dev, "service_role");
+  const sharedJob = await retire(shared, sharedPlan);
+  const f = sharedJob.preserve[0];
+  const step = (action) =>
+    call("crm_member_storage_step", [dev, shared, sharedPlan.revision, f.id, action]);
+  await assert.rejects(retire(shared, sharedPlan, "verify_storage"), /Storage references/);
+  await actor(dev);
+  await assert.rejects(step("check"), /permission denied/);
+  await actor(dev, "service_role");
+  await assert.rejects(step("switch"), /verification failed/);
+  await db.exec(
+    `RESET ROLE; INSERT INTO storage.objects VALUES('lead-assets','${f.destination}',NULL)`,
+  );
+  await actor(dev, "service_role");
+  assert.equal(await step("switch"), "switched");
+  await db.exec("RESET ROLE");
+  assert.equal(
+    (await one("SELECT storage_path FROM lead_assets WHERE id=$1", [asset])).storage_path,
+    f.destination,
+  );
+  assert.equal(
+    (await one("SELECT storage_path FROM comm_attachments WHERE source_asset_id=$1", [asset]))
+      .storage_path,
+    f.destination,
+  );
+  await actor(dev, "service_role");
+  await assert.rejects(step("removed"), /incomplete/);
+  await assert.rejects(retire(shared, sharedPlan, "verify_storage"), /Storage references/);
+  await db.exec(`RESET ROLE; DELETE FROM storage.objects WHERE name='${path}'`);
+  await actor(dev, "service_role");
+  assert.equal(await step("removed"), "removed");
+  assert.equal((await retire(shared, sharedPlan, "verify_storage")).done, false);
+  await db.exec(`RESET ROLE; DELETE FROM auth.users WHERE id='${shared}'`);
+  await actor(dev, "service_role");
+  assert.ok((await retire(shared, sharedPlan, "finish")).done);
+  await db.exec("RESET ROLE");
+  assert.equal(
+    (await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n,
+    1,
+  );
+  assert.equal((await one("SELECT count(*)::int n FROM auth.users WHERE id=$1", [shared])).n, 0);
+  await actor(dev);
+  assert.equal((await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n, 1);
+  assert.equal((await one("SELECT count(*)::int n FROM public.crm_map_members() WHERE id=$1", [shared])).n, 0);
+  await actor(outside);
+  assert.equal((await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n, 0);
   await actor(dev);
   const keep = await preview(employee);
   await actor(dev, "service_role");

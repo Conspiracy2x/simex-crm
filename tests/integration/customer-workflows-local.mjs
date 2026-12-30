@@ -1417,6 +1417,61 @@ try {
   await (
     await import("./member-lifecycle.mjs")
   ).verifyLifecycle({ db, sql, call, actor, one, dev, employee, manager, org, outside, team, id });
+  await db.exec("RESET ROLE");
+  await db.query(
+    "INSERT INTO crm_dropdown_options(organization_id,kind,label,position,active) VALUES($1,'visit_purpose','BOQ collection',17,false)",
+    [org],
+  );
+  const beforePurposeExpansion = (
+    await db.query("SELECT id,label,position,active FROM crm_dropdown_options ORDER BY id")
+  ).rows;
+  const beforeVisitHistory = (
+    await db.query("SELECT id,purpose,task_id FROM crm_customer_visits ORDER BY id")
+  ).rows;
+  const beforeScheduledHistory = (await db.query("SELECT id,visit_purpose FROM tasks ORDER BY id"))
+    .rows;
+  await db.exec(await sql("../../supabase/migrations/20261230103000_expand_visit_purposes.sql"));
+  const afterPurposeExpansion = (
+    await db.query("SELECT id,label,position,active FROM crm_dropdown_options ORDER BY id")
+  ).rows;
+  for (const previous of beforePurposeExpansion)
+    assert.deepEqual(
+      afterPurposeExpansion.find((row) => row.id === previous.id),
+      previous,
+    );
+  assert.deepEqual(
+    (await db.query("SELECT id,purpose,task_id FROM crm_customer_visits ORDER BY id")).rows,
+    beforeVisitHistory,
+  );
+  assert.deepEqual(
+    (await db.query("SELECT id,visit_purpose FROM tasks ORDER BY id")).rows,
+    beforeScheduledHistory,
+  );
+  const freshOrg = id(989);
+  await db.exec("BEGIN");
+  await db.query("INSERT INTO organizations(id) VALUES($1)", [freshOrg]);
+  const seeded = (
+    await db.query(
+      "SELECT label FROM crm_dropdown_options WHERE organization_id=$1 AND kind='visit_purpose'",
+      [freshOrg],
+    )
+  ).rows.map((row) => row.label);
+  assert(
+    seeded.includes("Material requirement discussion") &&
+      seeded.includes("BOQ collection") &&
+      seeded.includes("Other"),
+  );
+  assert.equal(new Set(seeded.map((label) => label.trim().toLowerCase())).size, seeded.length);
+  assert(seeded.length >= 45);
+  await db.exec("ROLLBACK");
+  await actor(manager);
+  await assert.rejects(db.query("SELECT private.crm_seed_expanded_visit_purposes($1)", [org]), {
+    code: "42501",
+  });
+  await db.exec("RESET ROLE");
+  console.log(
+    "Expanded visit purposes passed: existing options and history preserved, archived duplicate preserved, new organization seeded, helper execution denied.",
+  );
 } finally {
   await db.close();
 }

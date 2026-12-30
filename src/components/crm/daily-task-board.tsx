@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useQueries, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Check, ListChecks, Plus } from "lucide-react";
@@ -264,28 +264,34 @@ export function DailyTaskBoard({ previewLimit = 5 }: { previewLimit?: number }) 
             )}
           </Button>
         </SheetTrigger>
-        {sheet === "overview" && (
-          <SheetContent side="bottom" className={mobileTaskSheet}>
-            <SheetTitle>Daily Tasks</SheetTitle>
-            <SheetDescription className="sr-only">
-              Today’s and yesterday’s scheduled tasks
-            </SheetDescription>
-            <div className="mt-3 space-y-3">{renderDays()}</div>
-          </SheetContent>
-        )}
-        {sheet === "details" && (
-          <DailyTaskDetails
-            key={keyFor(day).join(":")}
-            queryKey={keyFor(day)}
-            day={day}
-            scope={scope}
-            changeDay={setDay}
-            summary={results[day === "today" ? 0 : 2]?.data}
-            mobile={!wide}
-            backToOverview={() => setSheet("overview")}
-            actions={actions}
-          />
-        )}
+        <SheetContent
+          side={wide ? "right" : "bottom"}
+          className={cn(
+            "pb-[max(1rem,env(safe-area-inset-bottom))]",
+            wide ? "sm:max-w-lg" : cn(mobileTaskSheet, "h-[85dvh]"),
+          )}
+        >
+          {sheet === "overview" ? (
+            <>
+              <SheetTitle>Daily Tasks</SheetTitle>
+              <SheetDescription className="sr-only">
+                Today’s and yesterday’s scheduled tasks
+              </SheetDescription>
+              <div className="mt-3 space-y-3">{renderDays()}</div>
+            </>
+          ) : (
+            <DailyTaskDetails
+              queryKeys={days.map(keyFor)}
+              day={day}
+              scope={scope}
+              changeDay={setDay}
+              summary={results[day === "today" ? 0 : 2]?.data}
+              mobile={!wide}
+              backToOverview={() => setSheet("overview")}
+              actions={actions}
+            />
+          )}
+        </SheetContent>
       </Sheet>
       {editor && (
         <TaskDialog
@@ -548,7 +554,7 @@ function CompactTaskRow({
 }
 
 function DailyTaskDetails({
-  queryKey,
+  queryKeys,
   day,
   scope,
   changeDay,
@@ -557,7 +563,7 @@ function DailyTaskDetails({
   mobile,
   actions,
 }: {
-  queryKey: readonly string[];
+  queryKeys: readonly (readonly string[])[];
   day: DailyTaskDay;
   scope: DailyTaskScope;
   changeDay: (day: DailyTaskDay) => void;
@@ -572,29 +578,28 @@ function DailyTaskDetails({
   const [filter, setFilter] = useState<DailyTaskFilter>("all");
   const [page, setPage] = useState(0);
 
-  const query = useQuery({
-    queryKey: [...queryKey, filter, employee, page],
-    queryFn: () =>
-      loadDailyTaskProgress({
-        _day: day,
-        _scope: scope,
-        _view: filter === "overdue" ? "overdue" : "daily",
-        _employee: employee,
-        _status: filter === "overdue" ? "all" : filter,
-        _offset: page * DAILY_TASK_PAGE_SIZE,
-      }),
+  // Both days share the mounted panel and independently cache the matching filtered results.
+  const dayQueries = useQueries({
+    queries: days.map((taskDay, index) => ({
+      queryKey: [...queryKeys[index]!, filter, employee, page],
+      queryFn: () =>
+        loadDailyTaskProgress({
+          _day: taskDay,
+          _scope: scope,
+          _view: filter === "overdue" ? "overdue" : "daily",
+          _employee: employee,
+          _status: filter === "overdue" ? "all" : filter,
+          _offset: page * DAILY_TASK_PAGE_SIZE,
+        }),
+      staleTime: 30_000,
+    })),
   });
+  const query = dayQueries[day === "today" ? 0 : 1]!;
   const progress = query.data ?? summary;
   const percent = progress ? taskCompletionPercentage(progress) : 0;
 
   return (
-    <SheetContent
-      side={mobile ? "bottom" : "right"}
-      className={cn(
-        "pb-[max(1rem,env(safe-area-inset-bottom))]",
-        mobile ? mobileTaskSheet : "sm:max-w-lg",
-      )}
-    >
+    <>
       <SheetTitle className="pr-8">Daily Tasks</SheetTitle>
       <SheetDescription className="mt-1">
         {progress?.date ? shortDate(progress.date) : "Loading task schedule"}
@@ -606,7 +611,15 @@ function DailyTaskDetails({
           </Button>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <DayTabs day={day} change={changeDay} />
+          <DayTabs
+            day={day}
+            change={(next) => {
+              if (next !== day) {
+                setPage(0);
+                changeDay(next);
+              }
+            }}
+          />
           <Button size="sm" onClick={() => actions.edit("new")}>
             <Plus /> Add Task
           </Button>
@@ -803,6 +816,6 @@ function DailyTaskDetails({
           </nav>
         )}
       </div>
-    </SheetContent>
+    </>
   );
 }

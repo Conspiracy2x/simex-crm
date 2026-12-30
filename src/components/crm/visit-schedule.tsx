@@ -1,4 +1,5 @@
-import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
+import { VisitPurposeSelect } from "./visit-purpose-select";
+import { resolveVisitPurpose } from "@/lib/visit-purposes";
 import { useMapReporting } from "@/hooks/use-map-reporting";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,8 +20,7 @@ import {
 import { FormField, compactSelect } from "./customer-workspace";
 
 export function VisitSchedule({ lead, close }: { lead: string; close: () => void }) {
-  const { data: workflowOptions } = useWorkflowOptions();
-  const visitPurposes = workflowLabels(workflowOptions, "visit_purpose");
+  const [purpose, setPurpose] = useState("");
   const me = useMe();
   const { data: people = [] } = usePeople();
   const client = useQueryClient();
@@ -55,9 +55,13 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const actualPurpose = resolveVisitPurpose(purpose, String(data.get("purpose_custom") ?? ""));
+    if (!actualPurpose) return void toast.error("Choose or describe a visit purpose");
+    data.delete("purpose_custom");
     if (!mutation.isPending)
       mutation.mutate({
         ...Object.fromEntries(data),
+        purpose: actualPurpose,
         request_id: requestId,
         due_at: data.get("due_at") + "+06:00",
       });
@@ -102,14 +106,7 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
                 ))}
             </select>
           </FormField>
-          <FormField label="Purpose">
-            <select name="purpose" className={compactSelect} required>
-              <option value="">Select a purpose</option>
-              {visitPurposes.map((purpose) => (
-                <option key={purpose}>{purpose}</option>
-              ))}
-            </select>
-          </FormField>
+          <VisitPurposeSelect value={purpose} onChange={setPurpose} />
           <FormField label="Planned date and time">
             <Input name="due_at" type="datetime-local" required />
           </FormField>

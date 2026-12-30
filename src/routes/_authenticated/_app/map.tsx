@@ -1910,7 +1910,6 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
           )}
           {openCategory && (
             <MapCategoryPanel
-              key={openCategory}
               category={openCategory}
               mobile={isMobile}
               members={memberRows}

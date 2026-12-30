@@ -1,6 +1,6 @@
 import { useMapReporting } from "@/hooks/use-map-reporting";
 import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -73,9 +73,18 @@ export function TaskDialog({
   const [status, setStatus] = useState<TaskStatus>("pending");
   const [busy, setBusy] = useState(false);
 
+  const initializedIdentity = useRef<string | null>(null);
+  const initialTitle = useRef("");
   useEffect(() => {
-    if (!open) return;
-    setTitle(task ? displayTaskTitle(task, customerName) : (defaultTitle ?? ""));
+    if (!open) {
+      initializedIdentity.current = null;
+      return;
+    }
+    const identity = `${me.id}:${task?.id ?? leadId ?? "new"}`;
+    if (initializedIdentity.current === identity) return;
+    initializedIdentity.current = identity;
+    initialTitle.current = task ? displayTaskTitle(task, customerName) : (defaultTitle ?? "");
+    setTitle(initialTitle.current);
     setDesc(task?.description ?? defaultDescription ?? "");
     setAssignee(task?.assigned_to ?? me.id);
     setPriority(task?.priority ?? "normal");
@@ -89,7 +98,7 @@ export function TaskDialog({
         : toLocalInput(task?.due_at),
     );
     setStatus(task?.status ?? "pending");
-  }, [open, task, me.id, defaultTitle, defaultDescription, useDhakaSchedule, customerName]);
+  }, [open, task, me.id, defaultTitle, defaultDescription, useDhakaSchedule, customerName, leadId]);
 
   // UI hint of who can receive the task; the database enforces the real rule.
   const assignable = people.filter(
@@ -110,7 +119,7 @@ export function TaskDialog({
       return void toast.error("Choose a valid due date");
     setBusy(true);
     const payload = {
-      title: task && title === displayTaskTitle(task, customerName) ? task.title : title.trim(),
+      title: task && title === initialTitle.current ? task.title : title.trim(),
       description: desc.trim() || null,
       assigned_to: assignee,
       priority,

@@ -1,3 +1,4 @@
+import { displayTaskTitle } from "@/lib/task-display";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -170,7 +171,7 @@ function MemberTaskDay({ employee, day }: { employee: string; day: "today" | "ye
           <ul className="mt-1 divide-y">
             {data.data.rows.map((r) => (
               <li key={r.task.id} className="py-1 [overflow-wrap:anywhere]">
-                {r.task.title} · {r.status.replace("_", " ")}
+                {displayTaskTitle(r.task, r.customer)} · {r.status.replace("_", " ")}
               </li>
             ))}
           </ul>

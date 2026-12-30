@@ -1,3 +1,5 @@
+import { mapDirectory, mapProfileGroups } from "@/lib/map-profile-groups";
+import { displayTaskTitle, linkedCustomerName } from "@/lib/task-display";
 import { useMapDashboardFit } from "@/hooks/use-map-dashboard-fit";
 import { profileAvatarOptions, visibleProfileAvatar } from "@/hooks/use-profile-avatar";
 import { MemberMapActivity, ReportingTeamActivity } from "@/components/crm/member-map-activity";
@@ -248,7 +250,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
   const { data: org } = useOrgSettings();
   const peopleQ = usePeople();
   const teamsQ = useTeams();
-  const people = peopleQ.data ?? EMPTY_PEOPLE;
+  const people = useMemo(() => mapDirectory(peopleQ.data ?? EMPTY_PEOPLE, me), [peopleQ.data, me]);
   const reportingQ = useMapReporting();
   const [visitReview, setVisitReview] = useState(false);
   const [managerFilter, setManagerFilter] = useState<string | null>(null);
@@ -257,13 +259,15 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
     [reportingQ.data],
   );
   const scopedProfiles = people.filter((person) => reporting.has(person.id));
-  const managers = scopedProfiles.filter((person) => person.role === "manager");
-  const bottomProfiles = scopedProfiles.filter(
-    (person) =>
-      (person.role === "admin" || person.role === "employee") &&
-      (!managerFilter ||
-        (person.role === "employee" && reporting.get(person.id) === managerFilter)),
-  );
+  const {
+    managers,
+    admins,
+    employees: eligibleEmployees,
+  } = mapProfileGroups(people, reporting, managerFilter);
+  const bottomProfileGroups = [
+    { label: "Admins", people: admins },
+    { label: "Employees", people: eligibleEmployees },
+  ];
 
   const teamsById = useMemo(
     () => new Map(teamsQ.data?.map((team) => [team.id, team])),
@@ -363,7 +367,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       const base = () =>
         supabase
           .from("tasks")
-          .select("*, lead:leads!tasks_lead_id_fkey(id,name,latitude,longitude)")
+          .select("*, lead:leads!tasks_lead_id_fkey(id,name,company_name,latitude,longitude)")
           .in("status", ["pending", "in_progress"]);
       let cursor: string | undefined;
       const rows: NonNullable<Awaited<ReturnType<typeof base>>["data"]> = [];
@@ -392,7 +396,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               lat: lead.latitude,
               lng: lead.longitude,
               leadId: lead.id,
-              label: `${t.kind === "site_visit" ? "Site visit" : "Task"}: ${t.title}${t.due_at ? ` · ${new Date(t.due_at).toLocaleString()}` : ""}`,
+              label: `${t.kind === "site_visit" ? "Site visit" : "Task"}: ${displayTaskTitle(t, linkedCustomerName(lead))}${t.due_at ? ` · ${new Date(t.due_at).toLocaleString()}` : ""}`,
               kind: t.kind === "site_visit" ? ("site_visit" as const) : ("task" as const),
             },
           ];
@@ -690,6 +694,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               return (
                 location.is_sharing &&
                 person?.status === "active" &&
+                !!person.role &&
                 person.location_sharing &&
                 (person.id === me.id ||
                   me.isAdmin ||
@@ -856,7 +861,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
         const lead = t.lead;
         return {
           task: t,
-          leadName: lead?.name ?? null,
+          leadName: linkedCustomerName(lead),
           position:
             lead?.latitude != null && lead.longitude != null
               ? { lat: lead.latitude, lng: lead.longitude }
@@ -1611,8 +1616,9 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
 
             <div
               ref={dashboardFit.dashboard}
-              data-compact={dashboardFit.compact}
-              data-dense={dashboardFit.dense}
+              data-compact="false"
+              data-density="compact"
+              data-task-limit="1"
               className="crm-map-dashboard col-start-2 row-start-2 min-h-0 min-w-0"
             >
               <div
@@ -1625,7 +1631,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   </div>
                 )}
                 <div className="map-dashboard-shortcuts flex min-w-0 items-center justify-end gap-1.5 map-wide:contents">
-                  <DailyTaskBoard previewLimit={dashboardFit.taskLimit} />
+                  <DailyTaskBoard />
                   <MapRecentActivity
                     leads={recentLeadsQ.data?.rows}
                     count={recentLeadsQ.data?.count}
@@ -1798,20 +1804,31 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                   />
 
                   <div
-                    aria-label="Employee profiles"
+                    aria-label="Admin and employee profiles"
                     className="map-bottom-profiles hidden items-center gap-1 border-l pl-2 map-wide:flex"
                   >
-                    {bottomProfiles.map((person) => (
-                      <MapProfileButton
-                        key={person.id}
-                        person={person}
-                        active={employees.some(
-                          (member) => member.id === person.id && !member.stale,
-                        )}
-                        size="size-10"
-                        onClick={() => openEmployee(person.id)}
-                      />
-                    ))}
+                    {bottomProfileGroups
+                      .filter((group) => group.people.length > 0)
+                      .map((group) => (
+                        <div
+                          key={group.label}
+                          role="group"
+                          aria-label={group.label}
+                          className="flex min-w-0 flex-wrap items-center gap-1 [&+div]:border-l [&+div]:pl-1"
+                        >
+                          {group.people.map((person) => (
+                            <MapProfileButton
+                              key={person.id}
+                              person={person}
+                              active={employees.some(
+                                (member) => member.id === person.id && !member.stale,
+                              )}
+                              size="size-10"
+                              onClick={() => openEmployee(person.id)}
+                            />
+                          ))}
+                        </div>
+                      ))}
 
                     {managerFilter && (
                       <Button size="sm" variant="ghost" onClick={() => setManagerFilter(null)}>
@@ -2138,6 +2155,9 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
       <TaskDialog
         open={!!selectedTask}
         task={(taskQ.data ?? []).find((t) => t.id === selectedTask) ?? null}
+        customerName={linkedCustomerName(
+          (taskQ.data ?? []).find((t) => t.id === selectedTask)?.lead,
+        )}
         onOpenChange={(open) => {
           if (!open) setSelectedTask(null);
         }}

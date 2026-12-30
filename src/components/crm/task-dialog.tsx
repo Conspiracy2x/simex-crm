@@ -31,6 +31,7 @@ import {
   type TaskStatus,
   type Tables,
 } from "@/lib/crm";
+import { displayTaskTitle } from "@/lib/task-display";
 import { dhakaDate } from "@/lib/customer-workflows";
 import { useMe } from "@/hooks/use-me";
 import { usePeople } from "@/hooks/use-directory";
@@ -45,6 +46,7 @@ export function TaskDialog({
   leadId,
   leadTeamId,
   defaultTitle,
+  customerName,
   defaultDescription,
   useDhakaSchedule = false,
 }: {
@@ -54,6 +56,7 @@ export function TaskDialog({
   leadId?: string | null;
   leadTeamId?: string | null;
   defaultTitle?: string;
+  customerName?: string | null;
   defaultDescription?: string;
   useDhakaSchedule?: boolean;
 }) {
@@ -72,7 +75,7 @@ export function TaskDialog({
 
   useEffect(() => {
     if (!open) return;
-    setTitle(task?.title ?? defaultTitle ?? "");
+    setTitle(task ? displayTaskTitle(task, customerName) : (defaultTitle ?? ""));
     setDesc(task?.description ?? defaultDescription ?? "");
     setAssignee(task?.assigned_to ?? me.id);
     setPriority(task?.priority ?? "normal");
@@ -86,7 +89,7 @@ export function TaskDialog({
         : toLocalInput(task?.due_at),
     );
     setStatus(task?.status ?? "pending");
-  }, [open, task, me.id, defaultTitle, defaultDescription, useDhakaSchedule]);
+  }, [open, task, me.id, defaultTitle, defaultDescription, useDhakaSchedule, customerName]);
 
   // UI hint of who can receive the task; the database enforces the real rule.
   const assignable = people.filter(
@@ -107,7 +110,7 @@ export function TaskDialog({
       return void toast.error("Choose a valid due date");
     setBusy(true);
     const payload = {
-      title: title.trim(),
+      title: task && title === displayTaskTitle(task, customerName) ? task.title : title.trim(),
       description: desc.trim() || null,
       assigned_to: assignee,
       priority,

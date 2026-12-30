@@ -13,17 +13,12 @@ export function visitRecency(latest: string | undefined, now: number) {
   );
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
-  if (days >= 7 && days < 30) {
-    const weeks = Math.floor(days / 7);
-    return weeks + " week" + (weeks === 1 ? "" : "s") + " ago";
-  }
   if (days < 30) return `${days} days ago`;
   const months = Math.floor(days / 30);
   return `${months} ${months === 1 ? "month" : "months"} ago`;
 }
 
-export const visitWindow = 72 * 3600000;
 export function showVisitLabel(stamp: string | undefined, now: number) {
-  const age = now - Date.parse(stamp ?? "");
-  return age >= 0 && age < visitWindow;
+  const time = Date.parse(stamp ?? "");
+  return Number.isFinite(time) && time <= now;
 }

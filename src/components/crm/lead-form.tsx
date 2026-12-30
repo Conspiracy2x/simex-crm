@@ -1,3 +1,5 @@
+import { LeadLocationPicker } from "./lead-location-picker";
+import { useMobileDialogViewport } from "@/hooks/use-mobile-dialog-viewport";
 import { LeadSourceSelect } from "./lead-source-select";
 import { categoryDb, useCompanyCategories } from "@/hooks/use-company-categories";
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
@@ -136,6 +138,18 @@ export function LeadFormDialog({
   const [gpsPending, setGpsPending] = useState(false);
   const gpsRequest = useRef(0);
   const plusCodeId = useId();
+  const [pickingLocation, setPickingLocation] = useState(false);
+  const formScroll = useRef<HTMLDivElement>(null);
+  const locationTrigger = useRef<HTMLButtonElement>(null);
+  const scrollBeforePicker = useRef(0);
+  const viewportStyle = useMobileDialogViewport(open);
+  function resumeForm() {
+    setPickingLocation(false);
+    requestAnimationFrame(() => {
+      if (formScroll.current) formScroll.current.scrollTop = scrollBeforePicker.current;
+      locationTrigger.current?.focus({ preventScroll: true });
+    });
+  }
 
   function blank() {
     return {
@@ -167,6 +181,7 @@ export function LeadFormDialog({
     creationId.current = null;
     attemptedCreation.current = false;
     setDups(null);
+    setPickingLocation(false);
     setCustomBoq(false);
     setLogoChange(undefined);
     setLogoBusy(false);
@@ -302,6 +317,7 @@ export function LeadFormDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pickingLocation) return;
     if (!f.name.trim()) return void toast.error("Lead name is required");
     if (submitting.current || busy || gpsPending || logoBusy || location.kind !== "ready") return;
     const point = location.point;
@@ -427,21 +443,50 @@ export function LeadFormDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && pickingLocation) {
+          resumeForm();
+          return;
+        }
         if (!submitting.current) onOpenChange(next);
       }}
     >
-      <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[780px] sm:p-0">
+      <DialogContent
+        style={viewportStyle}
+        className="crm-mobile-form-dialog flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[780px] sm:p-0"
+      >
         <DialogHeader className="shrink-0 border-b px-4 pb-3 pt-4 pr-12 sm:px-6 sm:pt-6 sm:pr-12">
-          <DialogTitle>{editing ? "Edit lead" : "Add lead"}</DialogTitle>
+          <DialogTitle>
+            {pickingLocation ? "Select location" : editing ? "Edit lead" : "Add lead"}
+          </DialogTitle>
           <DialogDescription>
-            {editing
-              ? "Ownership, team and status are changed with their own actions."
-              : "New leads start as New, Normal priority and unassigned."}
+            {pickingLocation
+              ? "Search or tap the map, then confirm the selected location."
+              : editing
+                ? "Ownership, team and status are changed with their own actions."
+                : "New leads start as New, Normal priority and unassigned."}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
-            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        {pickingLocation && (
+          <LeadLocationPicker
+            address={f.address}
+            point={location.kind === "ready" ? location.point : null}
+            onCancel={resumeForm}
+            onConfirm={(point, address) => {
+              setF((previous) => ({ ...previous, address }));
+              replaceLocation(locationFromPoint(point));
+              resumeForm();
+            }}
+          />
+        )}
+        <form
+          onSubmit={submit}
+          className={pickingLocation ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}
+        >
+          <div
+            ref={formScroll}
+            className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+          >
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <h3 className="sm:col-span-2 text-sm font-semibold">Basic information</h3>
               <F label="Lead name *" className="sm:col-span-2">
                 <Input value={f.name} onChange={set("name")} required maxLength={200} />
@@ -495,10 +540,10 @@ export function LeadFormDialog({
                 )}
                 <div className="min-w-0 flex-1">
                   <Label htmlFor={`${plusCodeId}-logo`}>Client logo</Label>
-                  <Input
+                  <input
                     id={`${plusCodeId}-logo`}
                     ref={logoInput}
-                    className="sr-only"
+                    className="hidden"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     disabled={busy || logoBusy || (!!lead && !logo.isSuccess)}
@@ -572,26 +617,36 @@ export function LeadFormDialog({
                 Location information
               </h3>
               <F label="Address" className="sm:col-span-2">
-                {editing ? (
-                  <Input value={f.address} onChange={set("address")} />
-                ) : (
-                  <AddressAutocomplete
-                    value={f.address}
-                    disabled={busy}
-                    bias={
-                      initialCoords ?? {
-                        lat: org?.settings?.map_center_lat ?? 23.8103,
-                        lng: org?.settings?.map_center_lng ?? 90.4125,
-                      }
+                <AddressAutocomplete
+                  value={f.address}
+                  disabled={busy}
+                  bias={
+                    initialCoords ?? {
+                      lat: org?.settings?.map_center_lat ?? 23.8103,
+                      lng: org?.settings?.map_center_lng ?? 90.4125,
                     }
-                    onChange={(address) => setF((s) => ({ ...s, address }))}
-                    onSelect={(suggestion) => {
-                      const { address, latitude, longitude } = selectedAddressFields(suggestion);
-                      setF((s) => ({ ...s, address }));
-                      replaceLocation(locationFromPoint({ lat: latitude, lng: longitude }));
-                    }}
-                  />
-                )}
+                  }
+                  onChange={(address) => setF((s) => ({ ...s, address }))}
+                  onSelect={(suggestion) => {
+                    const { address, latitude, longitude } = selectedAddressFields(suggestion);
+                    setF((s) => ({ ...s, address }));
+                    replaceLocation(locationFromPoint({ lat: latitude, lng: longitude }));
+                  }}
+                />
+                <Button
+                  ref={locationTrigger}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 max-w-full"
+                  disabled={busy || gpsPending}
+                  onClick={() => {
+                    scrollBeforePicker.current = formScroll.current?.scrollTop ?? 0;
+                    setPickingLocation(true);
+                  }}
+                >
+                  Select location on map
+                </Button>
               </F>
               <F label="Plus Code" htmlFor={plusCodeId} className="sm:col-span-2">
                 <div className="flex gap-2">

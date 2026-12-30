@@ -1,3 +1,11 @@
+import { LeadLocationPicker } from "./lead-location-picker";
+import { useMobileDialogViewport } from "@/hooks/use-mobile-dialog-viewport";
+import { VisitPurposeSelect } from "./visit-purpose-select";
+import {
+  matchingVisitPurpose,
+  resolveVisitPurpose,
+  type ScheduledVisitPurpose,
+} from "@/lib/visit-purposes";
 import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { AddressAutocomplete } from "./address-autocomplete";
 import { useState, type FormEvent } from "react";
@@ -31,7 +39,7 @@ export const compactSelect =
 
 export function FormField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="grid gap-1.5 text-sm">
+    <label className="grid min-w-0 grid-cols-1 gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
       {children}
     </label>
@@ -72,6 +80,8 @@ export function CustomerLocations({
   const [editing, setEditing] = useState<CustomerLocation | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const row = editing === "new" ? null : editing;
+  const [picking, setPicking] = useState(false);
+  const viewportStyle = useMobileDialogViewport(!!editing);
   const [coordinateForm, setCoordinateForm] = useState({ address: "", lat: "", lng: "" });
   function openLocation(target: CustomerLocation | "new") {
     setCoordinateForm(
@@ -83,6 +93,7 @@ export function CustomerLocations({
             lng: String(target.longitude ?? ""),
           },
     );
+    setPicking(false);
     setEditing(target);
   }
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -166,15 +177,47 @@ export function CustomerLocations({
       <Dialog
         open={!!editing}
         onOpenChange={(open) => {
-          if (!open && !busy) setEditing(null);
+          if (!open && picking) setPicking(false);
+          else if (!open && !busy) setEditing(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{row ? "Edit location" : "Add location"}</DialogTitle>
+        <DialogContent
+          style={viewportStyle}
+          className="crm-mobile-form-dialog flex min-w-0 max-h-[92dvh] flex-col overflow-hidden"
+        >
+          <DialogHeader className="shrink-0">
+            <DialogTitle>
+              {picking ? "Select location" : row ? "Edit location" : "Add location"}
+            </DialogTitle>
             <DialogDescription>Register a physical location for this customer.</DialogDescription>
           </DialogHeader>
-          <form key={row?.id ?? "new"} onSubmit={save} className="grid gap-3">
+          {picking && (
+            <LeadLocationPicker
+              address={coordinateForm.address}
+              point={
+                coordinateForm.lat &&
+                coordinateForm.lng &&
+                Number.isFinite(Number(coordinateForm.lat)) &&
+                Number.isFinite(Number(coordinateForm.lng))
+                  ? { lat: Number(coordinateForm.lat), lng: Number(coordinateForm.lng) }
+                  : null
+              }
+              onCancel={() => setPicking(false)}
+              onConfirm={(point, address) => {
+                setCoordinateForm({ address, lat: String(point.lat), lng: String(point.lng) });
+                setPicking(false);
+              }}
+            />
+          )}
+          <form
+            key={row?.id ?? "new"}
+            onSubmit={save}
+            className={
+              picking
+                ? "hidden"
+                : "grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto overscroll-contain"
+            }
+          >
             <FormField label="Location name">
               <Input name="name" defaultValue={row?.name} required maxLength={120} />
             </FormField>
@@ -187,7 +230,7 @@ export function CustomerLocations({
                 ))}
               </select>
             </FormField>
-            <div className="grid gap-1.5 text-sm">
+            <div className="grid min-w-0 grid-cols-1 gap-1.5 text-sm">
               <span className="font-medium">Address</span>
               <AddressAutocomplete
                 value={coordinateForm.address}
@@ -202,6 +245,9 @@ export function CustomerLocations({
               />
               <input type="hidden" name="address" value={coordinateForm.address} />
             </div>
+            <Button type="button" variant="outline" onClick={() => setPicking(true)}>
+              Select location on map
+            </Button>
             <div className="grid grid-cols-2 gap-2">
               <FormField label="Latitude">
                 <Input
@@ -285,7 +331,6 @@ export function CustomerVisits({
   onRecordClosed?: () => void;
 }) {
   const { data: workflowOptions } = useWorkflowOptions();
-  const visitPurposes = workflowLabels(workflowOptions, "visit_purpose");
   const visitOutcomes = workflowLabels(workflowOptions, "visit_outcome");
   const visitActions = workflowLabels(workflowOptions, "follow_up_action");
   const qc = useQueryClient();
@@ -296,7 +341,10 @@ export function CustomerVisits({
   const [historical, setHistorical] = useState(false);
   const [timing, setTiming] = useState(false);
   const [reason, setReason] = useState("");
-  const [purpose, setPurpose] = useState("");
+  const [purposeOverride, setPurpose] = useState<string | null>(null);
+  const [visitLocation, setVisitLocation] = useState<string | null>(null);
+  const [arrivalInput, setArrivalInput] = useState("");
+  const [recordedNow, setRecordedNow] = useState(Date.now);
   const [outcome, setOutcome] = useState("");
   const [nextAction, setNextAction] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
@@ -304,12 +352,15 @@ export function CustomerVisits({
     setHistorical(false);
     setTiming(false);
     setReason("");
-    setPurpose("");
+    setPurpose(null);
+    setVisitLocation(null);
+    setArrivalInput("");
+    setRecordedNow(Date.now());
     setOutcome("");
     setNextAction("");
     setNotesOpen(false);
   };
-  const needsNotes = purpose === "Other" || outcome === "Other";
+  const needsNotes = outcome === "Other";
   const followUp =
     !!nextAction &&
     !["no action required", "no follow-up", "no follow-up required"].includes(
@@ -348,16 +399,64 @@ export function CustomerVisits({
     queryKey: ["crm-visits", "choices", suggestion?.id],
     enabled: !!suggestion?.id && (suggestion.possible_location_count ?? 0) > 1,
     queryFn: ({ signal }) =>
-      crmRpc<{ location_id: string; location: string; customer: string }[]>(
+      crmRpc<{ location_id: string; lead_id: string; location: string; customer: string }[]>(
         "crm_visit_choices",
         { _visit: suggestion!.id },
         signal,
       ),
   });
+  const activeLocations = locations.data?.filter((location) => location.active) ?? [];
+  const selectedLocation =
+    visitLocation ??
+    (suggestion
+      ? (suggestion.location_id ?? "")
+      : activeLocations.length === 1
+        ? activeLocations[0]!.id
+        : "");
+  const candidate = alternatives.data?.find((choice) => choice.location_id === selectedLocation);
+  const purposeLead = candidate?.lead_id ?? target;
+  const arrival = suggestion
+    ? Date.parse(suggestion.arrived_at)
+    : arrivalInput && (historical || timing)
+      ? Date.parse(arrivalInput + "+06:00")
+      : historical
+        ? NaN
+        : recordedNow;
+  const matchingTasks = useQuery({
+    queryKey: ["tasks", "visit-purpose", me.profile.organization_id, me.id, purposeLead, arrival],
+    enabled:
+      !!editing &&
+      !!purposeLead &&
+      Number.isFinite(arrival) &&
+      (!suggestion || suggestion.employee_id === me.id),
+    queryFn: async ({ signal }) => {
+      const { data, error } = await crmTable("tasks")
+        .select("id,due_at,visit_location_id,visit_purpose")
+        .eq("organization_id", me.profile.organization_id)
+        .eq("lead_id", purposeLead!)
+        .eq("assigned_to", me.id)
+        .eq("kind", "site_visit")
+        .in("status", ["pending", "in_progress"])
+        .gte("due_at", new Date(arrival - 2 * 3600000).toISOString())
+        .lte("due_at", new Date(arrival + 2 * 3600000).toISOString())
+        .abortSignal(signal);
+      if (error) throw error;
+      return (data ?? []) as ScheduledVisitPurpose[];
+    },
+  });
+  const scheduledPurpose = matchingVisitPurpose(
+    matchingTasks.data ?? [],
+    arrival,
+    selectedLocation || null,
+  );
+  const purpose = purposeOverride ?? scheduledPurpose ?? "";
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!target || busy) return;
     const form = new FormData(event.currentTarget);
+    const actualPurpose = resolveVisitPurpose(purpose, String(form.get("purpose_custom") ?? ""));
+    if (!actualPurpose) return void toast.error("Choose or describe a visit purpose");
+    form.delete("purpose_custom");
     await record(
       target,
       suggestion?.location_id ?? (String(form.get("location_id") || "") || null),
@@ -365,6 +464,7 @@ export function CustomerVisits({
       {
         request_id: suggestion ? null : visitRequest,
         ...Object.fromEntries(form),
+        purpose: actualPurpose,
         historical,
         historical_reason: historical
           ? reason === "Other"
@@ -573,7 +673,8 @@ export function CustomerVisits({
                 <select
                   name="candidate_location_id"
                   className={compactSelect}
-                  defaultValue={suggestion.location_id ?? ""}
+                  value={selectedLocation}
+                  onChange={(event) => setVisitLocation(event.target.value)}
                   required
                 >
                   {alternatives.data.map((choice) => (
@@ -586,17 +687,11 @@ export function CustomerVisits({
             ) : (
               <FormField label="Location">
                 <select
-                  key={locations.data?.length ?? 0}
                   name="location_id"
                   disabled={!!suggestion}
                   className={compactSelect}
-                  defaultValue={
-                    suggestion?.location_id ??
-                    (locations.data?.filter((l) => l.active).length === 1
-                      ? locations.data.find((l) => l.active)?.id
-                      : "") ??
-                    ""
-                  }
+                  value={selectedLocation}
+                  onChange={(event) => setVisitLocation(event.target.value)}
                 >
                   <option value="">Unspecified</option>
                   {locations.data
@@ -634,6 +729,8 @@ export function CustomerVisits({
                       <Input
                         className="min-w-0"
                         name="arrived_at"
+                        value={arrivalInput}
+                        onChange={(event) => setArrivalInput(event.target.value)}
                         type="datetime-local"
                         required={historical}
                       />
@@ -673,33 +770,12 @@ export function CustomerVisits({
                 )}
               </>
             )}
-            <FormField label="Purpose">
-              <div className="flex flex-wrap gap-1">
-                {visitPurposes.slice(0, 3).map((p) => (
-                  <Button
-                    key={p}
-                    type="button"
-                    size="sm"
-                    variant={purpose === p ? "default" : "outline"}
-                    onClick={() => setPurpose(p)}
-                  >
-                    {p}
-                  </Button>
-                ))}
-              </div>
-              <select
-                name="purpose"
-                className={compactSelect}
-                required
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value)}
-              >
-                <option value="">Select a purpose</option>
-                {visitPurposes.map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </select>
-            </FormField>
+            <VisitPurposeSelect value={purpose} onChange={setPurpose} />
+            {scheduledPurpose && purposeOverride === null && (
+              <p className="text-xs text-muted-foreground">
+                Purpose filled from your matching scheduled visit.
+              </p>
+            )}
             <FormField label="Outcome">
               <select
                 name="outcome"

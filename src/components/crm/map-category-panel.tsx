@@ -1,3 +1,4 @@
+import { displayTaskTitle } from "@/lib/task-display";
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
 import { Eye, EyeOff, Focus, MapPinOff, X } from "lucide-react";
@@ -240,7 +241,7 @@ export function MapCategoryPanel({
                   >
                     <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                       <span className="truncate text-sm font-medium">
-                        {category === "siteVisits" ? (t.leadName ?? t.task.title) : t.task.title}
+                        {displayTaskTitle(t.task, t.leadName)}
                       </span>
                       <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
                         {taskStatusLabel(t.task.status)}

@@ -937,3 +937,21 @@ body {
     overflow: hidden;
   }
 }
+
+/* Mobile form geometry follows the visible viewport, including virtual keyboard changes. */
+@media (width < 640px), (pointer: coarse) and (height < 500px) {
+  .crm-mobile-form-dialog {
+    left: calc(var(--form-vv-left, 0px) + max(8px, env(safe-area-inset-left)));
+    top: calc(var(--form-vv-top, 0px) + max(8px, env(safe-area-inset-top)));
+    width: calc(
+      var(--form-vv-width, 100%) - max(8px, env(safe-area-inset-left)) -
+        max(8px, env(safe-area-inset-right))
+    );
+    max-width: none;
+    max-height: calc(
+      var(--form-vv-height, 100dvh) - max(8px, env(safe-area-inset-top)) -
+        max(8px, env(safe-area-inset-bottom))
+    );
+    translate: none;
+  }
+}

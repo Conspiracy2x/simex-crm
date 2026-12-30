@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PageHeader, PageBody } from "@/components/crm/app-shell";
 import { AttendanceWorkspace } from "@/components/crm/attendance-workspace";
-import { attendanceOptions } from "@/lib/feature-data";
 export const Route = createFileRoute("/_authenticated/_app/attendance")({
   head: () => ({
     meta: [
@@ -13,7 +12,6 @@ export const Route = createFileRoute("/_authenticated/_app/attendance")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(attendanceOptions),
   component: () => (
     <div>
       <PageHeader title="Attendance" />

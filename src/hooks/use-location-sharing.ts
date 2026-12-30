@@ -1,3 +1,4 @@
+import { officeSettingsOptions } from "@/lib/office-attendance";
 import { toast } from "sonner";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,6 +44,21 @@ export function useLocationSharing() {
   const { data: settings } = useTrackingSettings();
   const qc = useQueryClient();
   const sharing = me.profile.location_sharing && me.isActive;
+  const office = useQuery({
+    ...officeSettingsOptions(me.profile.organization_id),
+    enabled: sharing,
+  });
+  const automaticOffice = !office.isError && !!office.data?.enabled && !!office.data.territory_id;
+  const extension = useQuery({
+    queryKey: ["attendance", "tracking-access", me.id],
+    enabled:
+      sharing && automaticOffice && (!!office.data?.early_minutes || !!office.data?.late_minutes),
+    queryFn: ({ signal }) => crmRpc<string | null>("crm_office_tracking_access", {}, signal),
+    refetchInterval: 15_000,
+    staleTime: 0,
+    retry: false,
+  });
+  const extendedUntil = extension.isError ? null : extension.data;
 
   useEffect(() => {
     let refresh: number | undefined;
@@ -124,6 +140,13 @@ export function useLocationSharing() {
       return;
     }
     const geolocation = navigator.geolocation;
+    let extensionCompleted = false;
+    const allowed = () =>
+      inTrackingHours(settings!) ||
+      (!extensionCompleted &&
+        automaticOffice &&
+        !!extendedUntil &&
+        Date.parse(extendedUntil) > Date.now());
     const key = `simex-gps-${me.id}`;
     let disposed = false;
     let timer: number | undefined;
@@ -173,7 +196,7 @@ export function useLocationSharing() {
         status("Paused in the background");
         return;
       }
-      if (!inTrackingHours(settings!)) {
+      if (!allowed()) {
         pause();
         status("Outside working hours");
         schedule(15000);
@@ -287,11 +310,7 @@ export function useLocationSharing() {
             if (!current()) return;
             finish();
             const accepted = generation;
-            if (
-              !inTrackingHours(settings!) ||
-              document.visibilityState === "hidden" ||
-              !navigator.onLine
-            ) {
+            if (!allowed() || document.visibilityState === "hidden" || !navigator.onLine) {
               wake();
               return;
             }
@@ -331,7 +350,7 @@ export function useLocationSharing() {
             const controller = new AbortController();
             uploadRequest = controller;
             const uploadDeadline = window.setTimeout(() => controller.abort(), 15_000);
-            let delay = seconds * 1000;
+            let delay = (automaticOffice ? Math.min(seconds, 45) : seconds) * 1000;
             try {
               const result = await crmRpc<string>(
                 "crm_record_location",
@@ -351,6 +370,20 @@ export function useLocationSharing() {
                 });
                 void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
                 void qc.invalidateQueries({ queryKey: ["locations", "latest"] });
+                if (automaticOffice)
+                  void qc.invalidateQueries({ queryKey: ["attendance", "overview"] });
+              } else if (result === "attendance_only" || result === "attendance_complete") {
+                status(
+                  result === "attendance_complete"
+                    ? "Office attendance recorded · Extended tracking stopped"
+                    : "Limited office attendance detection",
+                );
+                void qc.invalidateQueries({ queryKey: ["attendance"] });
+                if (result === "attendance_complete") {
+                  extensionCompleted = true;
+                  pause();
+                  delay = 15000;
+                }
               } else if (result === "duplicate") {
                 status("Location acquired · Already up to date");
                 if (!last) void qc.invalidateQueries({ queryKey: ["locations", "mine"] });
@@ -439,11 +472,11 @@ export function useLocationSharing() {
           permissionChanged();
       })
       .catch(() => undefined);
-    let wasInHours = inTrackingHours(settings);
+    let wasInHours = allowed();
     const watchSchedule = window.setInterval(() => {
-      const allowed = inTrackingHours(settings);
-      if (allowed !== wasInHours) {
-        wasInHours = allowed;
+      const permitted = allowed();
+      if (permitted !== wasInHours) {
+        wasInHours = permitted;
         wake();
       }
     }, 5000);
@@ -465,5 +498,5 @@ export function useLocationSharing() {
       window.removeEventListener("online", wake);
       window.removeEventListener("offline", wake);
     };
-  }, [me.id, qc, settings, sharing]);
+  }, [me.id, qc, settings, sharing, automaticOffice, extendedUntil]);
 }

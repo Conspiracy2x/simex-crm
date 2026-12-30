@@ -1,3 +1,5 @@
+import { AttendanceSettings } from "@/components/crm/attendance-workspace";
+import { officeSettingsOptions } from "@/lib/office-attendance";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -42,6 +44,22 @@ function Settings() {
   const { data: org } = useOrgSettings();
   const [busy, setBusy] = useState(false);
   const tracking = useTrackingSettings();
+  const office = useQuery(officeSettingsOptions(me.profile.organization_id));
+  const [preferred, setPreferred] = useState(
+    (me.profile as { preferred_display_name?: string | null }).preferred_display_name ?? "",
+  );
+  async function savePreferred() {
+    try {
+      await crmRpc("crm_set_preferred_display_name", { _name: preferred });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["me"] }),
+        qc.invalidateQueries({ queryKey: ["people"] }),
+      ]);
+      toast.success("Preferred map name saved");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
   const { data: trackingStatus } = useQuery<TrackingStatus>({
     queryKey: locationStatusKey(me.id),
     enabled: false,
@@ -105,6 +123,24 @@ function Settings() {
       <PageHeader title="Settings" />
       <PageBody className="max-w-3xl space-y-6">
         {me.isAdmin && <WorkflowSettings />}
+        <section className="rounded-xl border bg-card p-4 space-y-2">
+          <h2 className="font-semibold">Map profile name</h2>
+          <FormField label="Preferred given name (optional)">
+            <Input
+              value={preferred}
+              maxLength={40}
+              onChange={(e) => setPreferred(e.target.value)}
+              placeholder="Use first name by default"
+            />
+          </FormField>
+          <p className="text-xs text-muted-foreground">
+            Your full name remains unchanged in reports and member profiles.
+          </p>
+          <Button variant="outline" onClick={() => void savePreferred()}>
+            Save map name
+          </Button>
+        </section>
+        {me.isAdmin && <AttendanceSettings />}
         <div className="rounded-xl border bg-card p-5">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
             <div>
@@ -114,6 +150,15 @@ function Settings() {
               <p className="mt-1 text-sm text-muted-foreground">
                 SIMEX CRM collects your location during company working hours while this page can
                 access GPS. Mobile browsers can pause updates in the background.
+                {office.data?.enabled &&
+                  (office.data.early_minutes > 0 || office.data.late_minutes > 0) && (
+                    <span className="block mt-2">
+                      Office attendance may use your authorized location for up to{" "}
+                      {office.data.early_minutes} minutes before work and {office.data.late_minutes}{" "}
+                      minutes after work. Extended detection stops after attendance is confirmed or
+                      the window ends. You can turn sharing off at any time.
+                    </span>
+                  )}
               </p>
             </div>
             <Switch

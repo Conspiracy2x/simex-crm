@@ -1,3 +1,4 @@
+import { mapGivenName } from "@/lib/office-attendance";
 import { mapDirectory, mapProfileGroups } from "@/lib/map-profile-groups";
 import { displayTaskTitle, linkedCustomerName } from "@/lib/task-display";
 import { useMapDashboardFit } from "@/hooks/use-map-dashboard-fit";
@@ -2195,7 +2196,7 @@ function MapProfileButton({
         )}
       </span>
       <span className="block max-w-full truncate rounded bg-card px-1 text-xs leading-4 text-card-foreground">
-        {name}
+        {mapGivenName(person)}
       </span>
     </button>
   );

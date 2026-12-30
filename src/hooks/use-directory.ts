@@ -2,7 +2,10 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { AppRole, Tables } from "@/lib/crm";
 
-export type Person = Tables<"profiles"> & { role: AppRole | null };
+export type Person = Tables<"profiles"> & {
+  role: AppRole | null;
+  preferred_display_name?: string | null;
+};
 
 export const peopleQueryOptions = queryOptions({
   queryKey: ["people"],

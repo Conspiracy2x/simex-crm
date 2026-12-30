@@ -1,3 +1,4 @@
+import { displayTaskTitle, linkedCustomerName } from "@/lib/task-display";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -102,9 +103,12 @@ function useLeadNames(ids: string[]) {
     queryKey: ["lead-names", [...ids].sort()],
     enabled: ids.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase.from("leads").select("id, name").in("id", ids);
+      const { data, error } = await supabase
+        .from("leads")
+        .select("id, name, company_name")
+        .in("id", ids);
       if (error) throw error;
-      return new Map((data ?? []).map((l) => [l.id, l.name]));
+      return new Map((data ?? []).map((l) => [l.id, linkedCustomerName(l)]));
     },
   });
 }
@@ -243,7 +247,9 @@ function TasksTab() {
                       className="block h-auto whitespace-normal p-0 text-left hover:bg-transparent"
                       onClick={() => setDlg({ open: true, task: t })}
                     >
-                      <span className="break-words font-semibold">{t.title}</span>
+                      <span className="break-words font-semibold">
+                        {displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}
+                      </span>
                     </Button>
                     <PriorityBadge priority={t.priority} />
                   </div>
@@ -283,7 +289,7 @@ function TasksTab() {
                         size="icon"
                         variant="ghost"
                         title="Start"
-                        aria-label={`Start ${t.title}`}
+                        aria-label={`Start ${displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}`}
                         onClick={() => void setTaskStatus(t, "in_progress")}
                       >
                         <Play />
@@ -295,7 +301,7 @@ function TasksTab() {
                         variant="ghost"
                         className="text-success"
                         title="Complete"
-                        aria-label={`Complete ${t.title}`}
+                        aria-label={`Complete ${displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}`}
                         onClick={() => void setTaskStatus(t, "completed")}
                       >
                         <CheckCircle2 />
@@ -306,7 +312,7 @@ function TasksTab() {
                         size="icon"
                         variant="ghost"
                         title="Cancel task"
-                        aria-label={`Cancel ${t.title}`}
+                        aria-label={`Cancel ${displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}`}
                         onClick={() => void setTaskStatus(t, "cancelled")}
                       >
                         <XCircle />
@@ -317,7 +323,7 @@ function TasksTab() {
                         size="icon"
                         variant="ghost"
                         title="Reopen"
-                        aria-label={`Reopen ${t.title}`}
+                        aria-label={`Reopen ${displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}`}
                         onClick={() => void setTaskStatus(t, "pending")}
                       >
                         <Circle />
@@ -329,7 +335,7 @@ function TasksTab() {
                         variant="ghost"
                         className="text-destructive"
                         title="Delete"
-                        aria-label={`Delete ${t.title}`}
+                        aria-label={`Delete ${displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}`}
                         onClick={() => setDel(t)}
                       >
                         <Trash2 />
@@ -387,7 +393,7 @@ function TasksTab() {
                               t.status === "cancelled" && "line-through text-muted-foreground",
                             )}
                           >
-                            {t.title}
+                            {displayTaskTitle(t, names.data?.get(t.lead_id ?? ""))}
                           </p>
                           {t.kind !== "manual" && (
                             <Badge variant="outline" className="mt-0.5 text-[10px]">
@@ -518,6 +524,7 @@ function TasksTab() {
         open={dlg.open}
         onOpenChange={(o) => setDlg((d) => ({ ...d, open: o }))}
         task={dlg.task}
+        customerName={names.data?.get(dlg.task?.lead_id ?? "") ?? null}
         leadId={dlg.task?.lead_id ?? null}
       />
       <AlertDialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>

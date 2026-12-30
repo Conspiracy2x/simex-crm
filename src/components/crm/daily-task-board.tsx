@@ -21,6 +21,7 @@ import {
   type DailyTaskRow,
 } from "@/lib/daily-task-progress";
 import { cn } from "@/lib/utils";
+import { displayTaskTitle, linkedCustomerName, usableCustomerName } from "@/lib/task-display";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -46,6 +47,29 @@ function subscribeToWideMap(change: () => void) {
 
 function isWideMap() {
   return window.matchMedia(wideMapQuery).matches;
+}
+
+async function loadDailyTaskProgress(args: Record<string, unknown>) {
+  const progress = await crmRpc<DailyTaskProgress>("crm_daily_task_progress", args);
+  const ids = [
+    ...new Set(
+      progress.rows
+        .filter((row) => row.task.kind === "site_visit" && !usableCustomerName(row.customer))
+        .flatMap((row) => (row.task.lead_id ? [row.task.lead_id] : [])),
+    ),
+  ];
+  if (!ids.length) return progress;
+  // A second RLS-protected lookup can recover a real lead name when legacy company_name is "None".
+  const { data, error } = await supabase.from("leads").select("id,name,company_name").in("id", ids);
+  if (error) return progress;
+  const names = new Map((data ?? []).map((lead) => [lead.id, linkedCustomerName(lead)]));
+  return {
+    ...progress,
+    rows: progress.rows.map((row) => ({
+      ...row,
+      customer: usableCustomerName(row.customer) ?? names.get(row.task.lead_id ?? "") ?? null,
+    })),
+  };
 }
 
 const views: { id: DailyTaskFilter; label: string }[] = [
@@ -74,7 +98,7 @@ function DayTabs({ day, change }: { day: DailyTaskDay; change: (day: DailyTaskDa
 }
 
 type TaskActions = {
-  edit: (task: Task | "new") => void;
+  edit: (task: Task | "new", customer?: string | null) => void;
   toggle: (task: Task) => void;
   canToggle: (task: Task) => boolean;
   busy: boolean;
@@ -94,6 +118,7 @@ export function DailyTaskBoard({ previewLimit = 5 }: { previewLimit?: number }) 
   const [calendar, setCalendar] = useState(dhakaDate);
   const [sheet, setSheet] = useState<"overview" | "details" | null>(null);
   const [editor, setEditor] = useState<Task | "new" | null>(null);
+  const [editorCustomer, setEditorCustomer] = useState<string | null>(null);
   const qc = useQueryClient();
   const saving = useRef(false);
   const mutation = useMutation({
@@ -124,7 +149,10 @@ export function DailyTaskBoard({ previewLimit = 5 }: { previewLimit?: number }) 
       task.assigned_to === me.id ||
       (me.isManager && scope === "managed" && !!task.assigned_to));
   const actions: TaskActions = {
-    edit: setEditor,
+    edit: (task, customer) => {
+      setEditorCustomer(customer ?? null);
+      setEditor(task);
+    },
     canToggle,
     busy: mutation.isPending,
     toggle: (task) => {
@@ -165,7 +193,7 @@ export function DailyTaskBoard({ previewLimit = 5 }: { previewLimit?: number }) 
       (["pending", "completed"] as const).map((status) => ({
         queryKey: [...keyFor(day), "preview", status],
         queryFn: () =>
-          crmRpc<DailyTaskProgress>("crm_daily_task_progress", {
+          loadDailyTaskProgress({
             _day: day,
             _scope: scope,
             _view: "daily",
@@ -266,6 +294,7 @@ export function DailyTaskBoard({ previewLimit = 5 }: { previewLimit?: number }) 
             if (!open) setEditor(null);
           }}
           task={editor === "new" ? null : editor}
+          customerName={editorCustomer}
           useDhakaSchedule
         />
       )}
@@ -399,7 +428,7 @@ function TaskDayCard({
             aria-label={`View all ${title}`}
             onClick={onOpen}
           >
-            {previewLimit != null && (data?.total ?? 0) > visible.length
+            {previewLimit != null && (data?.total ?? 0) > 0
               ? `View All (${data?.total})`
               : "View All"}
           </Button>
@@ -441,7 +470,7 @@ function CompactTaskRow({
         <button
           type="button"
           className="grid size-9 shrink-0 place-items-center rounded focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`${complete ? "Reopen" : "Complete"} ${task.title}`}
+          aria-label={`${complete ? "Reopen" : "Complete"} ${displayTaskTitle(task, customer)}`}
           title={complete ? "Reopen task" : "Mark complete"}
           disabled={actions.busy}
           onClick={() => actions.toggle(task)}
@@ -465,10 +494,10 @@ function CompactTaskRow({
             "map-task-title block max-w-full break-words text-left text-xs font-medium hover:underline",
             complete && "text-muted-foreground line-through",
           )}
-          title={task.title}
-          onClick={() => actions.edit(task)}
+          title={displayTaskTitle(task, customer)}
+          onClick={() => actions.edit(task, customer)}
         >
-          {task.title}
+          {displayTaskTitle(task, customer)}
         </button>
         <p
           className="map-task-meta mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-tight text-muted-foreground"
@@ -496,10 +525,12 @@ function CompactTaskRow({
             )}
             <span className="min-w-0 truncate">{responsible}</span>
           </span>
-          {customer && <span className="min-w-0 [overflow-wrap:anywhere]">{customer}</span>}
+          {customer && task.kind !== "site_visit" && (
+            <span className="min-w-0 [overflow-wrap:anywhere]">{customer}</span>
+          )}
           {due_at && <time dateTime={due_at}>{dhakaTime(due_at)}</time>}
           {task.kind === "site_visit" && <span>Visit task</span>}
-          {status === "in_progress" && !later && <span>In progress</span>}
+          {!later && <span>{label}</span>}
           {later && (
             <span title="Unfinished at the end of this day" className="text-success">
               Completed today
@@ -544,7 +575,7 @@ function DailyTaskDetails({
   const query = useQuery({
     queryKey: [...queryKey, filter, employee, page],
     queryFn: () =>
-      crmRpc<DailyTaskProgress>("crm_daily_task_progress", {
+      loadDailyTaskProgress({
         _day: day,
         _scope: scope,
         _view: filter === "overdue" ? "overdue" : "daily",
@@ -717,9 +748,9 @@ function DailyTaskDetails({
                   <button
                     type="button"
                     className="min-w-0 break-words text-left font-medium hover:underline"
-                    onClick={() => actions.edit(task)}
+                    onClick={() => actions.edit(task, customer)}
                   >
-                    {task.title}
+                    {displayTaskTitle(task, customer)}
                   </button>
                   <PriorityBadge priority={task.priority} />
                 </div>

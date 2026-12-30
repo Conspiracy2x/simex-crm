@@ -1,6 +1,6 @@
 // Browser-only module: import it with React.lazy behind <ClientOnly>, never statically from a route.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { showVisitLabel, visitWindow } from "@/lib/map-workspace";
+import { showVisitLabel } from "@/lib/map-workspace";
 import { dhakaTime } from "@/lib/customer-workflows";
 import L from "leaflet";
 import "leaflet.markercluster";
@@ -196,7 +196,6 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
     leadMarkers.current.clear();
     const m = map.current;
     const labelUpdates: (() => void)[] = [];
-    let timer: number | undefined;
     let frame = 0;
     const occupied = new Set<string>();
     const updateLabels = () => {
@@ -260,20 +259,9 @@ const CrmMap = forwardRef<CrmMapHandle, CrmMapProps>(function CrmMap(props, ref)
       return mk;
     });
     c.addLayers(markers);
-    const expire = () => {
-      updateLabels();
-      const now = Date.now();
-      let next = Infinity;
-      for (const lead of props.leads) {
-        const until = Date.parse(lead.visitAt ?? "") + visitWindow - now;
-        if (until > 0) next = Math.min(next, until);
-      }
-      if (Number.isFinite(next)) timer = window.setTimeout(expire, next + 1);
-    };
-    expire();
+    updateLabels();
     m?.on("zoomend moveend", schedule);
     return () => {
-      clearTimeout(timer);
       cancelAnimationFrame(frame);
       m?.off("zoomend moveend", schedule);
       c.clearLayers();

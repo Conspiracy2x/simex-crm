@@ -196,10 +196,19 @@ INSERT INTO employee_locations(organization_id,user_id,latitude,longitude) VALUE
   );
   assert.equal((await one("SELECT count(*)::int n FROM auth.users WHERE id=$1", [shared])).n, 0);
   await actor(dev);
-  assert.equal((await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n, 1);
-  assert.equal((await one("SELECT count(*)::int n FROM public.crm_map_members() WHERE id=$1", [shared])).n, 0);
+  assert.equal(
+    (await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n,
+    1,
+  );
+  assert.equal(
+    (await one("SELECT count(*)::int n FROM public.crm_map_members() WHERE id=$1", [shared])).n,
+    0,
+  );
   await actor(outside);
-  assert.equal((await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n, 0);
+  assert.equal(
+    (await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [f.destination])).n,
+    0,
+  );
   await actor(dev);
   const keep = await preview(employee);
   await actor(dev, "service_role");

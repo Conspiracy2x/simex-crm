@@ -28,6 +28,8 @@ import {
 import { CustomerLogo } from "./customer-logo";
 import { SalesDocuments } from "./sales-documents";
 import { AddSale } from "./sales-editors";
+import { SalesOrderSection } from "./sales-order-document";
+import { canEditSalesOrder, hasSalesOrder } from "@/lib/sales-order";
 
 type Quantity = { unit: string; quantity: string };
 type ProductSummary = {
@@ -172,6 +174,13 @@ export function SalesRecords({
               {entry.sales_date} · {entry.employee ?? "Employee unavailable"}
               {entry.historical ? " · Historical record" : ""}
             </p>
+            {entry.source === "sale" && (
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {entry.sales_order_number
+                  ? `Sales order · ${entry.sales_order_number}`
+                  : "Sales order not recorded"}
+              </p>
+            )}
             <div className="mt-1 grid gap-1">
               {entry.items
                 .filter(
@@ -271,6 +280,7 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
     !record.has_delivery_history &&
     record.can_contribute &&
     (record.recorded_by === me.id || record.can_approve);
+  const orderReady = record.source !== "sale" || hasSalesOrder(record);
   const transition = (action: string) =>
     void run(
       record.source === "sale" ? "crm_transition_sale" : "crm_transition_historical_supply",
@@ -319,6 +329,7 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
               </small>
             )}
           </p>
+          <SalesOrderSection record={record} editable={canEditSalesOrder(record, me.id)} />
           <ul className="divide-y rounded-md border">
             {record.items.map((item) => (
               <li key={item.id} className="min-w-0 break-words p-2 text-sm">
@@ -355,13 +366,17 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
               </Button>
             )}
             {editable && (
-              <Button size="sm" disabled={busy} onClick={() => transition("submit")}>
+              <Button size="sm" disabled={busy || !orderReady} onClick={() => transition("submit")}>
                 Submit for Approval
               </Button>
             )}
             {record.can_approve &&
               (record.status === "submitted" || (editable && record.recorded_by === me.id)) && (
-                <Button size="sm" disabled={busy} onClick={() => transition("confirm")}>
+                <Button
+                  size="sm"
+                  disabled={busy || !orderReady}
+                  onClick={() => transition("confirm")}
+                >
                   Approve
                 </Button>
               )}
@@ -392,6 +407,11 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
               </Button>
             )}
           </div>
+          {!orderReady && ["draft", "returned", "submitted"].includes(record.status) && (
+            <p className="text-xs text-muted-foreground">
+              A sales order number and verified document are required before submission or approval.
+            </p>
+          )}
           {decision && (
             <form
               className="grid gap-2"
@@ -427,7 +447,13 @@ function SaleRecordDetails({ record, close }: { record: SalesRecord; close: () =
                   <li key={`${event.created_at}-${index}`} className="py-1">
                     {event.details.status
                       ? salesStatuses[event.details.status]
-                      : "Record saved or updated"}{" "}
+                      : event.action.startsWith("sales.order_document_")
+                        ? event.action.endsWith("added")
+                          ? "Sales order attached"
+                          : "Sales order replaced"
+                        : event.action === "sales.order_reference_changed"
+                          ? "Sales order number changed"
+                          : "Record saved or updated"}{" "}
                     · {dhakaTime(event.created_at, true)}
                     {event.actor_id && ` · ${personName(people.get(event.actor_id))}`}
                     {event.details.reason && <p className="break-words">{event.details.reason}</p>}

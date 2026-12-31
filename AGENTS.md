@@ -31,6 +31,13 @@ use the editor.
 
 ## SIMEX CRM development and release
 
+### Mandatory handover reading and upkeep
+
+- Before making any changes, read this file in full, then [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), [PROJECT_STATUS.md](PROJECT_STATUS.md) and [DEPLOYMENT.md](DEPLOYMENT.md). These root documents preserve the project context across accounts/tools; inspect current source, Git status and migration history rather than relying on chat history.
+- After completing each development task, update these three documents with actual changes, settled business rules, test/production evidence, pending work, and migration/deployment instructions as applicable. Update AGENTS.md when project-wide operating rules change. Distinguish implementation, local fixture tests, CI, and verified production behavior; never assume a migration is deployed from its presence in Git.
+- Older feature docs are historical when superseded by current source and the root handover documents. Ask the user to confirm missing or conflicting business requirements. Never invent historical records or reveal secrets in logs, documentation, or Git.
+
+
 ### Architecture and repository
 
 - TanStack Start, React, TypeScript and Vite provide the UI, routing and server handlers. Keep routes in `src/routes`, features in `src/components` and `src/hooks`, and shared domain code in `src/lib`.
@@ -44,14 +51,14 @@ use the editor.
 - Use Bun and the checked-in lockfile. Follow existing TypeScript and Prettier conventions and keep source text in LF via `.gitattributes`. Review the entire diff, including generated output and configuration changes, and report unresolved issues and test limitations.
 - Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run test:db`, `bun run lint`, `bun run build`, `bun audit --json` and the Vercel-targeted build. Exercise affected user flows in a browser against isolated fixtures.
 - Use local fixtures and test provider accounts. The production Supabase endpoint is guarded at build time and server runtime. Store privileged keys only in trusted server runtimes and keep them out of `VITE_*`, Git and local or preview environments.
-- Prepare SQL migrations with the Supabase CLI and keep historical migrations immutable. This is the repository's exception to the Lovable database workflow above. Verify migration order, dependency signatures and RLS with isolated tests. Obtain explicit approval before production migrations, scheduler or Auth changes, provider reconfiguration, upstream merges, deployments, historical linking or event replay.
-- Enforce session, organization and role checks in the server and database. Authorize direct API access with the same rules as the UI. Review service-role use and privileged RPC grants during permission changes. See [deployment](docs/DEPLOYMENT.md) and [Communications](docs/COMMUNICATIONS.md).
+- Prepare SQL migrations with the Supabase CLI and keep historical migrations immutable. This is the repository's exception to the Lovable database workflow above. Verify migration order, dependency signatures and RLS with isolated tests. Obtain explicit approval before production migrations, scheduler or Auth changes, provider reconfiguration, pushes, upstream merges, deployments, historical linking or event replay.
+- Enforce session, organization and role checks in the server and database. Authorize direct API access with the same rules as the UI. Review service-role use and privileged RPC grants during permission changes. See [deployment](DEPLOYMENT.md) and [Communications](docs/COMMUNICATIONS.md).
 
 ### Communications
 
-- Keep the single company email mailbox Developer-managed. Enforce employee grants and conversation restrictions server-side and under RLS. Preserve private historical email unless an authorized sharing workflow explicitly changes access.
+- Keep corporate email mailboxes Developer-managed, with an optional default sender and per-mailbox employee grants (new mailboxes default No Access). Enforce employee grants and conversation restrictions server-side and under RLS. Preserve private historical email unless an authorized sharing workflow explicitly changes access.
 - Keep each employee's WhatsApp Business account, Meta credentials and delivery history scoped to that employee. Use official Meta Embedded Signup, webhook signature verification and durable retry processing.
-- Use only one approved production schedule for the existing Communications worker. Preserve the worker lease, mailbox lease and UID checkpoint behavior. Use the foreground Realtime doorbell and read-only catch-up for UI updates. Keep manual sync available and verify schedule health using recorded HTTP results and heartbeats.
+- Automatic Communications scheduling is explicitly postponed. Do not activate or configure Vercel Cron, Supabase Cron, pg_net, Vault, Cloudflare Workers or any external scheduler without fresh explicit approval; preserve the reminders job. If scheduling is later approved, use only one production schedule for the existing Communications worker. Preserve the worker lease, mailbox lease and UID checkpoint behavior. Use the foreground Realtime doorbell and read-only catch-up for UI updates. Keep manual sync available and verify schedule health using recorded HTTP results and heartbeats.
 
 ## Project rules (SIMEX CRM)
 - Sensitive workflows (approval, role/team changes, assign/transfer, status change, collaborators, territories, CSV import) go through `SECURITY DEFINER` SQL functions called with `supabase.rpc`; why: one place enforces permissions and writes audit/history rows.
@@ -85,6 +92,6 @@ use the editor.
 - Lead tabs on phones shrink (never hide) while scrolling; tab compaction is shared by map details and the full lead page, with directional hysteresis and layout-scroll suppression; keep the clipped tab bar outside the reading pane; why: animation must not overlay details or trigger scroll feedback.
 - Profile photos and in-app lead file previews download through the signed-in session; why: removed access must stop working immediately.
 - Managers cannot become lead owner or approve their own transfer requests; only Developers/Admins can (guard in private.apply_owner_change); why: ownership changes need independent approval.
-- Communications: new mailbox credentials use a dedicated server-only key and are bound to verified mailbox settings; preserve v1 and v2 reads during migration and keep ciphertext in the no-access table; unlinked email threads are owner-only; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail; no delivery may be lost.
+- Communications: new mailbox credentials use a dedicated server-only key and are bound to verified mailbox settings; preserve v1 and v2 reads during migration and keep ciphertext in the no-access table; historically private unlinked email threads are owner-only; company-scope mail uses explicit mailbox and conversation grants; WhatsApp deliveries are stored in `whatsapp_webhook_events` before processing; why: admins must not read private mail; no delivery may be lost.
 - Communication drafts, read/archive state and alert preferences are per person (author-only RLS); internal notes follow conversation access, written via RPC; why: personal state must not leak; note deletes are audited.
 - WhatsApp outgoing files use a 10-minute signed link sent only to Meta; why: neither configured transport uploads media before this send flow.

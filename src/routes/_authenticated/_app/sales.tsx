@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
+import { toast } from "sonner";
+import { serializeSafeCsv } from "@/lib/csv";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { PageBody, PageHeader } from "@/components/crm/app-shell";
@@ -13,7 +15,12 @@ import { useSalesCategories } from "@/hooks/use-sales-catalog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { crmRpc } from "@/lib/customer-workflows";
-import { salesCustomersOptions, salesStatuses } from "@/lib/sales-records";
+import {
+  salesCustomersOptions,
+  salesStatuses,
+  salesPageSize,
+  type SalesRecord,
+} from "@/lib/sales-records";
 import { securedMoney } from "@/lib/secured-money";
 
 export const Route = createFileRoute("/_authenticated/_app/sales")({
@@ -37,6 +44,57 @@ function Sales() {
     route.customer ? { customer: route.customer } : {},
   );
   const deferred = useDeferredValue(filters);
+  const [exporting, setExporting] = useState(false);
+  const exportLock = useRef(false);
+  async function exportSales() {
+    if (exportLock.current) return;
+    exportLock.current = true;
+    setExporting(true);
+    try {
+      const applied = deferred["review"] ? { ...deferred, status: "submitted" } : deferred;
+      const rows: Record<string, unknown>[] = [];
+      for (let offset = 0; ; offset += salesPageSize) {
+        const result = await crmRpc<{ rows: SalesRecord[]; count: number }>("crm_sales_feed", {
+          _filters: applied,
+          _offset: offset,
+        });
+        for (const sale of result.rows)
+          for (const item of sale.items)
+            rows.push({
+              "Record ID": sale.id,
+              "Sales order number": sale.sales_order_number ?? "",
+              Customer: sale.customer ?? "",
+              "Sales date": sale.sales_date,
+              Employee: sale.employee ?? "",
+              Status: salesStatuses[sale.status],
+              Product: item.product_name,
+              Category: item.category_name,
+              Quantity: item.quantity,
+              Unit: item.unit,
+              "Item value BDT": item.value ?? "",
+              Historical: sale.historical ? "Yes" : "No",
+            });
+        if (result.rows.length < salesPageSize || offset + salesPageSize >= result.count) break;
+      }
+      if (!rows.length) {
+        toast.info("No matching sales to export.");
+        return;
+      }
+      const url = URL.createObjectURL(
+        new Blob([serializeSafeCsv(rows)], { type: "text/csv;charset=utf-8" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "simex-sales.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch {
+      toast.error("Could not export sales.");
+    } finally {
+      exportLock.current = false;
+      setExporting(false);
+    }
+  }
   const update = (name: string, value: string | boolean) =>
     setFilters((previous) => ({ ...previous, [name]: value }));
   const customers = useQuery(salesCustomersOptions);
@@ -97,6 +155,15 @@ function Sales() {
                 Manage Categories
               </Button>
             )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={exporting}
+              onClick={() => void exportSales()}
+            >
+              {exporting ? "Exporting…" : "Export CSV"}
+            </Button>
             <Button type="button" size="sm" onClick={() => setAdd(true)}>
               Add Sale
             </Button>
@@ -107,7 +174,7 @@ function Sales() {
             <Input
               value={String(filters["search"] ?? "")}
               onChange={(e) => update("search", e.target.value)}
-              placeholder="Customer or product"
+              placeholder="Customer, product or sales order number"
             />
           </FormField>
           <FormField label="Customer">

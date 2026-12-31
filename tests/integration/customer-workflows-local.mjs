@@ -1472,6 +1472,201 @@ try {
   console.log(
     "Expanded visit purposes passed: existing options and history preserved, archived duplicate preserved, new organization seeded, helper execution denied.",
   );
+  // Verify the additive sales-order migration against the current sales schema.
+  await db.exec(
+    "ALTER TABLE storage.objects ADD COLUMN metadata jsonb, ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(); GRANT DELETE ON storage.objects TO authenticated;",
+  );
+  const oldSales = (
+    await db.query("SELECT to_jsonb(s) AS record FROM crm_sales_orders s ORDER BY id")
+  ).rows;
+  await db.exec(await sql("../../supabase/migrations/20261231120000_mandatory_sales_orders.sql"));
+  assert.deepEqual(
+    (
+      await db.query(
+        "SELECT to_jsonb(s)-'sales_order_document'-'sales_order_pending' AS record FROM crm_sales_orders s ORDER BY id",
+      )
+    ).rows,
+    oldSales,
+  );
+  await actor(dev);
+  const newSaleData = { lead_id: id(955), sales_date: "2026-10-15", request_id: id(990) };
+  const orderItem = { ...secondLine, value: "100.25" };
+  await assert.rejects(
+    call("crm_save_simple_sale", [null, newSaleData, [orderItem], "confirm"]),
+    /sales order number/i,
+  );
+  const orderSale = await call("crm_save_simple_sale", [null, newSaleData, [orderItem], "draft"]);
+  assert.equal(
+    await call("crm_save_simple_sale", [null, newSaleData, [orderItem], "draft"]),
+    orderSale,
+  );
+  const orderRow = async () => (await call("crm_sales_feed", [{ id: orderSale }])).rows[0];
+  const prepare = async (ref, file) =>
+    call("crm_prepare_sales_order", [orderSale, ref, (await orderRow()).updated_at, file]);
+  const pdf = { name: "Order.pdf", mime: "application/pdf", size: 123 };
+  await assert.rejects(call("crm_transition_sale", [orderSale, "submit"]), /sales order number/i);
+  await assert.rejects(prepare("", pdf), /order number/i);
+  await assert.rejects(prepare("SO-100", { ...pdf, mime: "text/html" }), /Choose a PDF/);
+  await assert.rejects(prepare("SO-100", { ...pdf, size: 20971521 }), /Choose a PDF/);
+  let pending = await prepare("SO-100", pdf);
+  await assert.rejects(call("crm_finish_sales_order", [orderSale, pending.path]), /not uploaded/);
+  await assert.rejects(
+    call("crm_transition_sale", [orderSale, "submit"]),
+    /pending sales order upload/i,
+  );
+  await actor(outside);
+  await assert.rejects(call("crm_finish_sales_order", [orderSale, pending.path]), {
+    code: "42501",
+  });
+  await assert.rejects(
+    db.query(
+      "INSERT INTO storage.objects(bucket_id,name,metadata) VALUES('crm-sales-documents',$1,$2)",
+      [pending.path, { mimetype: pdf.mime, size: pdf.size }],
+    ),
+    { code: "42501" },
+  );
+  await actor(dev);
+  const upload = async (path, metadata) =>
+    db.query(
+      "INSERT INTO storage.objects(bucket_id,name,metadata) VALUES('crm-sales-documents',$1,$2)",
+      [path, metadata],
+    );
+  await assert.rejects(
+    upload(pending.path.replace(/[^/]+$/, "00000000-0000-4000-8000-000000000000.pdf"), {
+      mimetype: pdf.mime,
+      size: pdf.size,
+    }),
+    { code: "42501" },
+  );
+  await upload(pending.path, { mimetype: "image/png", size: pdf.size });
+  await assert.rejects(
+    call("crm_finish_sales_order", [orderSale, pending.path]),
+    /metadata does not match/,
+  );
+  await assert.rejects(
+    call("crm_discard_sales_order_upload", [orderSale, pending.path]),
+    /Remove the pending object/,
+  );
+  await db.query("DELETE FROM storage.objects WHERE name=$1", [pending.path]);
+  await call("crm_discard_sales_order_upload", [orderSale, pending.path]);
+  pending = await prepare("SO-100", pdf);
+  await upload(pending.path, { mimetype: pdf.mime, size: pdf.size });
+  const document = await call("crm_finish_sales_order", [orderSale, pending.path]);
+  assert.deepEqual(await call("crm_finish_sales_order", [orderSale, pending.path]), document);
+  await call("crm_transition_sale", [orderSale, "confirm"]);
+  assert.equal((await orderRow()).total, "100.25");
+  assert.equal((await call("crm_sales_feed", [{ search: "so-100" }])).rows[0].id, orderSale);
+  assert.equal((await orderRow()).sales_order_number, "SO-100");
+  assert.equal((await orderRow()).sales_order_document.path, pending.path);
+  assert.equal(
+    (await db.query("DELETE FROM storage.objects WHERE name=$1 RETURNING name", [pending.path]))
+      .rows.length,
+    0,
+  );
+  await assert.rejects(prepare("SO-101", pdf), { code: "42501" });
+  await actor(outside);
+  assert.equal(
+    (await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [pending.path])).n,
+    0,
+  );
+  assert.equal((await call("crm_sales_feed", [{ search: "SO-100" }])).count, 0);
+  await actor(dev);
+  await call("crm_transition_sale", [orderSale, "return", "Correct document"]);
+  const replacement = await prepare("SO-101", {
+    name: "Replacement.png",
+    mime: "image/png",
+    size: 456,
+  });
+  await upload(replacement.path, { mimetype: "image/png", size: 456 });
+  await call("crm_finish_sales_order", [orderSale, replacement.path]);
+  await call("crm_transition_sale", [orderSale, "confirm"]);
+  assert.equal((await orderRow()).sales_order_number, "SO-101");
+  assert.equal((await orderRow()).total, "100.25");
+  assert.equal(
+    (
+      await one("SELECT count(*)::int n FROM storage.objects WHERE name IN ($1,$2)", [
+        pending.path,
+        replacement.path,
+      ])
+    ).n,
+    2,
+  );
+  await actor(outside, "anon");
+  await assert.rejects(call("crm_prepare_sales_order", [orderSale, "bad", null, pdf]), {
+    code: "42501",
+  });
+  await actor(dev);
+  // Historical backfill: no sale status, amount, employee, approval, or date changes.
+  const legacyOrder = await one(
+    "SELECT id,updated_at,to_jsonb(s)-'reference'-'updated_at'-'sales_order_document'-'sales_order_pending' AS fixed FROM crm_sales_orders s WHERE status='confirmed' AND sales_order_document IS NULL LIMIT 1",
+  );
+  assert(legacyOrder);
+  const legacyPending = await call("crm_prepare_sales_order", [
+    legacyOrder.id,
+    "LEGACY-SO",
+    legacyOrder.updated_at,
+    pdf,
+  ]);
+  await upload(legacyPending.path, { mimetype: pdf.mime, size: pdf.size });
+  await call("crm_finish_sales_order", [legacyOrder.id, legacyPending.path]);
+  assert.deepEqual(
+    (
+      await one(
+        "SELECT to_jsonb(s)-'reference'-'updated_at'-'sales_order_document'-'sales_order_pending' AS fixed FROM crm_sales_orders s WHERE id=$1",
+        [legacyOrder.id],
+      )
+    ).fixed,
+    legacyOrder.fixed,
+  );
+  // Fresh employee and lead so the retirement fixture's retired employee remains retired.
+  const orderEmployee = id(991),
+    orderLead = id(992);
+  await db.exec("RESET ROLE");
+  await db.query("INSERT INTO auth.users(id) VALUES($1)", [orderEmployee]);
+  await db.query(
+    "INSERT INTO profiles(id,organization_id,full_name,status) VALUES($1,$2,'Order employee','active')",
+    [orderEmployee, org],
+  );
+  await db.query("INSERT INTO user_roles VALUES($1,$2,'employee')", [org, orderEmployee]);
+  await db.query(
+    "INSERT INTO leads(id,organization_id,name,owner_id,created_by) VALUES($1,$2,'Order customer',$3,$3)",
+    [orderLead, org, orderEmployee],
+  );
+  await actor(dev);
+  await call("crm_set_reporting_manager", [orderEmployee, manager]);
+  await actor(orderEmployee);
+  const employeeSale = await call("crm_save_simple_sale", [
+    null,
+    { ...newSaleData, lead_id: orderLead, request_id: id(993) },
+    [orderItem],
+    "draft",
+  ]);
+  const employeeRecord = (await call("crm_sales_feed", [{ id: employeeSale }])).rows[0];
+  const employeePending = await call("crm_prepare_sales_order", [
+    employeeSale,
+    "EMP-SO",
+    employeeRecord.updated_at,
+    pdf,
+  ]);
+  await upload(employeePending.path, { mimetype: pdf.mime, size: pdf.size });
+  await call("crm_finish_sales_order", [employeeSale, employeePending.path]);
+  await call("crm_transition_sale", [employeeSale, "submit"]);
+  await assert.rejects(call("crm_transition_sale", [employeeSale, "confirm"]), { code: "42501" });
+  await actor(secondManager);
+  assert.equal((await call("crm_sales_feed", [{ id: employeeSale }])).count, 0);
+  assert.equal(
+    (await one("SELECT count(*)::int n FROM storage.objects WHERE name=$1", [employeePending.path]))
+      .n,
+    0,
+  );
+  await actor(manager);
+  await call("crm_transition_sale", [employeeSale, "confirm"]);
+  assert.equal((await call("crm_sales_feed", [{ id: employeeSale }])).rows[0].status, "confirmed");
+  await actor(dev);
+  console.log("Sales order historical backfill and employee/reporting-manager scope verified.");
+  console.log(
+    "Mandatory sales orders passed: unchanged historical records, direct transition denial, private reservation and upload, metadata validation, cleanup, idempotency, search, organization isolation and correction.",
+  );
 } finally {
   await db.close();
 }

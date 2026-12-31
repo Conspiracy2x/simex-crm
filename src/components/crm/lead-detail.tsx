@@ -76,7 +76,7 @@ import { TaskDialog, type Task } from "./task-dialog";
 
 const customerSections = [
   ["sales", "Products Sold"],
-  ["visits", "Achievements"],
+  ["visits", "Recent Activity"],
   ["overview", "Company"],
   ["locations", "Locations"],
   ["project", "Project"],
@@ -452,7 +452,6 @@ function LeadDetailInner({
             canContribute={canContribute}
           />
         </section>
-        <section className="min-w-0 border-b pb-5"></section>
         <section
           data-customer-section
           id="visits"
@@ -460,7 +459,7 @@ function LeadDetailInner({
           className="min-w-0 space-y-3 border-b pb-5"
         >
           <h2 id="visits-title" className="text-base font-semibold">
-            Achievements
+            Recent Activity
           </h2>
           <CustomerAchievements
             leadId={lead.id}

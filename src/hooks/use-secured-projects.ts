@@ -24,6 +24,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
           "crm-company-sales",
           "crm-pipeline",
           "crm-member-activity",
+          "fleet",
         ]) {
           void qc.invalidateQueries({ queryKey: [key] });
         }
@@ -49,6 +50,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
         "crm-meetings",
         "crm-member-activity",
         "crm-workflow-options",
+        "fleet",
       ]) {
         void qc.resetQueries({ queryKey: [key] });
       }
@@ -57,6 +59,9 @@ export function useSecuredProjectsRealtime(orgId: string) {
     const channel = supabase
       .channel(`secured-projects:${orgId}`, { config: { private: true } })
       .on("broadcast", { event: "changed" }, refresh)
+      .on("broadcast", { event: "fleet_changed" }, () => {
+        void qc.invalidateQueries({ queryKey: ["fleet"] });
+      })
       .on("broadcast", { event: "access_changed" }, reset)
       .on("broadcast", { event: "sales_changed" }, refreshSales)
       .on("broadcast", { event: "workflow_options_changed" }, () => {
@@ -94,6 +99,7 @@ export function useSecuredProjectsRealtime(orgId: string) {
           "crm-visits",
           "crm-meetings",
           "crm-member-activity",
+          "fleet",
         ]) {
           void qc.invalidateQueries({ queryKey: [key] });
         }

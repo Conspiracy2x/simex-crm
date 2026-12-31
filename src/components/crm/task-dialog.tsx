@@ -1,3 +1,4 @@
+import { TaskVehicleLink } from "./vehicle-workspace";
 import { useMapReporting } from "@/hooks/use-map-reporting";
 import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { useEffect, useRef, useState } from "react";
@@ -158,6 +159,9 @@ export function TaskDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {open && task?.kind === "site_visit" && (
+            <TaskVehicleLink taskId={task.id} assignee={task.assigned_to} due={task.due_at} />
+          )}
           {!task && (
             <div className="space-y-1.5">
               <Label htmlFor="task-quick-type">Quick task title</Label>

@@ -1,3 +1,4 @@
+import { VehicleMapIcons } from "@/components/crm/vehicle-workspace";
 import { mapGivenName } from "@/lib/office-attendance";
 import { mapDirectory, mapProfileGroups } from "@/lib/map-profile-groups";
 import { displayTaskTitle, linkedCustomerName } from "@/lib/task-display";
@@ -1837,6 +1838,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
                       </Button>
                     )}
                   </div>
+                  <VehicleMapIcons />
                 </div>
               </div>
             </div>
@@ -2123,6 +2125,7 @@ function MapWorkspace({ preferenceKey }: { preferenceKey: string }) {
               selected={filters.ownerIds ?? []}
               onToggle={(id) => selectAssignments("ownerIds", toggleChoice(filters.ownerIds, id))}
             />
+            <VehicleMapIcons mobile />
           </div>
           <div className="shrink-0 border-t px-4 pt-2 pb-[max(.625rem,env(safe-area-inset-bottom))]">
             <Button className="min-h-11 w-full" onClick={() => setMobileControlsOpen(false)}>

@@ -23,6 +23,7 @@ import {
   Clock,
   NotebookPen,
   MessagesSquare,
+  Car,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useCommDoorbell } from "@/lib/comm/data";
@@ -63,6 +64,7 @@ const NAV: NavItem[] = [
   { to: "/pictures", label: "Pictures", icon: Images, show: () => true },
   { to: "/attendance", label: "Attendance", icon: Clock, show: () => true },
   { to: "/notes", label: "Notes", icon: NotebookPen, show: () => true },
+  { to: "/vehicles", label: "Vehicles", icon: Car, show: () => true },
   { to: "/tasks", label: "Tasks", icon: ListChecks, show: () => true },
   { to: "/territories", label: "Territories", icon: Hexagon, show: () => true },
   { to: "/teams", label: "Teams", icon: Building2, show: (m) => m.isAdmin || m.isManager },

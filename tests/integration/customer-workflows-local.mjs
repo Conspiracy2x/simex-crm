@@ -1736,6 +1736,233 @@ try {
   console.log(
     "Mandatory sales orders passed: unchanged historical records, direct transition denial, private reservation and upload, metadata validation, cleanup, idempotency, search, organization isolation and correction.",
   );
+  {
+    // Vehicle Management: use the existing hierarchy and isolated fixture database.
+    await db.exec("RESET ROLE");
+    await db.exec(await sql("../../supabase/migrations/20261231140000_vehicle_management.sql"));
+    await actor(dev);
+    const fleetDriver = await call("crm_vehicle_save_driver", [
+      null,
+      { name: "Driver fixture", phone: "123", licence: "private fixture" },
+    ]);
+    const fleetVehicle = await call("crm_vehicle_save", [
+      null,
+      { name: "Van fixture", registration: "FIXTURE-1", capacity: 6, driver_id: fleetDriver },
+    ]);
+    const start = new Date(Date.now() + 3600000),
+      end = new Date(start.getTime() + 3600000);
+    const payload = {
+      vehicle_id: fleetVehicle,
+      holder_id: orderEmployee,
+      booking_type: "hourly",
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+      purpose: "Fixture purpose",
+      passengers: 2,
+      request_id: id(1991),
+      destinations: [{ lead_id: orderLead, destination: "Restricted fixture destination" }],
+    };
+    // Use a predictable same-day interval in Dhaka.
+    const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    payload.starts_at = day + "T10:00:00+06:00";
+    payload.ends_at = day + "T12:00:00+06:00";
+    const booking = await call("crm_vehicle_book", [payload]);
+    const rescheduleRequest = id(2010);
+    const moved = {
+      vehicle_id: fleetVehicle,
+      starts_at: day + "T09:00:00+06:00",
+      ends_at: day + "T12:00:00+06:00",
+      reason: "Fixture schedule change",
+    };
+    assert.equal(
+      await call("crm_vehicle_reschedule", [booking, rescheduleRequest, moved]),
+      booking,
+    );
+    assert.equal(
+      await call("crm_vehicle_reschedule", [booking, rescheduleRequest, moved]),
+      booking,
+    );
+    assert.equal(
+      Date.parse((await call("crm_vehicle_booking_detail", [booking])).starts_at),
+      Date.parse(moved.starts_at),
+    );
+    await call("crm_vehicle_reschedule", [
+      booking,
+      id(2011),
+      { ...moved, starts_at: payload.starts_at },
+    ]);
+
+    assert.equal(await call("crm_vehicle_book", [payload]), booking);
+    await assert.rejects(
+      call("crm_vehicle_book", [{ ...payload, request_id: id(1992) }]),
+      /unavailable/,
+    );
+    await actor(orderEmployee);
+    assert.equal((await call("crm_vehicle_availability", []))[0].status, "available");
+    assert.equal((await call("crm_vehicle_booking_detail", [booking])).purpose, "Fixture purpose");
+    await assert.rejects(db.query("SELECT * FROM crm_vehicle_bookings"), { code: "42501" });
+    await actor(secondManager);
+    const basic = await call("crm_vehicle_calendar", [
+      day + "T00:00:00+06:00",
+      day + "T23:59:00+06:00",
+    ]);
+    assert.equal(basic[0].id, booking);
+    assert.equal(basic[0].can_manage, false);
+    assert.equal(basic[0].purpose, undefined);
+    await assert.rejects(call("crm_vehicle_booking_detail", [booking]), { code: "42501" });
+    await assert.rejects(call("crm_vehicle_book", [{ ...payload, request_id: id(1993) }]), {
+      code: "42501",
+    });
+    assert.equal((await call("crm_vehicle_history", [{}, 0])).count, 0);
+    await actor(outside);
+    assert.deepEqual(await call("crm_vehicle_availability", []), []);
+    await assert.rejects(call("crm_vehicle_booking_detail", [booking]), { code: "42501" });
+    await actor(dev);
+    await assert.rejects(
+      call("crm_vehicle_block", [
+        {
+          vehicle_id: fleetVehicle,
+          starts_at: payload.starts_at,
+          ends_at: payload.ends_at,
+          reason: "Fixture maintenance",
+        },
+      ]),
+      /conflicting/,
+    );
+    await call("crm_vehicle_transition", [
+      booking,
+      "cancel",
+      id(1994),
+      { reason: "Schedule changed" },
+    ]);
+    const block = await call("crm_vehicle_block", [
+      {
+        vehicle_id: fleetVehicle,
+        starts_at: payload.starts_at,
+        ends_at: payload.ends_at,
+        reason: "Fixture maintenance",
+      },
+    ]);
+    await assert.rejects(
+      call("crm_vehicle_book", [{ ...payload, request_id: id(1995) }]),
+      /unavailable/,
+    );
+    await call("crm_vehicle_cancel_block", [block]);
+    const replacement = await call("crm_vehicle_book", [{ ...payload, request_id: id(1996) }]);
+    await db.exec("RESET ROLE");
+    await db.query(
+      "UPDATE crm_vehicle_bookings SET starts_at=clock_timestamp()-interval '5 minutes',ends_at=clock_timestamp()+interval '1 hour' WHERE id=$1",
+      [replacement],
+    );
+    await actor(orderEmployee);
+    await call("crm_vehicle_transition", [replacement, "start", id(1997), {}]);
+    assert.equal((await call("crm_vehicle_availability", []))[0].status, "in_use");
+    await call("crm_vehicle_transition", [replacement, "complete", id(1998), {}]);
+    assert.equal((await call("crm_vehicle_booking_detail", [replacement])).status, "completed");
+    assert.equal((await call("crm_vehicle_availability", []))[0].status, "unavailable");
+    await actor(dev);
+    const miss = await call("crm_vehicle_book", [{ ...payload, request_id: id(1999) }]);
+    await db.exec("RESET ROLE");
+    await db.query(
+      "UPDATE crm_vehicle_bookings SET starts_at=clock_timestamp()-interval '40 minutes',ends_at=clock_timestamp()+interval '10 minutes' WHERE id=$1",
+      [miss],
+    );
+    await actor(orderEmployee);
+    assert.equal((await call("crm_vehicle_booking_detail", [miss])).status, "no_show");
+    await assert.rejects(
+      call("crm_vehicle_transition", [miss, "start", id(2000), {}]),
+      /cannot be started/,
+    );
+    await assert.rejects(db.query("SELECT private.fleet_sweep_all()"), { code: "42501" });
+    await db.exec("RESET ROLE");
+    await db.exec("SELECT private.fleet_sweep_all()");
+    assert.equal(
+      (await one("SELECT status FROM crm_vehicle_bookings WHERE id=$1", [miss])).status,
+      "no_show",
+    );
+    await db.exec("SELECT private.fleet_sweep_all()");
+    assert.equal(
+      (
+        await one(
+          "SELECT count(*)::int n FROM crm_vehicle_notification_keys WHERE booking_id=$1 AND event='no_show'",
+          [miss],
+        )
+      ).n,
+      1,
+    );
+    await actor(dev);
+    const fullDay = await call("crm_vehicle_book", [
+      {
+        ...payload,
+        request_id: id(2001),
+        booking_type: "full_day",
+        starts_at: day + "T00:00:00+06:00",
+        ends_at: new Date(Date.parse(day + "T00:00:00+06:00") + 86400000).toISOString(),
+      },
+    ]);
+    await assert.rejects(
+      call("crm_vehicle_book", [{ ...payload, request_id: id(2002) }]),
+      /unavailable/,
+    );
+    await call("crm_vehicle_transition", [
+      fullDay,
+      "cancel",
+      id(2003),
+      { reason: "Schedule changed" },
+    ]);
+    const taskCountBefore = await one("SELECT count(*)::int n FROM tasks WHERE lead_id=$1", [
+      orderLead,
+    ]);
+    const visitData = {
+      employee_id: orderEmployee,
+      location_id: "",
+      purpose: "Customer visit",
+      due_at: day + "T11:00:00+06:00",
+      request_id: id(2004),
+    };
+    await assert.rejects(
+      call("crm_schedule_visit_with_vehicle", [
+        orderLead,
+        visitData,
+        { ...payload, request_id: id(2005), passengers: 99 },
+      ]),
+      /capacity/,
+    );
+    assert.equal(
+      (await one("SELECT count(*)::int n FROM tasks WHERE lead_id=$1", [orderLead])).n,
+      taskCountBefore.n,
+    );
+    const visitTask = await call("crm_schedule_visit_with_vehicle", [
+      orderLead,
+      visitData,
+      { ...payload, request_id: id(2005) },
+    ]);
+    assert.equal((await call("crm_vehicle_task_booking", [visitTask])).holder_id, orderEmployee);
+    await actor(secondManager);
+    assert.equal(await call("crm_vehicle_task_booking", [visitTask]), null);
+    await actor(dev);
+    await assert.rejects(
+      call("crm_vehicle_save", [
+        fleetVehicle,
+        {
+          name: "Van fixture",
+          registration: "FIXTURE-1",
+          capacity: 6,
+          driver_id: fleetDriver,
+          status: "archived",
+        },
+      ]),
+      /Resolve/,
+    );
+    await actor(orderEmployee);
+    await assert.rejects(call("crm_vehicle_manage", []), { code: "42501" });
+    await actor(orderEmployee, "anon");
+    await assert.rejects(call("crm_vehicle_availability", []), { code: "42501" });
+    await actor(dev);
+    console.log(
+      "Vehicle fixture: reservation idempotency, overlap, scope, calendar redaction, maintenance, cancellation, manual lifecycle and return buffer passed.",
+    );
+  }
 } finally {
   await db.close();
 }

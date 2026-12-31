@@ -3,6 +3,7 @@ import { useMe } from "@/hooks/use-me";
 import { crmTable } from "@/lib/customer-workflows";
 
 export const workflowKinds = {
+  vehicle_purpose: "Vehicle booking purposes",
   visit_purpose: "Visit purposes",
   visit_outcome: "Visit outcomes",
   follow_up_action: "Follow-up actions",

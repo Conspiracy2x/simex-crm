@@ -36,6 +36,7 @@ import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedAppTasksRouteImport } from './routes/_authenticated/_app/tasks'
 import { Route as AuthenticatedAppTeamsRouteImport } from './routes/_authenticated/_app/teams'
 import { Route as AuthenticatedAppTerritoriesRouteImport } from './routes/_authenticated/_app/territories'
+import { Route as AuthenticatedAppVehiclesRouteImport } from './routes/_authenticated/_app/vehicles'
 import { Route as AuthenticatedAppCommunicationsIndexRouteImport } from './routes/_authenticated/_app/communications.index'
 import { Route as AuthenticatedAppCommunicationsSettingsRouteImport } from './routes/_authenticated/_app/communications.settings'
 import { Route as AuthenticatedAppEmployeesIndexRouteImport } from './routes/_authenticated/_app/employees.index'
@@ -186,6 +187,12 @@ const AuthenticatedAppTerritoriesRoute =
     path: '/territories',
     getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
+const AuthenticatedAppVehiclesRoute =
+  AuthenticatedAppVehiclesRouteImport.update({
+    id: '/vehicles',
+    path: '/vehicles',
+    getParentRoute: () => AuthenticatedAppRouteRoute,
+  } as any)
 const AuthenticatedAppCommunicationsIndexRoute =
   AuthenticatedAppCommunicationsIndexRouteImport.update({
     id: '/communications/',
@@ -261,6 +268,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof AuthenticatedAppTasksRoute
   '/teams': typeof AuthenticatedAppTeamsRoute
   '/territories': typeof AuthenticatedAppTerritoriesRoute
+  '/vehicles': typeof AuthenticatedAppVehiclesRoute
   '/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
   '/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
   '/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
@@ -296,6 +304,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof AuthenticatedAppTasksRoute
   '/teams': typeof AuthenticatedAppTeamsRoute
   '/territories': typeof AuthenticatedAppTerritoriesRoute
+  '/vehicles': typeof AuthenticatedAppVehiclesRoute
   '/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
   '/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
   '/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
@@ -334,6 +343,7 @@ export interface FileRoutesById {
   '/_authenticated/_app/tasks': typeof AuthenticatedAppTasksRoute
   '/_authenticated/_app/teams': typeof AuthenticatedAppTeamsRoute
   '/_authenticated/_app/territories': typeof AuthenticatedAppTerritoriesRoute
+  '/_authenticated/_app/vehicles': typeof AuthenticatedAppVehiclesRoute
   '/_authenticated/_app/communications/settings': typeof AuthenticatedAppCommunicationsSettingsRoute
   '/_authenticated/_app/employees/$userId': typeof AuthenticatedAppEmployeesUserIdRoute
   '/_authenticated/_app/leads/$leadId': typeof AuthenticatedAppLeadsLeadIdRoute
@@ -371,6 +381,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/teams'
     | '/territories'
+    | '/vehicles'
     | '/communications/settings'
     | '/employees/$userId'
     | '/leads/$leadId'
@@ -406,6 +417,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/teams'
     | '/territories'
+    | '/vehicles'
     | '/communications/settings'
     | '/employees/$userId'
     | '/leads/$leadId'
@@ -443,6 +455,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_app/tasks'
     | '/_authenticated/_app/teams'
     | '/_authenticated/_app/territories'
+    | '/_authenticated/_app/vehicles'
     | '/_authenticated/_app/communications/settings'
     | '/_authenticated/_app/employees/$userId'
     | '/_authenticated/_app/leads/$leadId'
@@ -655,6 +668,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppTerritoriesRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
+    '/_authenticated/_app/vehicles': {
+      id: '/_authenticated/_app/vehicles'
+      path: '/vehicles'
+      fullPath: '/vehicles'
+      preLoaderRoute: typeof AuthenticatedAppVehiclesRouteImport
+      parentRoute: typeof AuthenticatedAppRouteRoute
+    }
     '/_authenticated/_app/communications/': {
       id: '/_authenticated/_app/communications/'
       path: '/communications'
@@ -734,6 +754,7 @@ interface AuthenticatedAppRouteRouteChildren {
   AuthenticatedAppTasksRoute: typeof AuthenticatedAppTasksRoute
   AuthenticatedAppTeamsRoute: typeof AuthenticatedAppTeamsRoute
   AuthenticatedAppTerritoriesRoute: typeof AuthenticatedAppTerritoriesRoute
+  AuthenticatedAppVehiclesRoute: typeof AuthenticatedAppVehiclesRoute
   AuthenticatedAppCommunicationsSettingsRoute: typeof AuthenticatedAppCommunicationsSettingsRoute
   AuthenticatedAppEmployeesUserIdRoute: typeof AuthenticatedAppEmployeesUserIdRoute
   AuthenticatedAppLeadsLeadIdRoute: typeof AuthenticatedAppLeadsLeadIdRoute
@@ -762,6 +783,7 @@ const AuthenticatedAppRouteRouteChildren: AuthenticatedAppRouteRouteChildren = {
   AuthenticatedAppTasksRoute: AuthenticatedAppTasksRoute,
   AuthenticatedAppTeamsRoute: AuthenticatedAppTeamsRoute,
   AuthenticatedAppTerritoriesRoute: AuthenticatedAppTerritoriesRoute,
+  AuthenticatedAppVehiclesRoute: AuthenticatedAppVehiclesRoute,
   AuthenticatedAppCommunicationsSettingsRoute:
     AuthenticatedAppCommunicationsSettingsRoute,
   AuthenticatedAppEmployeesUserIdRoute: AuthenticatedAppEmployeesUserIdRoute,

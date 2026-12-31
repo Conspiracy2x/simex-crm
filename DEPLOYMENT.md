@@ -179,3 +179,6 @@ Corporate IMAP/SMTP: verify host/port/TLS/security and existing registration, de
 - Non-destructive permissions: role A vs different manager team B, explicit collaboration, employee self scope, organization isolation, direct API/RPC and Storage, realtime and export access, author-only notes and no browser secrets. Compare aggregate counts to authorized baseline. Record screenshots without personal/confidential details.
 
 After release update PROJECT_STATUS.md with actual migration ledger status, tests, deployment commit, observed production checks and still-pending items. Keep PROJECT_CONTEXT.md and AGENTS.md aligned with settled rules. Do not claim implementation or deployment means all integrations function live.
+
+### Vehicle management (pending, 2026-12-31)
+Review [fleet release instructions](docs/CRM-VEHICLES.md), run [read-only preflight](docs/sql/vehicle-management-preflight.sql), verify earlier CRM migrations and recovery availability, then apply only `20261231140000_vehicle_management.sql` transactionally after approval and record the ledger. Run [read-only postflight](docs/sql/vehicle-management-postflight.sql) before code deployment. Fleet background sweep is optional and requires separate approval; never change Communications or reminders scheduling for it. Do not deploy until outstanding acceptance tests are resolved.

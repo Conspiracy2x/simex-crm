@@ -1,3 +1,4 @@
+import { fleetAvailabilityOptions } from "@/lib/vehicles";
 import { VisitPurposeSelect } from "./visit-purpose-select";
 import { resolveVisitPurpose } from "@/lib/visit-purposes";
 import { useMapReporting } from "@/hooks/use-map-reporting";
@@ -21,6 +22,34 @@ import { FormField, compactSelect } from "./customer-workspace";
 
 export function VisitSchedule({ lead, close }: { lead: string; close: () => void }) {
   const [purpose, setPurpose] = useState("");
+  const [bookVehicle, setBookVehicle] = useState(false);
+  const fleet = useQuery({ ...fleetAvailabilityOptions, enabled: bookVehicle });
+  const [vehicleRequest] = useState(() => crypto.randomUUID());
+  const [selectedVehicle, setSelectedVehicle] = useState("");
+  const [vehicleStart, setVehicleStart] = useState("");
+  const [vehicleEnd, setVehicleEnd] = useState("");
+  const check = useQuery({
+    queryKey: ["fleet", "visit-check", selectedVehicle, vehicleStart, vehicleEnd],
+    enabled:
+      bookVehicle &&
+      !!selectedVehicle &&
+      !!vehicleStart &&
+      !!vehicleEnd &&
+      vehicleStart < vehicleEnd,
+    queryFn: () =>
+      crmRpc<{
+        available: boolean;
+        reason?: string;
+        conflict?: { start: string; end: string | null };
+      }>("crm_vehicle_check", {
+        _data: {
+          vehicle_id: selectedVehicle,
+          starts_at: vehicleStart + ":00+06:00",
+          ends_at: vehicleEnd + ":00+06:00",
+        },
+      }),
+  });
+
   const me = useMe();
   const { data: people = [] } = usePeople();
   const client = useQueryClient();
@@ -39,11 +68,23 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
     },
   });
   const mutation = useMutation({
-    mutationFn: (data: Record<string, unknown>) =>
-      crmRpc("crm_schedule_customer_visit", { _lead: lead, _data: data }),
+    mutationFn: ({
+      visit,
+      booking,
+    }: {
+      visit: Record<string, unknown>;
+      booking?: Record<string, unknown> | undefined;
+    }) =>
+      booking
+        ? crmRpc("crm_schedule_visit_with_vehicle", {
+            _lead: lead,
+            _visit: visit,
+            _booking: booking,
+          })
+        : crmRpc("crm_schedule_customer_visit", { _lead: lead, _data: visit }),
     onSuccess: async () => {
       await Promise.all(
-        ["tasks", "map-tasks", "lead-detail", "crm-member-activity"].map((key) =>
+        ["tasks", "map-tasks", "lead-detail", "crm-member-activity", "fleet"].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
       );
@@ -60,10 +101,23 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
     data.delete("purpose_custom");
     if (!mutation.isPending)
       mutation.mutate({
-        ...Object.fromEntries(data),
-        purpose: actualPurpose,
-        request_id: requestId,
-        due_at: data.get("due_at") + "+06:00",
+        visit: {
+          ...Object.fromEntries(data),
+          purpose: actualPurpose,
+          request_id: requestId,
+          due_at: data.get("due_at") + "+06:00",
+        },
+        booking: bookVehicle
+          ? {
+              vehicle_id: selectedVehicle,
+              request_id: vehicleRequest,
+              booking_type: "hourly",
+              starts_at: data.get("vehicle_start") + ":00+06:00",
+              ends_at: data.get("vehicle_end") + ":00+06:00",
+              purpose: "Customer visit",
+              passengers: 1,
+            }
+          : undefined,
       });
   }
   return (
@@ -113,7 +167,74 @@ export function VisitSchedule({ lead, close }: { lead: string; close: () => void
           <FormField label="Notes">
             <Textarea name="notes" maxLength={2000} rows={2} />
           </FormField>
-          <Button type="submit" disabled={mutation.isPending}>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={bookVehicle}
+              onChange={(e) => setBookVehicle(e.target.checked)}
+            />
+            Book a company vehicle
+          </label>
+          {bookVehicle && (
+            <div className="grid gap-2 rounded-lg border p-3">
+              <FormField label="Vehicle and driver">
+                <select
+                  required
+                  className={compactSelect}
+                  value={selectedVehicle}
+                  onChange={(e) => setSelectedVehicle(e.target.value)}
+                >
+                  <option value="">Select vehicle</option>
+                  {fleet.data?.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} · {v.driver_name ?? "Unassigned"} · {v.status.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Departure date and time">
+                <Input
+                  type="datetime-local"
+                  name="vehicle_start"
+                  required
+                  value={vehicleStart}
+                  onChange={(e) => setVehicleStart(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Expected return date and time">
+                <Input
+                  type="datetime-local"
+                  name="vehicle_end"
+                  required
+                  value={vehicleEnd}
+                  onChange={(e) => setVehicleEnd(e.target.value)}
+                />
+              </FormField>
+              {check.isFetching && (
+                <p className="text-xs text-muted-foreground">Checking vehicle availability…</p>
+              )}
+              {check.data && !check.data.available && (
+                <p className="text-sm text-destructive">
+                  {check.data.reason ??
+                    "Vehicle or driver has a conflicting reservation or unavailable period."}
+                </p>
+              )}
+              {fleet.isError && (
+                <p className="text-sm text-destructive">Vehicle availability could not load.</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                The visit and vehicle booking are saved together or neither is saved.
+              </p>
+            </div>
+          )}
+          <Button
+            type="submit"
+            disabled={
+              mutation.isPending ||
+              (bookVehicle &&
+                (!selectedVehicle || check.isFetching || check.data?.available === false))
+            }
+          >
             Schedule Visit
           </Button>
         </form>

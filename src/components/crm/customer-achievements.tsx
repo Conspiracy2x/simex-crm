@@ -1,6 +1,7 @@
+import { MapPin, Users, Files } from "lucide-react";
 import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { VisitSchedule } from "./visit-schedule";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/hooks/use-me";
 import { personName, usePeopleMap } from "@/hooks/use-directory";
@@ -145,160 +146,171 @@ export function CustomerAchievements({
   return (
     <>
       {scheduleVisit && <VisitSchedule lead={leadId} close={() => setScheduleVisit(false)} />}
-      <div className="grid gap-2 sm:grid-cols-3">
-        <article className="min-w-0 space-y-2 rounded-md border p-2.5 text-sm">
-          <h3 className="font-semibold">Last Visit</h3>
-          {visit ? (
-            <div className="space-y-1">
-              <p>
-                {dhakaTime(visit.arrived_at, true)} · {personName(people.get(visit.employee_id))}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {visit.crm_customer_locations?.name ?? "Location unspecified"} ·{" "}
-                {visit.source === "gps" ? "GPS detected" : "Manual"}
-                {visit.departed_at
-                  ? ` · ${Math.round((Date.parse(visit.departed_at) - Date.parse(visit.arrived_at)) / 60000)} min`
-                  : ""}
-              </p>
-              {visit.outcome && <p className="text-xs">{visit.outcome}</p>}
-              {visit.next_action && <p className="text-xs">Next action · {visit.next_action}</p>}
-              {(visit.purpose || visit.meeting_notes) && (
-                <p className="line-clamp-2 break-words">{visit.purpose || visit.meeting_notes}</p>
-              )}
-            </div>
-          ) : (
-            <AchievementState
-              pending={recentVisit.isPending}
-              error={recentVisit.isError}
-              empty="No confirmed visits."
-            />
-          )}
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-auto whitespace-normal px-1.5 py-1"
-              aria-expanded={visitHistory}
-              onClick={() => setVisitHistory(!visitHistory)}
-            >
-              View Visit History
-            </Button>
-            {canContribute && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-auto whitespace-normal px-1.5 py-1"
-                onClick={() => setRecordVisit(true)}
-              >
-                Record Visit
-              </Button>
-            )}
-            {canContribute && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-auto whitespace-normal px-1.5 py-1"
-                onClick={() => setScheduleVisit(true)}
-              >
-                Schedule Visit
-              </Button>
-            )}
-          </div>
-        </article>
-        <article className="min-w-0 space-y-2 rounded-md border p-2.5 text-sm">
-          <h3 className="font-semibold">Last Meeting</h3>
-          {meeting ? (
-            <div className="space-y-1">
-              <strong className="block break-words">{meeting.title}</strong>
-              <p>
-                {dhakaTime(meeting.starts_at, true)} · {meeting.location}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {(meeting.participants.length ? meeting.participants : [meeting.recorded_by])
-                  .map((id) => personName(people.get(id)))
-                  .join(", ")}
-              </p>
-              {meeting.outcome && <p className="line-clamp-2 break-words">{meeting.outcome}</p>}
-            </div>
-          ) : (
-            <AchievementState
-              pending={recentMeeting.isPending}
-              error={recentMeeting.isError}
-              empty="No recorded meetings."
-            />
-          )}
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-auto whitespace-normal px-1.5 py-1"
-              aria-expanded={meetings}
-              onClick={() => {
-                setPage(0);
-                setMeetings(!meetings);
-              }}
-            >
-              View Meeting History
-            </Button>
-            {canContribute && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-auto whitespace-normal px-1.5 py-1"
-                onClick={() => setEditing("new")}
-              >
-                Record Meeting
-              </Button>
-            )}
-          </div>
-        </article>
-        <article className="min-w-0 space-y-2 rounded-md border p-2.5 text-sm">
-          <h3 className="font-semibold">Last File</h3>
-          {latestFile ? (
-            <>
-              <p className="flex items-center gap-2 break-all">
-                {FileIcon && <FileIcon className="size-4 shrink-0" />}
-                {latestFile.name}
-              </p>
-              <p className="text-xs capitalize text-muted-foreground">
-                {fileSize(latestFile.size_bytes)} · {latestFile.direction ?? "Internal"} ·{" "}
-                {personName(people.get(latestFile.uploaded_by))} ·{" "}
-                {dhakaTime(latestFile.created_at, true)}
-              </p>
-            </>
-          ) : (
-            <AchievementState
-              pending={file.isPending}
-              error={file.isError}
-              empty="No available files."
-            />
-          )}
-          <div className="flex flex-wrap gap-1">
-            {latestFile && (
+      <div className="@container">
+        <div className="grid min-w-0 gap-3 @min-[42rem]:grid-cols-3">
+          <ActivityCard
+            title="Last Visit"
+            icon={<MapPin className="size-4" />}
+            actions={
               <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-auto px-1.5 py-1"
-                  onClick={() => setPreview(true)}
-                >
-                  Preview File
-                </Button>
+                {canContribute && (
+                  <Button size="sm" variant="outline" onClick={() => setRecordVisit(true)}>
+                    Record Visit
+                  </Button>
+                )}
+                {canContribute && (
+                  <Button size="sm" variant="outline" onClick={() => setScheduleVisit(true)}>
+                    Schedule Visit
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-auto px-1.5 py-1"
-                  onClick={() => download(latestFile)}
+                  aria-expanded={visitHistory}
+                  onClick={() => setVisitHistory(!visitHistory)}
                 >
-                  Download File
+                  View Visit History
                 </Button>
               </>
+            }
+          >
+            {visit ? (
+              <>
+                <p className="font-medium">{dhakaTime(visit.arrived_at, true)}</p>
+                <ActivityValue label="Employee" value={personName(people.get(visit.employee_id))} />
+                <ActivityValue
+                  label="Location"
+                  value={visit.crm_customer_locations?.name ?? "Location unspecified"}
+                />
+                <ActivityValue
+                  label="Source"
+                  value={visit.source === "gps" ? "GPS-confirmed" : "Manual"}
+                />
+                {visit.departed_at && (
+                  <ActivityValue
+                    label="Duration"
+                    value={`${Math.round((Date.parse(visit.departed_at) - Date.parse(visit.arrived_at)) / 60000)} min`}
+                  />
+                )}
+                <ActivityValue label="Purpose" value={visit.purpose} />
+                <ActivityValue label="Outcome" value={visit.outcome} />
+                <ActivityValue label="Next action" value={visit.next_action} />
+                <ActivityValue label="Meeting notes" value={visit.meeting_notes} />
+              </>
+            ) : (
+              <AchievementState
+                pending={recentVisit.isPending}
+                error={recentVisit.isError}
+                empty="No confirmed visits."
+              />
             )}
-            <Button size="sm" variant="ghost" className="h-auto px-1.5 py-1" onClick={openFiles}>
-              View All Files
-            </Button>
-          </div>
-        </article>
+          </ActivityCard>
+          <ActivityCard
+            title="Last Meeting"
+            icon={<Users className="size-4" />}
+            actions={
+              <>
+                {canContribute && (
+                  <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
+                    Record Meeting
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={meetings}
+                  onClick={() => {
+                    setPage(0);
+                    setMeetings(!meetings);
+                  }}
+                >
+                  View Meeting History
+                </Button>
+              </>
+            }
+          >
+            {meeting ? (
+              <>
+                <p className="font-medium">{dhakaTime(meeting.starts_at, true)}</p>
+                <ActivityValue label="Subject" value={meeting.title} />
+                <ActivityValue
+                  label="Employee"
+                  value={personName(people.get(meeting.recorded_by))}
+                />
+                {meeting.participants.length > 0 && (
+                  <ActivityValue
+                    label="Participants"
+                    value={meeting.participants.map((id) => personName(people.get(id))).join(", ")}
+                  />
+                )}
+                <ActivityValue label="Location" value={meeting.location} />
+                <ActivityValue label="Outcome" value={meeting.outcome} />
+              </>
+            ) : (
+              <AchievementState
+                pending={recentMeeting.isPending}
+                error={recentMeeting.isError}
+                empty="No recorded meetings."
+              />
+            )}
+          </ActivityCard>
+          <ActivityCard
+            title="Last File"
+            icon={<Files className="size-4" />}
+            actions={
+              <>
+                {latestFile && (
+                  <Button size="sm" variant="outline" onClick={() => setPreview(true)}>
+                    Preview File
+                  </Button>
+                )}
+                {latestFile && (
+                  <Button size="sm" variant="outline" onClick={() => download(latestFile)}>
+                    Download File
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={openFiles}>
+                  View All Files
+                </Button>
+              </>
+            }
+          >
+            {latestFile ? (
+              <>
+                <div className="flex min-w-0 items-start gap-2">
+                  {FileIcon && (
+                    <FileIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                  )}
+                  <p className="min-w-0 font-medium break-words [overflow-wrap:anywhere]">
+                    {latestFile.name}
+                  </p>
+                </div>
+                <p className="text-muted-foreground">
+                  {fileSize(latestFile.size_bytes)} · {fileType(latestFile.mime_type).label}
+                </p>
+                <ActivityValue
+                  label="Direction"
+                  value={
+                    latestFile.direction
+                      ? latestFile.direction.charAt(0).toUpperCase() + latestFile.direction.slice(1)
+                      : "Internal"
+                  }
+                />
+                <ActivityValue
+                  label="Uploaded by"
+                  value={personName(people.get(latestFile.uploaded_by))}
+                />
+                <ActivityValue label="Uploaded" value={dhakaTime(latestFile.created_at, true)} />
+              </>
+            ) : (
+              <AchievementState
+                pending={file.isPending}
+                error={file.isError}
+                empty="No available files."
+              />
+            )}
+          </ActivityCard>
+        </div>
       </div>
       {visitHistory && <CustomerVisits leadId={leadId} canRecord={canContribute} />}
       {recordVisit && (
@@ -604,4 +616,37 @@ function MeetingEditor({
       </DialogContent>
     </Dialog>
   );
+}
+
+function ActivityCard({
+  title,
+  icon,
+  children,
+  actions,
+}: {
+  title: string;
+  icon: ReactNode;
+  children: ReactNode;
+  actions: ReactNode;
+}) {
+  return (
+    <article className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
+      <h3 className="flex items-center gap-2 font-medium">
+        <span className="text-muted-foreground">{icon}</span>
+        {title}
+      </h3>
+      <div className="min-w-0 grow space-y-1.5 [overflow-wrap:anywhere]">{children}</div>
+      <div className="grid grid-cols-2 gap-1 border-t pt-2 [&_button]:min-h-10 [&_button]:min-w-0 [&_button]:w-full [&_button]:whitespace-normal [&_button]:h-auto [&_button]:px-1.5 [&_button]:py-2 [&_button:last-child]:col-span-2 [&_button:first-child:nth-last-child(2)]:col-span-2">
+        {actions}
+      </div>
+    </article>
+  );
+}
+function ActivityValue({ label, value }: { label: string; value?: string | null | undefined }) {
+  return value ? (
+    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <span className="text-muted-foreground">{label} · </span>
+      {value}
+    </p>
+  ) : null;
 }

@@ -14,6 +14,16 @@ export type SalesItem = {
   specifications: Record<string, string>;
 };
 
+export type SalesOrderDocument = {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  uploaded_by: string;
+  uploaded_at?: string;
+};
+export type PendingSalesOrderDocument = SalesOrderDocument & { reference: string };
+
 export type SalesRecord = {
   id: string;
   source: "sale" | "historical";
@@ -35,6 +45,9 @@ export type SalesRecord = {
   can_contribute: boolean;
   has_delivery_history: boolean;
   items: SalesItem[];
+  sales_order_number?: string | null;
+  sales_order_document?: SalesOrderDocument | null;
+  sales_order_pending?: PendingSalesOrderDocument | null;
 };
 
 export const salesStatuses: Record<SalesState, string> = {

@@ -1663,6 +1663,75 @@ try {
   await call("crm_transition_sale", [employeeSale, "confirm"]);
   assert.equal((await call("crm_sales_feed", [{ id: employeeSale }])).rows[0].status, "confirmed");
   await actor(dev);
+  // Recent Activity histories use these same RLS-protected relations, including embedded locations.
+  await actor(orderEmployee);
+  const historyVisit = await call("crm_save_visit", [
+    orderLead,
+    null,
+    null,
+    { request_id: id(997), purpose: "History visit", outcome: "Confirmed" },
+  ]);
+  const meetingPayload = {
+    request_id: id(998),
+    title: "History meeting",
+    location: "Office",
+    starts_at: new Date(Date.now() - 3600000).toISOString(),
+    participants: [orderEmployee],
+  };
+  const historyMeeting = await call("crm_save_customer_meeting", [null, orderLead, meetingPayload]);
+  const previousMeeting = await one("SELECT updated_at FROM crm_customer_meetings WHERE id=$1", [
+    historyMeeting,
+  ]);
+  await call("crm_save_customer_meeting", [
+    historyMeeting,
+    orderLead,
+    {
+      ...meetingPayload,
+      title: "Corrected meeting",
+      expected_updated_at: previousMeeting.updated_at,
+    },
+  ]);
+  assert.equal(
+    (await one("SELECT title FROM crm_customer_meetings WHERE id=$1", [historyMeeting])).title,
+    "Corrected meeting",
+  );
+  await assert.rejects(
+    db.query("UPDATE crm_customer_visits SET purpose='Forged' WHERE id=$1", [historyVisit]),
+    { code: "42501" },
+  );
+  await assert.rejects(db.query("DELETE FROM crm_customer_visits WHERE id=$1", [historyVisit]), {
+    code: "42501",
+  });
+  await assert.rejects(
+    db.query("DELETE FROM crm_customer_meetings WHERE id=$1", [historyMeeting]),
+    { code: "42501" },
+  );
+  for (const viewer of [orderEmployee, manager, dev, secondManager, outside]) {
+    await actor(viewer);
+    const expected = [orderEmployee, manager, dev].includes(viewer) ? 1 : 0;
+    assert.equal(
+      (
+        await one("SELECT count(*)::int n FROM crm_customer_visits WHERE lead_id=$1 AND id=$2", [
+          orderLead,
+          historyVisit,
+        ])
+      ).n,
+      expected,
+    );
+    assert.equal(
+      (
+        await one("SELECT count(*)::int n FROM crm_customer_meetings WHERE lead_id=$1 AND id=$2", [
+          orderLead,
+          historyMeeting,
+        ])
+      ).n,
+      expected,
+    );
+  }
+  await actor(dev);
+  console.log(
+    "Recent Activity history: scoped employee/manager/Developer reads, unrelated manager and organization denial, authorized meeting correction, direct edit/delete denial passed.",
+  );
   console.log("Sales order historical backfill and employee/reporting-manager scope verified.");
   console.log(
     "Mandatory sales orders passed: unchanged historical records, direct transition denial, private reservation and upload, metadata validation, cleanup, idempotency, search, organization isolation and correction.",

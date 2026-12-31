@@ -1,3 +1,10 @@
+import {
+  HistoryFilterFields,
+  HistoryField,
+  HistoryPerson,
+  HistoryPagination,
+} from "./activity-history";
+import { emptyHistoryFilters, historyDateBounds, visitDuration } from "@/lib/activity-history";
 import { LeadLocationPicker } from "./lead-location-picker";
 import { useMobileDialogViewport } from "@/hooks/use-mobile-dialog-viewport";
 import { VisitPurposeSelect } from "./visit-purpose-select";
@@ -371,19 +378,29 @@ export function CustomerVisits({
   );
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
+  const [filters, setFilters] = useState(emptyHistoryFilters);
+  const bounds = historyDateBounds(filters.from, filters.to);
   const q = useQuery({
-    queryKey: ["crm-visits", leadId, page],
-    enabled: !startRecording,
-    queryFn: async () => {
+    queryKey: ["crm-visits", leadId, page, filters],
+    enabled: !startRecording && !bounds.invalid,
+    queryFn: async ({ signal }) => {
       let req = crmTable("crm_customer_visits")
-        .select("*", { count: "exact" })
+        .select("*,crm_customer_locations(name,address)", { count: "exact" })
         .neq("status", "dismissed")
         .order("arrived_at", { ascending: false })
         .order("id");
       req = leadId ? req.eq("lead_id", leadId) : req.eq("status", "suggested");
-      const { data, error, count } = await req.range(page * 15, page * 15 + 14);
+      if (bounds.start) req = req.gte("arrived_at", bounds.start);
+      if (bounds.end) req = req.lt("arrived_at", bounds.end);
+      if (filters.employee) req = req.eq("employee_id", filters.employee);
+      const { data, error, count } = await req.range(page * 15, page * 15 + 14).abortSignal(signal);
       if (error) throw error;
-      return { rows: (data ?? []) as CustomerVisit[], count: count ?? 0 };
+      return {
+        rows: (data ?? []) as (CustomerVisit & {
+          crm_customer_locations?: { name: string; address: string | null } | null;
+        })[],
+        count: count ?? 0,
+      };
     },
   });
   const suggestion = editing === "new" ? null : editing;
@@ -525,10 +542,32 @@ export function CustomerVisits({
           Record visit
         </Button>
       )}
-      {q.isLoading && <p className="text-sm text-muted-foreground">Loading visits…</p>}
+      {leadId && !startRecording && (
+        <HistoryFilterFields
+          filters={filters}
+          people={people}
+          onChange={(next) => {
+            setFilters(next);
+            setPage(0);
+          }}
+        />
+      )}
+      {bounds.invalid && (
+        <p role="alert" className="text-sm text-destructive">
+          Choose a valid date range.
+        </p>
+      )}
+      {q.isLoading && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading visits…
+        </p>
+      )}
       {q.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {q.error.message}
+          Unable to load visits.{" "}
+          <Button size="sm" variant="link" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
         </p>
       )}
       {q.isSuccess && !q.data.rows.length && (
@@ -536,73 +575,93 @@ export function CustomerVisits({
           {leadId ? "No visible visits for this customer." : "No visit suggestions."}
         </p>
       )}
-      {q.data?.rows.map((visit) => (
-        <article key={visit.id} className="rounded-lg border p-3 text-sm">
-          <p className="font-medium">
-            {visit.status === "suggested"
-              ? "Possible GPS visit"
-              : visit.purpose || "Customer visit"}{" "}
-            · {dhakaTime(visit.arrived_at, true)}
-          </p>
-          <p className="text-muted-foreground">
-            {personName(people.get(visit.employee_id))} ·{" "}
-            {visit.source === "gps" ? "GPS detected" : "Manually recorded"}
-            {visit.departed_at
-              ? ` · ${Math.round((Date.parse(visit.departed_at) - Date.parse(visit.arrived_at)) / 60000)} min`
-              : ""}
-          </p>
-          {visit.meeting_notes && (
-            <p className="whitespace-pre-wrap break-words">{visit.meeting_notes}</p>
-          )}
-          {visit.outcome && <p>Outcome · {visit.outcome}</p>}
-          {visit.follow_up_at && <p>Follow-up · {dhakaTime(visit.follow_up_at, true)}</p>}
-          {visit.status === "suggested" && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  resetFields();
-                  setEditing(visit);
-                }}
-              >
-                Review
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void record(visit.lead_id, visit.location_id, visit.id, { action: "dismiss" })
-                }
-              >
-                Dismiss
-              </Button>
-              {!leadId && (
-                <Button asChild size="sm" variant="link">
-                  <Link to="/leads/$leadId" params={{ leadId: visit.lead_id }}>
-                    Open customer
-                  </Link>
-                </Button>
-              )}
-            </div>
-          )}
-        </article>
-      ))}
-      {q.data && q.data.count > 15 && (
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>
-            Previous
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={(page + 1) * 15 >= q.data.count}
-            onClick={() => setPage(page + 1)}
+      {!bounds.invalid &&
+        !q.isError &&
+        q.data?.rows.map((visit) => (
+          <article
+            key={visit.id}
+            className="relative min-w-0 border-l-2 border-border pl-4 py-2 text-sm space-y-3 before:absolute before:-left-[5px] before:top-4 before:size-2 before:rounded-full before:bg-primary"
           >
-            Next
-          </Button>
-        </div>
+            <header className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-medium [overflow-wrap:anywhere]">
+                  {visit.status === "suggested"
+                    ? "Possible GPS visit"
+                    : visit.purpose || "Customer visit"}
+                </p>
+                <p className="text-xs text-muted-foreground">{dhakaTime(visit.arrived_at, true)}</p>
+              </div>
+              <span className="rounded-md bg-muted px-2 py-1 text-xs">
+                {visit.status === "suggested"
+                  ? "GPS suggested"
+                  : visit.source === "gps"
+                    ? "GPS-confirmed"
+                    : "Manual"}
+              </span>
+            </header>
+            <HistoryPerson person={people.get(visit.employee_id)} />
+            <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
+              <HistoryField label="Arrival">{dhakaTime(visit.arrived_at, true)}</HistoryField>
+              <HistoryField label="Departure">
+                {visit.departed_at ? dhakaTime(visit.departed_at, true) : "Not recorded"}
+              </HistoryField>
+              <HistoryField label="Duration">
+                {visitDuration(visit.arrived_at, visit.departed_at)}
+              </HistoryField>
+              <HistoryField label="Location">
+                {visit.crm_customer_locations
+                  ? [visit.crm_customer_locations.name, visit.crm_customer_locations.address]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Location unspecified"}
+              </HistoryField>
+              <HistoryField label="Purpose">{visit.purpose}</HistoryField>
+              <HistoryField label="Outcome">{visit.outcome}</HistoryField>
+              <HistoryField label="Next action">{visit.next_action}</HistoryField>
+              <HistoryField label="Follow-up">
+                {visit.follow_up_at ? dhakaTime(visit.follow_up_at, true) : null}
+              </HistoryField>
+              <div className="sm:col-span-2">
+                <HistoryField label="Meeting notes">{visit.meeting_notes}</HistoryField>
+              </div>
+            </dl>
+            {visit.status === "suggested" &&
+              visit.employee_id === me.id &&
+              (canRecord || !leadId) && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      resetFields();
+                      setEditing(visit);
+                    }}
+                  >
+                    Review
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() =>
+                      void record(visit.lead_id, visit.location_id, visit.id, { action: "dismiss" })
+                    }
+                  >
+                    Dismiss
+                  </Button>
+                  {!leadId && (
+                    <Button asChild size="sm" variant="link">
+                      <Link to="/leads/$leadId" params={{ leadId: visit.lead_id }}>
+                        Open customer
+                      </Link>
+                    </Button>
+                  )}
+                </div>
+              )}
+          </article>
+        ))}
+      {!bounds.invalid && !q.isError && q.data && (q.data.count > 15 || page > 0) && (
+        <HistoryPagination page={page} count={q.data.count} size={15} setPage={setPage} />
       )}
       <Dialog
         open={!!editing}

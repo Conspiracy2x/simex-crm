@@ -1,7 +1,7 @@
 import { MapPin, Users, Files } from "lucide-react";
 import { useWorkflowOptions, workflowLabels } from "@/hooks/use-workflow-options";
 import { VisitSchedule } from "./visit-schedule";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/hooks/use-me";
 import { personName, usePeopleMap } from "@/hooks/use-directory";
@@ -27,6 +27,14 @@ import { toast } from "sonner";
 import { compactSelect, CustomerVisits, FormField } from "./customer-workspace";
 import { DocumentPreview, fileType } from "./lead-file-manager";
 import { SalesDocuments } from "./sales-documents";
+import {
+  HistoryPanel,
+  HistoryFilterFields,
+  HistoryField,
+  HistoryPerson,
+  HistoryPagination,
+} from "./activity-history";
+import { emptyHistoryFilters, historyDateBounds, visitDuration } from "@/lib/activity-history";
 import { useWorkflowMutation } from "@/hooks/use-sales-workflow";
 
 type Meeting = {
@@ -71,11 +79,10 @@ export function CustomerAchievements({
   const [recordVisit, setRecordVisit] = useState(false);
   const [scheduleVisit, setScheduleVisit] = useState(false);
   const [meetings, setMeetings] = useState(false);
-  const [editing, setEditing] = useState<Meeting | "new" | null>(null);
+  const [editing, setEditing] = useState<"new" | null>(null);
   const [preview, setPreview] = useState(false);
-  const [page, setPage] = useState(0);
-  const [openMeeting, setOpenMeeting] = useState("");
-  const me = useMe();
+  const historyTrigger = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = () => historyTrigger.current?.focus({ preventScroll: true });
   const recentVisit = useQuery({
     queryKey: ["crm-visits", leadId, "achievement"],
     queryFn: async () => {
@@ -94,30 +101,17 @@ export function CustomerAchievements({
     },
   });
   const recentMeeting = useQuery({
-    queryKey: ["crm-meetings", leadId, meetings ? page : "latest"],
-    queryFn: async () => {
-      const { data, error, count } = await crmTable("crm_customer_meetings")
-        .select("*", { count: "exact" })
-        .eq("lead_id", leadId)
-        .order("starts_at", { ascending: false })
-        .order("id")
-        .range(meetings ? page * 10 : 0, meetings ? page * 10 + 9 : 0);
-      if (error) throw new Error(error.message);
-      return { rows: (data ?? []) as Meeting[], count: count ?? 0 };
-    },
-  });
-  const lastMeeting = useQuery({
     queryKey: ["crm-meetings", leadId, "latest"],
-    enabled: meetings,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await crmTable("crm_customer_meetings")
         .select("*")
         .eq("lead_id", leadId)
         .order("starts_at", { ascending: false })
         .order("id")
-        .limit(1);
+        .limit(1)
+        .abortSignal(signal);
       if (error) throw new Error(error.message);
-      return { rows: (data ?? []) as Meeting[], count: data?.length ?? 0 };
+      return (data?.[0] as Meeting | undefined) ?? null;
     },
   });
   const file = useQuery({
@@ -137,7 +131,7 @@ export function CustomerAchievements({
     },
   });
   const visit = recentVisit.data;
-  const meeting = (meetings ? lastMeeting : recentMeeting).data?.rows[0];
+  const meeting = recentMeeting.data;
   const latestFile = file.data;
   const FileIcon = latestFile ? fileType(latestFile.mime_type).icon : null;
   function download(file: LeadDocument) {
@@ -167,7 +161,11 @@ export function CustomerAchievements({
                   size="sm"
                   variant="ghost"
                   aria-expanded={visitHistory}
-                  onClick={() => setVisitHistory(!visitHistory)}
+                  aria-haspopup="dialog"
+                  onClick={(event) => {
+                    historyTrigger.current = event.currentTarget;
+                    setVisitHistory(true);
+                  }}
                 >
                   View Visit History
                 </Button>
@@ -211,7 +209,14 @@ export function CustomerAchievements({
             actions={
               <>
                 {canContribute && (
-                  <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={(event) => {
+                      historyTrigger.current = event.currentTarget;
+                      setEditing("new");
+                    }}
+                  >
                     Record Meeting
                   </Button>
                 )}
@@ -219,9 +224,10 @@ export function CustomerAchievements({
                   size="sm"
                   variant="ghost"
                   aria-expanded={meetings}
-                  onClick={() => {
-                    setPage(0);
-                    setMeetings(!meetings);
+                  aria-haspopup="dialog"
+                  onClick={(event) => {
+                    historyTrigger.current = event.currentTarget;
+                    setMeetings(true);
                   }}
                 >
                   View Meeting History
@@ -312,7 +318,15 @@ export function CustomerAchievements({
           </ActivityCard>
         </div>
       </div>
-      {visitHistory && <CustomerVisits leadId={leadId} canRecord={canContribute} />}
+      {visitHistory && (
+        <HistoryPanel
+          title="Visit history"
+          close={() => setVisitHistory(false)}
+          returnFocus={returnFocus}
+        >
+          <CustomerVisits leadId={leadId} canRecord={canContribute} />
+        </HistoryPanel>
+      )}
       {recordVisit && (
         <CustomerVisits
           leadId={leadId}
@@ -322,90 +336,21 @@ export function CustomerAchievements({
         />
       )}
       {meetings && (
-        <div className="space-y-2 text-sm">
-          <h3 className="font-semibold">Meeting history</h3>
-          {!recentMeeting.data?.rows.length && (
-            <AchievementState
-              pending={recentMeeting.isPending}
-              error={recentMeeting.isError}
-              empty="No recorded meetings."
-            />
-          )}
-          {recentMeeting.data?.rows.map((entry) => {
-            const canEditMeeting = canContribute && (canEdit || entry.recorded_by === me.id);
-            return (
-              <details
-                key={entry.id}
-                className="rounded-md border p-2"
-                onToggle={(event) => {
-                  if (event.currentTarget.open) setOpenMeeting(entry.id);
-                  else setOpenMeeting((old) => (old === entry.id ? "" : old));
-                }}
-              >
-                <summary className="cursor-pointer">
-                  {entry.title} · {dhakaTime(entry.starts_at, true)} · {entry.location}
-                </summary>
-                <p>
-                  Participants:{" "}
-                  {entry.participants.map((id) => personName(people.get(id))).join(", ") || "—"}
-                </p>
-                <p>
-                  Recorded by {personName(people.get(entry.recorded_by))}
-                  {entry.ends_at ? ` · Ended ${dhakaTime(entry.ends_at, true)}` : ""}
-                </p>
-                {meetingFields.map(
-                  ([key, label]) =>
-                    entry[key] && (
-                      <p className="whitespace-pre-wrap break-words" key={key}>
-                        {label}: {entry[key]}
-                      </p>
-                    ),
-                )}
-                {entry.visit_id && <p>Linked to a confirmed visit</p>}
-                {openMeeting === entry.id && (
-                  <SalesDocuments
-                    record={{ kind: "meeting", id: entry.id }}
-                    allowUpload={canEditMeeting}
-                  />
-                )}
-                {canEditMeeting && (
-                  <Button size="sm" variant="outline" onClick={() => setEditing(entry)}>
-                    Edit Meeting
-                  </Button>
-                )}
-              </details>
-            );
-          })}
-          {!!recentMeeting.data && recentMeeting.data.count > 10 && (
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!page}
-                onClick={() => setPage(page - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={(page + 1) * 10 >= recentMeeting.data.count}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          )}
-        </div>
+        <HistoryPanel
+          title="Meeting history"
+          close={() => setMeetings(false)}
+          returnFocus={returnFocus}
+        >
+          <MeetingHistory leadId={leadId} canContribute={canContribute} canEdit={canEdit} />
+        </HistoryPanel>
       )}
-      {editing && (
+      {editing === "new" && (
         <MeetingEditor
           leadId={leadId}
-          meeting={editing === "new" ? null : editing}
+          meeting={null}
           close={() => setEditing(null)}
           saved={() => {
             setEditing(null);
-            setPage(0);
             setMeetings(true);
           }}
         />
@@ -418,6 +363,148 @@ export function CustomerAchievements({
         </Dialog>
       )}
     </>
+  );
+}
+
+function MeetingHistory({
+  leadId,
+  canContribute,
+  canEdit,
+}: {
+  leadId: string;
+  canContribute: boolean;
+  canEdit: boolean;
+}) {
+  const me = useMe();
+  const people = usePeopleMap();
+  const [filters, setFilters] = useState(emptyHistoryFilters);
+  const [page, setPage] = useState(0);
+  const [editing, setEditing] = useState<Meeting | null>(null);
+  const [openMeeting, setOpenMeeting] = useState("");
+  const bounds = historyDateBounds(filters.from, filters.to);
+  const history = useQuery({
+    queryKey: ["crm-meetings", leadId, "history", page, filters],
+    enabled: !bounds.invalid,
+    queryFn: async ({ signal }) => {
+      let req = crmTable("crm_customer_meetings")
+        .select("*", { count: "exact" })
+        .eq("lead_id", leadId)
+        .order("starts_at", { ascending: false })
+        .order("id");
+      if (bounds.start) req = req.gte("starts_at", bounds.start);
+      if (bounds.end) req = req.lt("starts_at", bounds.end);
+      if (filters.employee) req = req.eq("recorded_by", filters.employee);
+      const { data, error, count } = await req.range(page * 15, page * 15 + 14).abortSignal(signal);
+      if (error) throw new Error(error.message);
+      return { rows: (data ?? []) as Meeting[], count: count ?? 0 };
+    },
+  });
+  return (
+    <div className="min-w-0 space-y-4 text-sm">
+      <HistoryFilterFields
+        filters={filters}
+        people={people}
+        onChange={(next) => {
+          setFilters(next);
+          setPage(0);
+          setOpenMeeting("");
+        }}
+      />
+      {bounds.invalid && (
+        <p role="alert" className="text-destructive">
+          Choose a valid date range.
+        </p>
+      )}
+      {history.isLoading && (
+        <p role="status" className="text-muted-foreground">
+          Loading meetings…
+        </p>
+      )}
+      {history.isError && (
+        <p role="alert" className="text-destructive">
+          Unable to load meetings.{" "}
+          <Button variant="link" size="sm" onClick={() => void history.refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {history.isSuccess && !history.data.rows.length && (
+        <p className="text-muted-foreground">No recorded meetings match these filters.</p>
+      )}
+      {!bounds.invalid &&
+        !history.isError &&
+        history.data?.rows.map((entry) => {
+          const canEditMeeting = canContribute && (canEdit || entry.recorded_by === me.id);
+          return (
+            <article
+              key={entry.id}
+              className="relative min-w-0 space-y-3 border-l-2 border-border py-2 pl-4 before:absolute before:-left-[5px] before:top-4 before:size-2 before:rounded-full before:bg-primary"
+            >
+              <header>
+                <p className="font-medium [overflow-wrap:anywhere]">{entry.title}</p>
+                <p className="text-xs text-muted-foreground">{dhakaTime(entry.starts_at, true)}</p>
+              </header>
+              <HistoryPerson person={people.get(entry.recorded_by)} />
+              <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
+                <HistoryField label="Start">{dhakaTime(entry.starts_at, true)}</HistoryField>
+                <HistoryField label="End">
+                  {entry.ends_at ? dhakaTime(entry.ends_at, true) : "Not recorded"}
+                </HistoryField>
+                <HistoryField label="Duration">
+                  {visitDuration(entry.starts_at, entry.ends_at)}
+                </HistoryField>
+                <HistoryField label="Location">{entry.location}</HistoryField>
+                <HistoryField label="Participants">
+                  {entry.participants.map((id) => personName(people.get(id))).join(", ") || null}
+                </HistoryField>
+                {meetingFields.map(([key, label]) => (
+                  <HistoryField key={key} label={label}>
+                    {entry[key]}
+                  </HistoryField>
+                ))}
+              </dl>
+              {entry.visit_id && (
+                <p className="text-xs text-muted-foreground">Linked to a confirmed visit</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-expanded={openMeeting === entry.id}
+                  onClick={() => setOpenMeeting(openMeeting === entry.id ? "" : entry.id)}
+                >
+                  {openMeeting === entry.id ? "Hide documents" : "Meeting documents"}
+                </Button>
+                {canEditMeeting && (
+                  <Button size="sm" variant="outline" onClick={() => setEditing(entry)}>
+                    Edit Meeting
+                  </Button>
+                )}
+              </div>
+              {openMeeting === entry.id && (
+                <SalesDocuments
+                  record={{ kind: "meeting", id: entry.id }}
+                  allowUpload={canEditMeeting}
+                />
+              )}
+            </article>
+          );
+        })}
+      {!bounds.invalid &&
+        !history.isError &&
+        history.data &&
+        (history.data.count > 15 || page > 0) && (
+          <HistoryPagination page={page} count={history.data.count} size={15} setPage={setPage} />
+        )}
+      {editing && (
+        <MeetingEditor
+          leadId={leadId}
+          meeting={editing}
+          close={() => setEditing(null)}
+          saved={() => setEditing(null)}
+        />
+      )}
+    </div>
   );
 }
 

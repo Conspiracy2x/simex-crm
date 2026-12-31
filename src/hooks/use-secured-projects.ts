@@ -45,6 +45,8 @@ export function useSecuredProjectsRealtime(orgId: string) {
         "crm-pipeline",
         "crm-reporting",
         "crm-last-visits",
+        "crm-visits",
+        "crm-meetings",
         "crm-member-activity",
         "crm-workflow-options",
       ]) {
@@ -89,6 +91,8 @@ export function useSecuredProjectsRealtime(orgId: string) {
           "crm-pipeline",
           "crm-reporting",
           "crm-last-visits",
+          "crm-visits",
+          "crm-meetings",
           "crm-member-activity",
         ]) {
           void qc.invalidateQueries({ queryKey: [key] });
